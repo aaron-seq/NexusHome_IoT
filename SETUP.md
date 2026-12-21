@@ -22,6 +22,8 @@ For a disposable local API session with no database file:
 dotnet run --project NexusHome.IoT.csproj --configuration Release --no-build --no-launch-profile -- --environment Development --urls http://localhost:5000 --Database:Provider InMemory
 ```
 
+Running `dotnet run --project NexusHome.IoT.csproj` without extra flags uses the `http` profile in [Properties/launchSettings.json](Properties/launchSettings.json), which starts the API in Development on http://localhost:5000.
+
 For persistent local development, use the README command, which loads the SQLite development settings. Keep the resulting database and logs private. For host overrides, use process variables or initialize .NET user secrets for the API project. Keep secrets out of commits and terminal transcripts; see [SECURITY.md](SECURITY.md).
 
 ## First API use
