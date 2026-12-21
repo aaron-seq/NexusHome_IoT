@@ -66,9 +66,11 @@
     <!--
       Direct pin to override the vulnerable MessagePack 2.5.108 that
       SignalR.StackExchangeRedis resolves transitively (GHSA-hv8m-jj95-wg3x,
-      GHSA-vh6j-jc39-fggf and related advisories).
+      GHSA-vh6j-jc39-fggf and related advisories). 2.5.307 is the latest
+      2.5.x patch; it also covers GHSA-qhrr-8q5h-9q3h, which failed the CI
+      dependency audit on 2.5.302.
     -->
-    <PackageReference Include="MessagePack" Version="2.5.302" />
+    <PackageReference Include="MessagePack" Version="2.5.307" />
     <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="8.0.11" />
     <PackageReference Include="StackExchange.Redis" Version="2.8.16" />
 
