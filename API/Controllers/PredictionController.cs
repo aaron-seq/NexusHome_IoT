@@ -20,12 +20,12 @@ public class PredictionController : ControllerBase
     [HttpGet("next-action/{deviceId}")]
     public async Task<ActionResult<ActionSuggestion>> GetNextAction(string deviceId)
     {
-        
+
         var device = await _deviceManager.GetDeviceByIdAsync(deviceId);
         if (device == null) return NotFound();
 
         var prediction = await _predictionService.PredictMaintenanceNeedAsync(device.Id);
-        
+
         var suggestion = new ActionSuggestion
         {
             DeviceId = deviceId,
@@ -45,7 +45,7 @@ public class PredictionController : ControllerBase
             suggestion.Icon = "💡";
             suggestion.Reason = "Usually at 6:00 PM";
             suggestion.ActionCommand = "TurnOn";
-            suggestion.Confidence = 85; 
+            suggestion.Confidence = 85;
         }
         else
         {
