@@ -36,6 +36,7 @@ The 2.1.0 notes below describe features that were not in the code. They are kept
 - **Energy optimisation:** savings were fixed values, and plans did nothing
 - **Anomaly detection and load forecasting:** detection always reported no anomalies, and the forecast is an average scaled by time of day
 - **Matter:** commissioning and device commands were stubs
+- **Real-time monitoring via SignalR:** clients can connect to the hubs, but nothing sends messages to them
 - **Grafana and Prometheus:** neither was integrated
 - **JWT token rotation and device certificate authentication:** neither was implemented
 - **Rate limiting:** the default is 1,000 requests per 60 seconds, not 100 per minute
