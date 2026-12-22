@@ -8,6 +8,7 @@ using System.Net;
 
 namespace NexusHome.IoT.API.Controllers;
 
+[Authorize(Policy = "UserAccess")]
 [ApiController]
 [Route("api/v1/[controller]")]
 public class SmartDevicesController : ControllerBase
@@ -42,7 +43,8 @@ public class SmartDevicesController : ControllerBase
     public async Task<ActionResult<SmartHomeDevice>> RegisterDeviceAsync([FromBody] SmartHomeDevice device)
     {
         var created = await _deviceManager.AddDeviceAsync(device);
-        return CreatedAtAction(nameof(GetDeviceByIdAsync), new { deviceId = created.UniqueDeviceIdentifier }, created);
+        // MVC drops the Async suffix from action names, so nameof() would not resolve.
+        return CreatedAtAction("GetDeviceById", new { deviceId = created.UniqueDeviceIdentifier }, created);
     }
 
     [HttpPut("{deviceId}")]
@@ -83,7 +85,14 @@ public class SmartDevicesController : ControllerBase
         var existing = await _deviceManager.GetDeviceByIdAsync(deviceId);
         if (existing == null) return NotFound();
 
-        await _deviceManager.ToggleDeviceAsync(existing.Id);
+        if (!await _deviceManager.ToggleDeviceAsync(existing.Id))
+        {
+            return Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Command not sent",
+                detail: "The MQTT broker is not reachable. The device was not toggled; try again once it is.");
+        }
+
         return Accepted();
     }
 }

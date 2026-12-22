@@ -31,6 +31,7 @@ public class SmartHomeDevice : AuditableEntity
 {
     [Required]
     [StringLength(100)]
+    [RegularExpression("[^+#]*", ErrorMessage = "UniqueDeviceIdentifier cannot contain + or #, which are MQTT wildcards.")]
     public string UniqueDeviceIdentifier { get; set; } = string.Empty;
     
     [Required]

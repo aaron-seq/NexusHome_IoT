@@ -3,6 +3,12 @@ using Microsoft.Extensions.Options;
 using Moq;
 using NexusHome.IoT.Infrastructure.Configuration;
 using NexusHome.IoT.Infrastructure.Services;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -58,6 +64,70 @@ public class EnhancedMqttClientServiceTests : IDisposable
         service.Should().NotBeNull();
         service.ClientIdentifier.Should().Be(_testMqttSettings.ClientId);
         service.IsConnected.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, 0x10)] // MQTT CONNECT packet
+    [InlineData(true, 0x16)] // TLS handshake record
+    [Trait("Category", "Unit")]
+    [Trait("Component", "MqttClient")]
+    public async Task ConnectAsync_EncryptsTheConnectionOnlyWhenTlsIsEnabled(bool useTls, byte expectedFirstByte)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        _testMqttSettings.Host = "127.0.0.1";
+        _testMqttSettings.Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        _testMqttSettings.UseTls = useTls;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        var connecting = _mqttClientService.ConnectAsync(timeout.Token);
+        using var connection = await listener.AcceptTcpClientAsync(timeout.Token);
+        var received = new byte[1];
+        await connection.GetStream().ReadExactlyAsync(received, timeout.Token);
+        timeout.Cancel();
+        await connecting;
+
+        received[0].Should().Be(expectedFirstByte);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    [Trait("Component", "MqttClient")]
+    public async Task ConnectAsync_WithTls_SendsNothingToABrokerWithAnUntrustedCertificate()
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=untrusted", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddIpAddress(IPAddress.Loopback);
+        request.CertificateExtensions.Add(names.Build());
+        using var selfSigned = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        using var certificate = new X509Certificate2(selfSigned.Export(X509ContentType.Pfx)); // Windows cannot serve the in-memory key
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        _testMqttSettings.Host = "127.0.0.1";
+        _testMqttSettings.Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        _testMqttSettings.UseTls = true;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        var connecting = _mqttClientService.ConnectAsync(timeout.Token);
+        using var connection = await listener.AcceptTcpClientAsync(timeout.Token);
+        await using var broker = new SslStream(connection.GetStream());
+        var bytesReceived = 0;
+        try
+        {
+            await broker.AuthenticateAsServerAsync(certificate);
+            bytesReceived = await broker.ReadAsync(new byte[1], timeout.Token);
+        }
+        catch (Exception exception) when (exception is IOException or AuthenticationException)
+        {
+            // The client dropped the connection, as it should.
+        }
+
+        timeout.Cancel();
+        await connecting;
+
+        bytesReceived.Should().Be(0, "credentials must not reach a broker that cannot prove its identity");
     }
 
     [Fact]

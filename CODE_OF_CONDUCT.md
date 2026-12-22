@@ -76,13 +76,9 @@ This Code of Conduct also applies to actions taken outside of these spaces when 
 
 ### Reporting
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at [INSERT CONTACT EMAIL].
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the maintainer, [@aaron-seq](https://github.com/aaron-seq), through the contact links on that profile.
 
-For security vulnerabilities or IoT safety concerns, please use our responsible disclosure process:
-1. **Do not** create public issues for security vulnerabilities
-2. Email details privately to [INSERT SECURITY EMAIL]
-3. Allow reasonable time for assessment and remediation
-4. Work collaboratively on disclosure timeline
+For security vulnerabilities or IoT safety concerns, follow the [security policy](SECURITY.md) and do not open a public issue.
 
 All complaints will be reviewed and investigated promptly and fairly. All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

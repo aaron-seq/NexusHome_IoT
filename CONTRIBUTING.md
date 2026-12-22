@@ -5,7 +5,7 @@ Follow the [code of conduct](CODE_OF_CONDUCT.md). Use [SETUP.md](SETUP.md) for e
 ## Workflow
 
 1. Search existing issues and pull requests before starting substantial work. Report vulnerabilities privately through [SECURITY.md](SECURITY.md).
-2. Fork or create a focused branch. Existing conventions use `feature/*`, `bugfix/*`, `hotfix/*`, and `release/*`; `develop` is the integration branch and `main` the release branch. Name the intended PR base explicitly.
+2. Fork the repository or create a focused branch from `main`, for example `feature/mqtt-ingest` or `fix/device-toggle`, and open the pull request against `main`.
 3. Implement one coherent change, update its canonical documentation, and add meaningful unit/integration tests for behavior changes. Include UI screenshots when relevant.
 4. Run the [development checks](docs/DEVELOPER_GUIDE.md#checks). Record commands, results, and pre-existing failures or documented skips; do not disable assertions to make a PR pass.
 5. Use Conventional Commits (`feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, `chore`, `perf`, or `style`), for example `fix(mqtt): validate command topics`.
@@ -17,7 +17,7 @@ Follow [.editorconfig](.editorconfig) and nearby C# conventions: PascalCase publ
 
 Use asynchronous EF operations, `AsNoTracking` for read-only entity queries, and transactions when several writes must succeed together. Validate MQTT topics/payloads before processing and handle malformed input explicitly. Keep Core/Application/Infrastructure/API responsibilities cohesive; see the [architecture guide](docs/ARCHITECTURE.md) for current coupling rather than assuming separate assemblies.
 
-Unit tests use xUnit, Moq, and FluentAssertions. HTTP integration tests use `WebApplicationFactory` and an in-memory database; they do not prove SQL Server or physical-device behavior. Test success/failure boundaries, cancellation, and external failures where relevant. Preserve public routes, JSON contracts, recovery paths, and useful fixtures. Coverage of 80% and end-to-end coverage are goals, not established results or enforced thresholds in the current CI.
+Unit tests use xUnit, Moq, and FluentAssertions. HTTP integration tests use `WebApplicationFactory` and an in-memory database; they do not prove SQL Server or physical-device behavior. Test success/failure boundaries, cancellation, and external failures where relevant. Preserve public routes, JSON contracts, recovery paths, and useful fixtures. CI does not enforce a coverage threshold.
 
 ## Issues and releases
 

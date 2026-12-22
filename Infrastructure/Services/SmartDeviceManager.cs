@@ -55,9 +55,9 @@ public class SmartDeviceManager : ISmartDeviceManager
         
         _logger.LogInformation("Device {DeviceId} ({Name}) added successfully", device.UniqueDeviceIdentifier, device.DeviceFriendlyName);
         
-        // Publish device addition event
-        await _mqttService.PublishAsync($"nexushome/devices/{device.UniqueDeviceIdentifier}/status", 
-            JsonSerializer.Serialize(new { Status = "Added", Timestamp = DateTime.UtcNow }));
+        // The device is already stored, so a missed announcement must not fail the request.
+        await TryPublishAsync($"nexushome/devices/{device.UniqueDeviceIdentifier}/status",
+            new { Status = "Added", Timestamp = DateTime.UtcNow });
         
         return device;
     }
@@ -107,14 +107,31 @@ public class SmartDeviceManager : ISmartDeviceManager
         if (device == null)
             return false;
         
-        // Toggle device state via MQTT command
-        var command = new { Command = "toggle", Timestamp = DateTime.UtcNow };
-        await _mqttService.PublishAsync($"nexushome/commands/{device.UniqueDeviceIdentifier}", 
-            JsonSerializer.Serialize(command));
-        
+        // Refused rather than queued while offline: a toggle that arrives minutes
+        // later would switch a physical device nobody is expecting to move.
+        if (!await TryPublishAsync($"nexushome/commands/{device.UniqueDeviceIdentifier}",
+                new { Command = "toggle", Timestamp = DateTime.UtcNow }))
+        {
+            return false;
+        }
+
         _logger.LogInformation("Toggle command sent to device {DeviceId}", device.UniqueDeviceIdentifier);
         
         return true;
+    }
+
+    private async Task<bool> TryPublishAsync(string topic, object payload)
+    {
+        try
+        {
+            await _mqttService.PublishAsync(topic, JsonSerializer.Serialize(payload));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "MQTT message to {Topic} was not sent", topic);
+            return false;
+        }
     }
 
     public async Task ProcessTelemetryDataAsync(int deviceId, object telemetryData)
