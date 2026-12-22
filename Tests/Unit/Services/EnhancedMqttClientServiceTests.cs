@@ -66,6 +66,18 @@ public class EnhancedMqttClientServiceTests : IDisposable
         service.IsConnected.Should().BeFalse();
     }
 
+    [Fact]
+    [Trait("Category", "Unit")]
+    [Trait("Component", "MqttClient")]
+    public async Task DisconnectAsync_AfterDispose_DoesNotThrow()
+    {
+        _mqttClientService.Dispose();
+
+        var disconnect = () => _mqttClientService.DisconnectAsync();
+
+        await disconnect.Should().NotThrowAsync("the host can dispose the client while it is still stopping");
+    }
+
     [Theory]
     [InlineData(false, 0x10)] // MQTT CONNECT packet
     [InlineData(true, 0x16)] // TLS handshake record
