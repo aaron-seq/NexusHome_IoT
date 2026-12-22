@@ -1,0 +1,66 @@
+name: Quickstart
+
+# Runs the commands from the README quickstart, so the first steps a newcomer
+# takes cannot break unnoticed. Change both together.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dev-container:
+    name: Linux, in the dev container image
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/devcontainers/dotnet:2-8.0
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build
+        run: |
+          dotnet restore NexusHome.IoT.sln
+          dotnet build NexusHome.IoT.sln --configuration Release --no-restore
+
+      - name: Start, sign in and list devices
+        run: |
+          dotnet run --project NexusHome.IoT.csproj --configuration Release --no-build --no-launch-profile -- --environment Development --urls http://localhost:5000 > api.log 2>&1 &
+          curl --silent --fail --retry 60 --retry-delay 1 --retry-all-errors http://localhost:5000/health/ready || { cat api.log; exit 1; }
+          TOKEN=$(curl -s http://localhost:5000/api/v1/Auth/login -H 'Content-Type: application/json' -d '{"username":"admin","password":"Admin123!"}' | jq -r .token)
+          curl -s http://localhost:5000/api/Device -H "Authorization: Bearer $TOKEN" | jq '.[0]' | tee device.json
+          jq --exit-status .deviceId device.json
+
+  windows:
+    name: Windows PowerShell
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build
+        run: |
+          dotnet restore NexusHome.IoT.sln
+          dotnet build NexusHome.IoT.sln --configuration Release --no-restore
+
+      - name: Start, sign in and list devices
+        run: |
+          Start-Process dotnet -ArgumentList 'run --project NexusHome.IoT.csproj --configuration Release --no-build --no-launch-profile -- --environment Development --urls http://localhost:5000' -RedirectStandardOutput api.log
+          foreach ($attempt in 1..60) {
+            try { Invoke-RestMethod http://localhost:5000/health/ready; break } catch { Start-Sleep 1 }
+          }
+          $login = Invoke-RestMethod http://localhost:5000/api/v1/Auth/login -Method Post -ContentType application/json -Body '{"username":"admin","password":"Admin123!"}'
+          $devices = Invoke-RestMethod http://localhost:5000/api/Device -Headers @{ Authorization = "Bearer $($login.token)" }
+          $devices | Format-Table deviceId, name, type, isOnline
+          if (-not $devices[0].deviceId) { Get-Content api.log; exit 1 }
