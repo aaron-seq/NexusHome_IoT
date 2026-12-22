@@ -59,6 +59,9 @@ public class PredictionController : ControllerBase
 
 public class ActionSuggestion
 {
+    /// <summary>How the suggestion was produced. No trained model is involved.</summary>
+    public string Method => "heuristic";
+
     public string DeviceId { get; set; } = "";
     public string Title { get; set; } = "";
     public string Icon { get; set; } = "";

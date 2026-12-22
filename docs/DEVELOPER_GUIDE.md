@@ -13,7 +13,7 @@ dotnet test NexusHome.IoT.sln --configuration Release --no-build
 dotnet format NexusHome.IoT.sln --verify-no-changes --no-restore
 ```
 
-The [.github/workflows/ci.yml](../.github/workflows/ci.yml) workflow builds the API/test solution, runs tests with coverage, audits dependencies, builds and probes the API image, and scans the repository. Formatting is a local check; CI does not currently run it or enforce a coverage threshold. Report existing warnings and documented skips separately from regressions.
+The [quickstart workflow](../.github/workflows/quickstart.yml) runs the README quickstart on Linux and Windows, so change both together. The [.github/workflows/ci.yml](../.github/workflows/ci.yml) workflow builds the API/test solution, runs tests with coverage, audits dependencies, builds and probes the API image, and scans the repository. Formatting is a local check; CI does not currently run it or enforce a coverage threshold. Report existing warnings and documented skips separately from regressions.
 
 The Blazor client is outside the solution/CI; build it separately with `dotnet build NexusHome.Web/NexusHome.Web.csproj --configuration Release` when changing client files ([#39](https://github.com/aaron-seq/NexusHome_IoT/issues/39)).
 
@@ -46,4 +46,4 @@ For MQTT, subscribe using credentials/TLS matching your development broker:
 mosquitto_sub -h localhost -t "nexushome/#" -v
 ```
 
-For SQL queries, set `Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command` to `Information` in local development configuration. Review logs for sensitive values before sharing them. Runtime controls and service registrations live in [Program.cs](../Program.cs), not merely in package references or configuration examples.
+Logging goes through Serilog, so levels come from the `Serilog` section; `Logging:LogLevel` has no effect. For SQL queries, set `Serilog:MinimumLevel:Override:Microsoft.EntityFrameworkCore.Database.Command` to `Information` in local development configuration. Review logs for sensitive values before sharing them. Runtime controls and service registrations live in [Program.cs](../Program.cs), not merely in package references or configuration examples.

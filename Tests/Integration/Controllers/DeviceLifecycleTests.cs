@@ -63,6 +63,18 @@ public sealed class DeviceLifecycleTests : IDisposable
     }
 
     [Fact]
+    public async Task NextAction_StatesThatItIsHeuristic()
+    {
+        using var host = StartHost(mqttPort: UnusedPort());
+        using var client = await SignInAsync(host);
+        await client.PostAsJsonAsync("/api/v1/SmartDevices", NewDevice());
+
+        var suggestion = await client.GetFromJsonAsync<JsonElement>($"/api/Prediction/next-action/{DeviceId}");
+
+        suggestion.GetProperty("method").GetString().Should().Be("heuristic");
+    }
+
+    [Fact]
     public async Task RegisterAndToggle_WithBroker_PublishToTheDeviceTopics()
     {
         var port = UnusedPort();
