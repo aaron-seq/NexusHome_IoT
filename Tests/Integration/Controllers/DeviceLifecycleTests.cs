@@ -1,0 +1,151 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using MQTTnet;
+using MQTTnet.Server;
+using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.Services.Interfaces;
+using NexusHome.IoT.Infrastructure.Data;
+using Xunit;
+
+namespace NexusHome.IoT.Tests.Integration.Controllers;
+
+/// <summary>
+/// Drives the real HTTP pipeline in the Production environment on an empty
+/// database: bootstrap an administrator, sign in, then create and toggle a
+/// device with and without an MQTT broker.
+/// </summary>
+[Trait("Category", "Integration")]
+[Trait("Component", "SmartDevicesController")]
+public sealed class DeviceLifecycleTests : IDisposable
+{
+    private const string DeviceId = "lifecycle-lamp-01";
+    private readonly string _adminPassword = $"test-{Guid.NewGuid():N}";
+    private readonly SmartDeviceWebApplicationFactory _factory = new();
+
+    [Fact]
+    public async Task RegisterDevice_WithoutBroker_Returns201WithResolvableLocationAndStoresItOnce()
+    {
+        using var host = StartHost(mqttPort: UnusedPort());
+        using var client = await SignInAsync(host);
+
+        var response = await client.PostAsJsonAsync("/api/v1/SmartDevices", NewDevice());
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var found = await client.GetFromJsonAsync<JsonElement>(response.Headers.Location);
+        found.GetProperty("uniqueDeviceIdentifier").GetString().Should().Be(DeviceId);
+
+        using var scope = host.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
+        (await context.SmartDevices.CountAsync(d => d.UniqueDeviceIdentifier == DeviceId)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ToggleDevice_WithoutBroker_Returns503ExplainingThatNothingWasSent()
+    {
+        using var host = StartHost(mqttPort: UnusedPort());
+        using var client = await SignInAsync(host);
+        await client.PostAsJsonAsync("/api/v1/SmartDevices", NewDevice());
+
+        var response = await client.PostAsync($"/api/v1/SmartDevices/{DeviceId}/toggle", content: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("detail").GetString().Should().Contain("MQTT broker");
+    }
+
+    [Fact]
+    public async Task RegisterAndToggle_WithBroker_PublishToTheDeviceTopics()
+    {
+        var port = UnusedPort();
+        var topics = new ConcurrentQueue<string>();
+        using var broker = new MqttFactory().CreateMqttServer(new MqttServerOptionsBuilder()
+            .WithDefaultEndpoint()
+            .WithDefaultEndpointPort(port)
+            .Build());
+        broker.InterceptingPublishAsync += args =>
+        {
+            topics.Enqueue(args.ApplicationMessage.Topic);
+            return Task.CompletedTask;
+        };
+        await broker.StartAsync();
+
+        using var host = StartHost(port);
+        using var client = await SignInAsync(host);
+        var mqtt = host.Services.GetRequiredService<IMqttClientService>();
+        await WaitUntilAsync(() => mqtt.IsConnected, "the API to connect to the broker");
+
+        var created = await client.PostAsJsonAsync("/api/v1/SmartDevices", NewDevice());
+        var toggled = await client.PostAsync($"/api/v1/SmartDevices/{DeviceId}/toggle", content: null);
+
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+        toggled.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        await WaitUntilAsync(() => topics.Count >= 2, "both messages to reach the broker");
+        topics.Should().Equal($"nexushome/devices/{DeviceId}/status", $"nexushome/commands/{DeviceId}");
+    }
+
+    private WebApplicationFactory<Program> StartHost(int mqttPort) =>
+        _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("Security:UseHttpsRedirection", "false");
+            builder.UseSetting("InitialAdmin:Username", "owner");
+            builder.UseSetting("InitialAdmin:Password", _adminPassword);
+            builder.UseSetting("MqttBroker:Host", "127.0.0.1");
+            builder.UseSetting("MqttBroker:Port", mqttPort.ToString());
+        });
+
+    private async Task<HttpClient> SignInAsync(WebApplicationFactory<Program> host)
+    {
+        var client = host.CreateClient();
+        var response = await client.PostAsJsonAsync("/api/v1/Auth/login",
+            new { username = "owner", password = _adminPassword });
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "a fresh Production database must have a usable login");
+
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", body.GetProperty("token").GetString());
+        return client;
+    }
+
+    private static object NewDevice() => new
+    {
+        uniqueDeviceIdentifier = DeviceId,
+        deviceFriendlyName = "Hallway lamp",
+        manufacturerName = "Acme",
+        deviceType = (int)DeviceCategory.Lighting
+    };
+
+    private static int UnusedPort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, string description)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException($"Timed out waiting for {description}.");
+            }
+
+            await Task.Delay(50);
+        }
+    }
+
+    public void Dispose() => _factory.Dispose();
+}
