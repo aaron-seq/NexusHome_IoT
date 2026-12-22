@@ -64,3 +64,15 @@ jobs:
           $devices = Invoke-RestMethod http://localhost:5000/api/Device -Headers @{ Authorization = "Bearer $($login.token)" }
           $devices | Format-Table deviceId, name, type, isOnline
           if (-not $devices[0].deviceId) { Get-Content api.log; exit 1 }
+
+  compose:
+    name: Compose settings
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compose uses the environment set in .env
+        run: |
+          sed 's/^ASPNETCORE_ENVIRONMENT=.*/ASPNETCORE_ENVIRONMENT=Production/' .env.example > .env
+          docker compose config --format json | jq --exit-status '.services["nexushome-app"].environment.ASPNETCORE_ENVIRONMENT == "Production"'
