@@ -62,13 +62,16 @@
     <PackageReference Include="Microsoft.ML" Version="3.0.1" />
 
     <!-- Real-time communication and caching -->
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="8.0.11" />
+    <!-- 8.0.34 fixes GHSA-wr8v-9x5q-ggcm (high), flagged by the CI dependency audit. -->
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="8.0.34" />
     <!--
       Direct pin to override the vulnerable MessagePack 2.5.108 that
       SignalR.StackExchangeRedis resolves transitively (GHSA-hv8m-jj95-wg3x,
-      GHSA-vh6j-jc39-fggf and related advisories).
+      GHSA-vh6j-jc39-fggf and related advisories). 2.5.307 is the latest
+      2.5.x patch; it also covers GHSA-qhrr-8q5h-9q3h, which failed the CI
+      dependency audit on 2.5.302.
     -->
-    <PackageReference Include="MessagePack" Version="2.5.302" />
+    <PackageReference Include="MessagePack" Version="2.5.307" />
     <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="8.0.11" />
     <PackageReference Include="StackExchange.Redis" Version="2.8.16" />
 
