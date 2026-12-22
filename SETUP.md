@@ -11,8 +11,9 @@ The API reads [appsettings.json](appsettings.json), environment-specific overrid
 | `Database__Provider` | `SqlServer`, `Sqlite`, or `InMemory`; Development selects SQLite. |
 | `ConnectionStrings__DefaultConnection` | Provider-specific database connection string. Use `localhost` for host SQL Server and `sqlserver` inside Compose. |
 | `ConnectionStrings__Redis` | Optional Redis connection for device shadows and the SignalR backplane. Empty means local SignalR and disabled shadow persistence. |
-| `JwtAuthentication__SecretKey`, `Issuer`, `Audience`, `ExpirationMinutes` | Prefix each key with `JwtAuthentication__`. Supply a private signing key of at least 32 characters outside Development. |
-| `MqttBroker__Host`, `Port`, `Username`, `Password`, `UseTls` | Prefix each key with `MqttBroker__`; match the broker's authentication and transport. |
+| `JwtAuthentication__SecretKey`, `Issuer`, `Audience`, `ExpirationMinutes` | Prefix each key with `JwtAuthentication__`. Supply a private signing key of at least 32 characters outside Development; examples from this repository are refused. Without one, Development uses a random key, so sign in again after a restart. |
+| `InitialAdmin__Password`, `Username`, `Email` | Prefix each key with `InitialAdmin__`. Creates the [first administrator](#first-administrator) while no user accounts exist. |
+| `MqttBroker__Host`, `Port`, `Username`, `Password`, `UseTls` | Prefix each key with `MqttBroker__`; match the broker's authentication and transport. With `UseTls`, the computer or container that runs the API must trust the broker's certificate, which is not checked for revocation; TLS brokers usually listen on 8883. |
 | `Cors__AllowedOrigins` | Allowed browser origins; comma-separated values or indexed configuration entries. See [CorsOrigins](Infrastructure/Configuration/CorsOrigins.cs). |
 | `WeatherApi__ApiKey`, `BaseUrl`, `Location`, `Units` | Prefix each key with `WeatherApi__`. The current [weather provider](Infrastructure/Services/OpenWeatherMapProvider.cs) returns fixed sample data. |
 
@@ -32,9 +33,21 @@ Open [Swagger](http://localhost:5000/swagger), [liveness](http://localhost:5000/
 
 Login with `POST /api/v1/Auth/login` and a JSON body containing `username` and `password`. Add the returned token to Swagger's authorization field or send `Authorization: Bearer <token>`. The [login handler](API/Controllers/AuthController.cs) verifies BCrypt hashes. Token refresh/session limitations remain ([#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37)). See the [route table](docs/ARCHITECTURE.md#http-and-real-time-contracts) for the two API route families.
 
+### First administrator
+
+Outside Development no account and no demo data are created for you. On the first start against an empty database, supply a password of at least 12 characters through your process manager, secret store or Compose `.env`:
+
+| Variable | Default |
+| --- | --- |
+| `InitialAdmin__Password` | None. Without it the API logs a warning and nobody can sign in. |
+| `InitialAdmin__Username` | `admin` |
+| `InitialAdmin__Email` | `admin@nexushome.local` |
+
+The API creates one `Administrator` and never logs the password. The settings are read only while the `Users` table is empty, so later restarts ignore them; remove `InitialAdmin__Password` once you have signed in. There is no endpoint yet for changing a password or adding more users.
+
 ## Database provisioning
 
-[Program.cs](Program.cs) initializes the database before starting the listener: SQL Server applies the checked-in [migrations](Infrastructure/Data/Migrations), while SQLite and InMemory call `EnsureCreated`. [DatabaseSeeder](Infrastructure/Data/DatabaseSeeder.cs) inserts demo entities and only creates the demo administrator in Development. Initialization errors are logged; check readiness as well as liveness.
+[Program.cs](Program.cs) initializes the database before starting the listener: SQL Server applies the checked-in [migrations](Infrastructure/Data/Migrations), while SQLite and InMemory call `EnsureCreated`. [DatabaseSeeder](Infrastructure/Data/DatabaseSeeder.cs) inserts demo entities and the demo administrator only in Development. Initialization errors are logged; check readiness as well as liveness.
 
 `EnsureCreated` does not upgrade an existing SQLite schema. Review a provider-specific upgrade/backup plan before changing persisted models ([#40](https://github.com/aaron-seq/NexusHome_IoT/issues/40)). Do not reset databases or delete `.db` files as routine cleanup.
 
@@ -49,7 +62,7 @@ Review generated SQL, back up existing data, and test migrations/rollback on a d
 
 ## Dependency services and containers
 
-Docker Desktop must be running. Copy [.env.example](.env.example) to a local `.env`, replace placeholders, and ensure SQL/Redis credentials and connection strings agree. Container DNS names in `.env` are for the Compose network, not a host `dotnet run` process. [docker-compose.yml](docker-compose.yml) selects SQL Server explicitly and forwards the weather key from `WEATHER_API_KEY`.
+Docker Desktop must be running. Copy [.env.example](.env.example) to a local `.env`, replace placeholders, and ensure SQL/Redis credentials and connection strings agree. `ASPNETCORE_ENVIRONMENT` in `.env` starts as `Development`, which seeds the public demo account; set it to `Production` and supply `InitialAdmin__Password` for anything you keep. Container DNS names in `.env` are for the Compose network, not a host `dotnet run` process. [docker-compose.yml](docker-compose.yml) selects SQL Server explicitly and forwards the weather key from `WEATHER_API_KEY`.
 
 ```sh
 docker compose config --quiet
@@ -59,7 +72,7 @@ docker compose logs -f nexushome-app
 docker compose down
 ```
 
-The API is available on host port 5000, with SQL Server on 1433, Redis on 6379, MQTT on 1883, and MQTT WebSockets on 9001. The broker mounts [Configuration/mosquitto.conf](Configuration/mosquitto.conf); it permits anonymous development access and must not be exposed publicly. Docker volumes preserve database, broker, logs, uploads, and application data. Avoid `down -v` or global pruning as troubleshooting shortcuts.
+The API is available on host port 5000, with SQL Server on 1433 and Redis on 6379. These three are published only on this computer (on Linux, this needs Docker Engine 28 or later); to reach the API from other devices, put a reverse proxy with TLS in front of it. MQTT on 1883 and MQTT WebSockets on 9001 are published on all interfaces so that devices can connect. The broker mounts [Configuration/mosquitto.conf](Configuration/mosquitto.conf); it permits anonymous development access and must not be exposed publicly. Docker volumes preserve database, broker, logs, uploads, and application data. Avoid `down -v` or global pruning as troubleshooting shortcuts.
 
 [Dockerfile](Dockerfile) builds only the API, includes `curl` for its `/health/live` probe, and runs as a non-root user on port 8080 with writable paths under `/app`. The separate Blazor client is not hosted by this image. To build the image alone:
 

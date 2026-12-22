@@ -709,6 +709,10 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
 /// </summary>
 public class SmartDeviceWebApplicationFactory : WebApplicationFactory<Program>
 {
+    // Resolved once: options are rebuilt per scope, so generating the name inside
+    // the callback would give every request its own empty database.
+    private readonly string _databaseName = $"TestDb_{Guid.NewGuid()}";
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         // The host refuses to start outside Development without a real signing
@@ -729,7 +733,7 @@ public class SmartDeviceWebApplicationFactory : WebApplicationFactory<Program>
             // Add in-memory database for testing
             services.AddDbContext<SmartHomeDbContext>(options =>
             {
-                options.UseInMemoryDatabase($"TestDb_{Guid.NewGuid()}");
+                options.UseInMemoryDatabase(_databaseName);
                 options.EnableSensitiveDataLogging();
                 options.EnableDetailedErrors();
             });

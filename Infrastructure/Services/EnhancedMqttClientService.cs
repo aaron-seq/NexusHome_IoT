@@ -6,6 +6,7 @@ using MQTTnet.Extensions.ManagedClient;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Configuration;
 using System.Collections.Concurrent;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -385,6 +386,13 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
         if (!string.IsNullOrEmpty(_mqttConfiguration.Username))
         {
             clientOptionsBuilder.WithCredentials(_mqttConfiguration.Username, _mqttConfiguration.Password);
+        }
+
+        if (_mqttConfiguration.UseTls)
+        {
+            // NoCheck is the .NET default. Private certificate authorities rarely
+            // publish revocation lists, and requiring one rejects their certificates.
+            clientOptionsBuilder.WithTlsOptions(tls => tls.UseTls().WithRevocationMode(X509RevocationMode.NoCheck));
         }
 
         return clientOptionsBuilder.Build();
