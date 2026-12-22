@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Professional README with advanced features and modern design
 - Complete project documentation structure
 
+### Fixed
+- Registering a device returns `201` with a working `Location` header instead of `500` after saving the row ([#53](https://github.com/aaron-seq/NexusHome_IoT/issues/53))
+- Without an MQTT broker, `POST /api/v1/SmartDevices` succeeds and its `toggle` route returns `503`; both returned `500` ([#54](https://github.com/aaron-seq/NexusHome_IoT/issues/54))
+- `InitialAdmin__*` settings create the first administrator on an empty database, so a new Production deployment can be signed in to ([#55](https://github.com/aaron-seq/NexusHome_IoT/issues/55))
+- Demo devices, energy readings and rules are seeded only in Development. Databases created earlier in other environments keep the demo rows they already have
+- Docker Compose uses the `ASPNETCORE_ENVIRONMENT` set in `.env`; the override file always forced Development
+- Device identifiers containing `+` or `#` are rejected with `400`, because MQTT cannot publish to them
+- Shutting down no longer waits for a pending MQTT connection attempt
+
 ### Changed
 - Updated README with badges, architecture diagrams, and detailed sections
 - Enhanced contribution guidelines

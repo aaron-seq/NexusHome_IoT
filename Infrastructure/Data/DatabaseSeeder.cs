@@ -17,32 +17,25 @@ public static class DatabaseSeeder
         {
             logger.LogInformation("Starting database seeding for environment: {Environment}", environment.EnvironmentName);
 
-            if (!context.SmartDevices.Any())
+            // Demo data would sit alongside real devices anywhere else.
+            if (environment.IsDevelopment())
             {
-                await SeedDemoDevicesAsync(context, logger);
-            }
-            else
-            {
-                logger.LogInformation("Devices already seeded, skipping");
+                if (!context.SmartDevices.Any())
+                {
+                    await SeedDemoDevicesAsync(context, logger);
+                }
+
+                if (!context.AutomationRules.Any())
+                {
+                    await SeedDemoAutomationRulesAsync(context, logger);
+                }
             }
 
-            if (!context.AutomationRules.Any())
+            // Only an empty table is bootstrapped, so InitialAdmin settings left
+            // behind after the first start cannot add or change an account.
+            if (!context.Users.Any())
             {
-                await SeedDemoAutomationRulesAsync(context, logger);
-            }
-            else
-            {
-                logger.LogInformation("Automation rules already seeded, skipping");
-            }
-
-            // Only seed default user in Development environment
-            if (environment.IsDevelopment() && !context.Users.Any())
-            {
-                await SeedDefaultUserAsync(context, logger);
-            }
-            else if (context.Users.Any())
-            {
-                logger.LogInformation("Users already exist, skipping user seeding");
+                AddInitialAdministrator(context, serviceProvider.GetRequiredService<IConfiguration>(), environment, logger);
             }
 
             await context.SaveChangesAsync();
@@ -226,29 +219,46 @@ public static class DatabaseSeeder
         logger.LogInformation("Added {Count} demo automation rules", demoRules.Length);
     }
 
-    private static async Task SeedDefaultUserAsync(SmartHomeDbContext context, ILogger logger)
+    private static void AddInitialAdministrator(
+        SmartHomeDbContext context, IConfiguration configuration, IHostEnvironment environment, ILogger logger)
     {
-        // WARNING: This is for DEVELOPMENT ONLY
-        // In production, users should be created through registration API
-        const string defaultPassword = "Admin123!";
-        
-        logger.LogWarning("Creating default admin user for DEVELOPMENT environment");
-        logger.LogWarning("Default credentials - Username: admin, Password: {Password}", defaultPassword);
-        logger.LogWarning("CHANGE THIS PASSWORD IMMEDIATELY IN PRODUCTION!");
+        const int minimumPasswordLength = 12;
 
-        var passwordHash = BCrypt.Net.BCrypt.HashPassword(defaultPassword, workFactor: 12);
+        var settings = configuration.GetSection("InitialAdmin");
+        var password = settings["Password"];
 
-        var adminUser = new User
+        if (string.IsNullOrWhiteSpace(password))
         {
-            Username = "admin",
-            Email = "admin@nexushome.local",
-            PasswordHash = passwordHash,
-            Role = "Administrator",
-            CreatedAt = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-            IsActive = true
-        };
+            if (!environment.IsDevelopment())
+            {
+                logger.LogWarning(
+                    "No user accounts exist, so nobody can sign in. Set InitialAdmin__Password and restart; see SETUP.md");
+                return;
+            }
 
-        context.Users.Add(adminUser);
-        logger.LogInformation("Created default admin user (DEVELOPMENT ONLY)");
+            // Public demo credential, documented in SETUP.md.
+            password = "Admin123!";
+            logger.LogWarning("Creating the public demo administrator. Never expose this environment to a network");
+        }
+        else if (password.Length < minimumPasswordLength)
+        {
+            logger.LogError("InitialAdmin__Password must have at least {MinimumLength} characters. No account was created",
+                minimumPasswordLength);
+            return;
+        }
+
+        context.Users.Add(new User
+        {
+            Username = ValueOrDefault(settings["Username"], "admin"),
+            Email = ValueOrDefault(settings["Email"], "admin@nexushome.local"),
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(password, workFactor: 12),
+            Role = "Administrator",
+            CreatedAt = DateTime.UtcNow,
+            IsActive = true
+        });
+        logger.LogInformation("Creating the initial administrator account");
     }
+
+    private static string ValueOrDefault(string? value, string fallback) =>
+        string.IsNullOrWhiteSpace(value) ? fallback : value;
 }

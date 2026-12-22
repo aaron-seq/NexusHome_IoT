@@ -22,9 +22,10 @@ For a Redis connection failure, check the password in `ConnectionStrings:Redis`.
 
 ## API and browser
 
-- **401:** send `Authorization: Bearer <token>` and verify issuer, audience, signing key, expiry, and server clock. Login is `POST /api/v1/Auth/login`; the handler verifies BCrypt hashes; demo account seeding is Development-only ([AuthController.cs](../API/Controllers/AuthController.cs)).
+- **401:** send `Authorization: Bearer <token>` and verify issuer, audience, signing key, expiry, and server clock. Login is `POST /api/v1/Auth/login`; the handler verifies BCrypt hashes; demo account seeding is Development-only ([AuthController.cs](../API/Controllers/AuthController.cs)). If no account exists elsewhere, create the [first administrator](../SETUP.md#first-administrator).
 - **403:** inspect controller policies and role claims in [Program.cs](../Program.cs).
 - **404:** verify routes in Swagger or the [route table](ARCHITECTURE.md#http-and-real-time-contracts); `/api/devices` and `/api/Device` are different paths.
+- **503 when toggling a device:** the API has no connection to the MQTT broker, so nothing was sent. Check the broker, then retry; the command is not queued.
 - **WebSocket/CORS:** inspect failed requests in browser DevTools. The API origin allowlist and hub paths are in `Program.cs`. A reverse proxy must forward to the API and support WebSocket upgrades. The client also needs a matching `ApiBaseUrl` and authenticated session ([#42](https://github.com/aaron-seq/NexusHome_IoT/issues/42)).
 - **UI shows data while API fails:** several client paths use sample fallbacks. Check network responses before treating displayed values as live telemetry.
 
