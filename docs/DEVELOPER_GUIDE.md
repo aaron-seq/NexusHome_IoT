@@ -32,7 +32,7 @@ Coverage output is reproducible and ignored. The integration fixture replaces da
 ## Common tasks
 
 - **Device type:** update `DeviceCategory` in [Models.cs](../Core/Domain/Models.cs), relevant manager/adapter mappings, DTOs, and meaningful service tests.
-- **HTTP endpoint:** extend the appropriate controller under `Controllers/` or `API/Controllers/`, keep its route/authentication contract explicit, and add DTO/validator and HTTP tests where needed. Validator classes alone do not establish runtime validation; check registration in [Program.cs](../Program.cs).
+- **HTTP endpoint:** extend the appropriate controller under `Controllers/` or `API/Controllers/`, keep its route/authentication contract explicit (without an attribute it needs a signed-in user), and add DTO/validator and HTTP tests where needed. Validator classes alone do not establish runtime validation; check registration in [Program.cs](../Program.cs).
 - **Dependency:** inspect source, DI, scripts, runtime assets, and packaging before removal. Use the package manager, preserve required transitive behavior, and verify restore/build/test/publish.
 - **Schema:** follow [database provisioning](../SETUP.md#database-provisioning); review migrations and backup/recovery before touching existing data.
 
@@ -40,10 +40,10 @@ Coverage output is reproducible and ignored. The integration fixture replaces da
 
 In browser DevTools, inspect WebSocket requests to `/hubs/deviceStatus` and `/hubs/energy`, then check CORS and authentication before treating connection failure as a transport bug. [SignalRService.cs](../NexusHome.Web/Services/SignalRService.cs) defines the client's event names and connection behavior.
 
-For MQTT, subscribe using credentials/TLS matching your development broker:
+For MQTT, subscribe using credentials/TLS matching your development broker. With the Compose broker, `MQTT_PASSWORD` is the value of `MqttBroker__Password` in `.env`:
 
 ```sh
-mosquitto_sub -h localhost -t "nexushome/#" -v
+mosquitto_sub -h localhost -u nexususer -P "$MQTT_PASSWORD" -t "nexushome/#" -v
 ```
 
 Logging goes through Serilog, so levels come from the `Serilog` section; `Logging:LogLevel` has no effect. For SQL queries, set `Serilog:MinimumLevel:Override:Microsoft.EntityFrameworkCore.Database.Command` to `Information` in local development configuration. Review logs for sensitive values before sharing them. Runtime controls and service registrations live in [Program.cs](../Program.cs), not merely in package references or configuration examples.

@@ -93,6 +93,25 @@ services:
     ports:
       - "1883:1883"
       - "9001:9001"
+    environment:
+      - MqttBroker__Username=${MqttBroker__Username}
+      - MqttBroker__Password=${MqttBroker__Password}
+    # Keeps the API's login in step with .env. Logins added for devices are left alone.
+    command:
+      - sh
+      - -ec
+      - |
+        case "$${MqttBroker__Username:+$$MqttBroker__Password}" in
+          "" | CHANGE_ME*)
+            echo "Set MqttBroker__Username and a private MqttBroker__Password in .env, then start again." >&2
+            exit 1 ;;
+        esac
+        logins=/mosquitto/data/passwords
+        (umask 077; touch "$$logins")
+        mosquitto_passwd -b "$$logins" "$$MqttBroker__Username" "$$MqttBroker__Password"
+        chown mosquitto:mosquitto "$$logins"
+        chmod 600 "$$logins"
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
     volumes:
       - ./Configuration/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - mqtt-data:/mosquitto/data
@@ -100,7 +119,7 @@ services:
     networks:
       - nexushome-net
     healthcheck:
-      test: ["CMD-SHELL", "timeout 5s mosquitto_sub -h localhost -t '$$SYS/broker/uptime' -C 1"]
+      test: ["CMD-SHELL", "timeout 5s mosquitto_sub -h localhost -u \"$$MqttBroker__Username\" -P \"$$MqttBroker__Password\" -t '$$SYS/broker/uptime' -C 1"]
       interval: 30s
       timeout: 10s
       retries: 3

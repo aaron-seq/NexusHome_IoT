@@ -16,7 +16,7 @@ For connection/login failures, check `docker compose ps` and the affected servic
 
 For missing tables/users, inspect startup initialization logs and [database provisioning](../SETUP.md#database-provisioning). SQL Server migrations are applied automatically; SQLite/InMemory create schema from the model and do not upgrade existing SQLite databases. Demo users are seeded only in Development. Back up existing data before a reviewed schema change; do not reset databases or delete volumes to diagnose a connection failure.
 
-For MQTT, verify broker reachability, credentials/TLS, and topics from [MqttBrokerSettings.cs](../Infrastructure/Configuration/MqttBrokerSettings.cs). Subscribe to `nexushome/#` in an isolated development environment to inspect telemetry/commands. Anonymous access in the supplied broker configuration is for local development only.
+For MQTT, verify broker reachability, credentials/TLS, and topics from [MqttBrokerSettings.cs](../Infrastructure/Configuration/MqttBrokerSettings.cs). Subscribe to `nexushome/#` in an isolated development environment to inspect telemetry/commands. "Not authorised" means the client has no [broker login](../SETUP.md#mqtt-logins), or the wrong one. If the broker keeps restarting, `docker compose logs mqtt-broker` says which setting is missing.
 
 For a Redis connection failure, check the password in `ConnectionStrings:Redis`. An empty connection string permits local development with local SignalR and disabled shadow persistence. A reachable Redis instance is required when persistence/backplane operation is configured.
 

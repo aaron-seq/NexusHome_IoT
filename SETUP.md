@@ -72,13 +72,28 @@ docker compose logs -f nexushome-app
 docker compose down
 ```
 
-The API is available on host port 5000, with SQL Server on 1433 and Redis on 6379. These three are published only on this computer (on Linux, this needs Docker Engine 28 or later); to reach the API from other devices, put a reverse proxy with TLS in front of it. MQTT on 1883 and MQTT WebSockets on 9001 are published on all interfaces so that devices can connect. The broker mounts [Configuration/mosquitto.conf](Configuration/mosquitto.conf); it permits anonymous development access and must not be exposed publicly. Docker volumes preserve database, broker, logs, uploads, and application data. Avoid `down -v` or global pruning as troubleshooting shortcuts.
+The API is available on host port 5000, with SQL Server on 1433 and Redis on 6379. These three are published only on this computer (on Linux, this needs Docker Engine 28 or later); to reach the API from other devices, put a reverse proxy with TLS in front of it. MQTT on 1883 and MQTT WebSockets on 9001 are published on all interfaces so that devices can connect. The broker mounts [Configuration/mosquitto.conf](Configuration/mosquitto.conf); it refuses clients without a [login](#mqtt-logins), and its traffic is not encrypted, so keep it on a trusted network. Docker volumes preserve database, broker, logs, uploads, and application data. Avoid `down -v` or global pruning as troubleshooting shortcuts.
 
 [Dockerfile](Dockerfile) builds only the API, includes `curl` for its `/health/live` probe, and runs as a non-root user on port 8080 with writable paths under `/app`. The separate Blazor client is not hosted by this image. To build the image alone:
 
 ```sh
 docker build -t nexushome-iot:dev -f Dockerfile .
 ```
+
+### MQTT logins
+
+`MqttBroker__Username` and `MqttBroker__Password` in `.env` are the API's own login. Compose gives them to both the API and the broker, which will not start while either is empty or the password is still a `CHANGE_ME` value. After changing the password, start the stack again with the same `docker compose` command as before. In production that includes both `-f` files; without them Compose publishes the broker port again.
+
+Give every other client, such as a device, its own login. The first command asks for a password:
+
+```sh
+docker compose exec mqtt-broker mosquitto_passwd /mosquitto/data/passwords lamp-1
+docker compose restart mqtt-broker
+```
+
+To remove one, use `mosquitto_passwd -D` with the same file and name, then restart the broker. Do the same for the old name after changing `MqttBroker__Username`. Any login can read and publish every topic.
+
+The [production overlay](docker-compose.prod.yml) publishes no broker port, so only containers on the Compose network can connect. Before you publish one for real devices, add a TLS listener to [mosquitto.conf](Configuration/mosquitto.conf).
 
 ## Blazor client
 

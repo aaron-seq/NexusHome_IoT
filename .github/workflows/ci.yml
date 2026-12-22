@@ -131,6 +131,21 @@ jobs:
           docker rm -f nexushome-ci
           exit 1
 
+      - name: Check that the MQTT broker needs a login and stays private in production
+        env:
+          MqttBroker__Username: ci
+          MqttBroker__Password: ci-only-password
+        run: |
+          docker compose up -d --wait mqtt-broker || { docker compose logs mqtt-broker; exit 1; }
+          if docker compose exec -T mqtt-broker mosquitto_pub -h localhost -t ci -m x; then
+            echo "::error::The broker accepted a client without a login"
+            exit 1
+          fi
+          docker compose exec -T mqtt-broker mosquitto_pub -h localhost -u ci -P ci-only-password -t ci -m x
+          docker compose down
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config --format json \
+            | jq --exit-status '.services["mqtt-broker"].ports // [] | length == 0'
+
   security-scan:
     name: Filesystem security scan
     runs-on: ubuntu-latest
