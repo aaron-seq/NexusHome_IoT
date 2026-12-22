@@ -545,7 +545,8 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
         {
             _managedMqttClient?.StopAsync().GetAwaiter().GetResult();
             _managedMqttClient?.Dispose();
-            _connectionSemaphore?.Dispose();
+            // The semaphore is left alone: it holds nothing that needs disposing, and
+            // DisconnectAsync may still be using it while the host shuts down.
         }
         catch (Exception exception)
         {
