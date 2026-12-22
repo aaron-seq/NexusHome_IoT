@@ -92,6 +92,20 @@ public sealed class DeviceLifecycleTests : IDisposable
         topics.Should().Equal($"nexushome/devices/{DeviceId}/status", $"nexushome/commands/{DeviceId}");
     }
 
+    [Theory]
+    [InlineData("lamp+1")]
+    [InlineData("lamp#1")]
+    public async Task Register_WithMqttWildcardInIdentifier_IsRejected(string identifier)
+    {
+        using var host = StartHost(mqttPort: UnusedPort());
+        using var client = await SignInAsync(host);
+
+        var response = await client.PostAsJsonAsync("/api/v1/SmartDevices", NewDevice(identifier));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("UniqueDeviceIdentifier");
+    }
+
     private WebApplicationFactory<Program> StartHost(int mqttPort) =>
         _factory.WithWebHostBuilder(builder =>
         {
@@ -116,9 +130,9 @@ public sealed class DeviceLifecycleTests : IDisposable
         return client;
     }
 
-    private static object NewDevice() => new
+    private static object NewDevice(string identifier = DeviceId) => new
     {
-        uniqueDeviceIdentifier = DeviceId,
+        uniqueDeviceIdentifier = identifier,
         deviceFriendlyName = "Hallway lamp",
         manufacturerName = "Acme",
         deviceType = (int)DeviceCategory.Lighting
