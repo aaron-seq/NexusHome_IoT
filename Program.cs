@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -38,17 +39,34 @@ builder.Host.UseSerilog((context, loggerConfiguration) => loggerConfiguration
 const string JwtSecretKeyPath = "JwtAuthentication:SecretKey";
 var configuredSecret = builder.Configuration[JwtSecretKeyPath];
 
-if (string.IsNullOrWhiteSpace(configuredSecret) || configuredSecret.Length < 32)
+// Defaults and examples from this repository's history, so anyone can sign with them.
+string[] publishedKeys =
+[
+    "A_MUCH_LONGER_AND_MORE_SECURE_SECRET_KEY_FOR_JWT_SIGNING_256_BITS",
+    "CHANGE_ME_AT_LEAST_32_CHARACTERS",
+    "ChangeThisToARandomLongSecretValue",
+    "GENERATE_RANDOM_256_BIT_KEY_HERE_USE_OPENSSL_RAND_BASE64_32",
+    "NexusHome-SuperSecure-JWT-SigningKey-2025-Version",
+    "SuperSecretKeyForJWTWhichNeedsToBeAtLeast256BitsLong!@#$%",
+    "YourVerySecretKeyThatIsLongEnough123!",
+    "nexushome-development-only-signing-key-do-not-use-in-production",
+    "super_secret_key_at_least_32_chars_long",
+    "your-secret-key-min-32-characters"
+];
+var useRandomKey = string.IsNullOrWhiteSpace(configuredSecret)
+    || configuredSecret.Length < 32
+    || publishedKeys.Contains(configuredSecret);
+
+if (useRandomKey)
 {
     if (!builder.Environment.IsDevelopment())
     {
         throw new InvalidOperationException(
-            $"{JwtSecretKeyPath} must be configured with at least 32 characters. " +
+            $"{JwtSecretKeyPath} must be configured with at least 32 characters and must not be an example from this repository. " +
             "Set it via the JwtAuthentication__SecretKey environment variable or a secret store.");
     }
 
-    builder.Configuration[JwtSecretKeyPath] = "nexushome-development-only-signing-key-do-not-use-in-production";
-    Log.Warning("{Path} is missing or too short. Using an insecure development key.", JwtSecretKeyPath);
+    builder.Configuration[JwtSecretKeyPath] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 }
 
 // ---------------------------------------------------------------------------
@@ -139,6 +157,10 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("UserAccess", policy => policy.RequireRole("User", "Administrator"));
     options.AddPolicy("DeviceAccess", policy => policy.RequireRole("Device", "User", "Administrator"));
     options.AddPolicy("TechnicianAccess", policy => policy.RequireRole("Technician", "Administrator"));
+
+    // Applies to every endpoint without its own attribute, so forgetting one
+    // leaves the endpoint closed. Login and the health probes opt out.
+    options.FallbackPolicy = options.GetPolicy("UserAccess");
 });
 
 // ---------------------------------------------------------------------------
@@ -304,6 +326,13 @@ builder.Services.AddHostedService<MqttConnectionService>();
 
 var app = builder.Build();
 
+if (useRandomKey)
+{
+    app.Logger.LogWarning(
+        "{Path} is missing, too short or a published example. Using a random key, so tokens stop working when the API restarts",
+        JwtSecretKeyPath);
+}
+
 // ---------------------------------------------------------------------------
 // HTTP pipeline
 // ---------------------------------------------------------------------------
@@ -354,8 +383,8 @@ app.MapHub<MaintenanceAlertHub>("/hubs/maintenance");
 app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
 {
     Predicate = _ => false
-});
-app.MapHealthChecks("/health/ready");
+}).AllowAnonymous();
+app.MapHealthChecks("/health/ready").AllowAnonymous();
 
 await InitializeDatabaseAsync(app);
 

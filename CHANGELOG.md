@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Device identifiers containing `+` or `#` are rejected with `400`, because MQTT cannot publish to them
 - Shutting down no longer waits for a pending MQTT connection attempt
 
+### Security
+- Every endpoint except login, the health probes and Swagger (Development only) requires a signed-in user. The device and prediction routes under `/api/v1/SmartDevices` and `/api/Prediction`, and the `/hubs/deviceStatus` hub, accepted anonymous requests
+- Development without a signing key uses a random one per start instead of a constant from the source code
+- JWT signing keys that this repository has published as defaults or examples are refused. A deployment that uses one must set a new key; existing tokens stop working
+- Docker Compose publishes the API, SQL Server and Redis only on this computer
+- `MqttBroker__UseTls` encrypts the broker connection. It was ignored before, so credentials were sent in plain text
+
 ### Changed
 - The README states which features are real, simulated or placeholders ([#56](https://github.com/aaron-seq/NexusHome_IoT/issues/56))
 - Prediction responses include `"method": "heuristic"`
@@ -38,6 +45,7 @@ The 2.1.0 notes below describe features that were not in the code. They are kept
 - **Matter:** commissioning and device commands were stubs
 - **Real-time monitoring via SignalR:** clients can connect to the hubs, but nothing sends messages to them
 - **Grafana and Prometheus:** neither was integrated
+- **TLS/SSL for all communications:** the containers serve plain HTTP, and the MQTT setting had no effect
 - **JWT token rotation and device certificate authentication:** neither was implemented
 - **Rate limiting:** the default is 1,000 requests per 60 seconds, not 100 per minute
 

@@ -63,6 +63,17 @@ public sealed class DeviceLifecycleTests : IDisposable
     }
 
     [Fact]
+    public async Task DeviceStatusHub_AcceptsASignedInUser()
+    {
+        using var host = StartHost(mqttPort: UnusedPort());
+        using var client = await SignInAsync(host);
+
+        var response = await client.PostAsync("/hubs/deviceStatus/negotiate?negotiateVersion=1", content: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task NextAction_StatesThatItIsHeuristic()
     {
         using var host = StartHost(mqttPort: UnusedPort());

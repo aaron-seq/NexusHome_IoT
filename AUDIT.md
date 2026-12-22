@@ -166,7 +166,7 @@ a solution file added so CI builds and tests everything.
 
 | # | Finding | Resolution |
 | --- | --- | --- |
-| S1 | JWT signing key committed in `appsettings.json` (`NexusHome-SuperSecure-JWT-SigningKey-2025-Version`). Anyone with repository access could forge tokens for any role. | Removed. Startup now **fails** outside Development unless a key of ≥32 characters is configured; Development falls back to a clearly-labelled insecure key. |
+| S1 | JWT signing key committed in `appsettings.json` (`NexusHome-SuperSecure-JWT-SigningKey-2025-Version`). Anyone with repository access could forge tokens for any role. | Removed. Startup now **fails** outside Development unless a key of ≥32 characters is configured; Development falls back to a random key per start, and keys published in this repository are refused. |
 | S2 | MQTT broker password committed in `appsettings.json`. | Removed; supplied via environment. |
 | S3 | `.env.dev` committed with database, Redis, MQTT and JWT credentials. | Deleted and git-ignored. |
 | S4 | Plaintext password comparison in `AuthController`. | BCrypt verification (finding 4). |

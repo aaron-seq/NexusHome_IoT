@@ -8,6 +8,7 @@ using System.Net;
 
 namespace NexusHome.IoT.API.Controllers;
 
+[Authorize(Policy = "UserAccess")]
 [ApiController]
 [Route("api/v1/[controller]")]
 public class SmartDevicesController : ControllerBase

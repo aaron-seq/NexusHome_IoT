@@ -1,7 +1,9 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 
 namespace NexusHome.IoT.Application.Hubs;
 
+[Authorize(Policy = "UserAccess")]
 public class SmartDeviceStatusHub : Hub
 {
     private readonly ILogger<SmartDeviceStatusHub> _logger;

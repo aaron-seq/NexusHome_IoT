@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using NexusHome.IoT.AI;
 
 namespace NexusHome.IoT.API.Controllers;
 
+[Authorize(Policy = "UserAccess")]
 [ApiController]
 [Route("api/[controller]")]
 public class PredictionController : ControllerBase
