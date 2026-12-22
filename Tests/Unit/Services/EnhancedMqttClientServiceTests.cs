@@ -3,6 +3,8 @@ using Microsoft.Extensions.Options;
 using Moq;
 using NexusHome.IoT.Infrastructure.Configuration;
 using NexusHome.IoT.Infrastructure.Services;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -58,6 +60,30 @@ public class EnhancedMqttClientServiceTests : IDisposable
         service.Should().NotBeNull();
         service.ClientIdentifier.Should().Be(_testMqttSettings.ClientId);
         service.IsConnected.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, 0x10)] // MQTT CONNECT packet
+    [InlineData(true, 0x16)] // TLS handshake record
+    [Trait("Category", "Unit")]
+    [Trait("Component", "MqttClient")]
+    public async Task ConnectAsync_EncryptsTheConnectionOnlyWhenTlsIsEnabled(bool useTls, byte expectedFirstByte)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        _testMqttSettings.Host = "127.0.0.1";
+        _testMqttSettings.Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        _testMqttSettings.UseTls = useTls;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        var connecting = _mqttClientService.ConnectAsync(timeout.Token);
+        using var connection = await listener.AcceptTcpClientAsync(timeout.Token);
+        var received = new byte[1];
+        await connection.GetStream().ReadExactlyAsync(received, timeout.Token);
+        timeout.Cancel();
+        await connecting;
+
+        received[0].Should().Be(expectedFirstByte);
     }
 
     [Fact]
