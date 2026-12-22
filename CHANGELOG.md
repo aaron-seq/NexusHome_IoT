@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - JWT signing keys that this repository has published as defaults or examples are refused. A deployment that uses one must set a new key; existing tokens stop working
 - Docker Compose publishes the API, SQL Server and Redis only on this computer
 - `MqttBroker__UseTls` encrypts the broker connection. It was ignored before, so credentials were sent in plain text
+- The Compose MQTT broker needs a login, and the production overlay no longer publishes its ports. Set `MqttBroker__Username` and a private `MqttBroker__Password` in `.env` before upgrading, or the stack will not start. Existing devices need a login to reconnect; see [MQTT logins](SETUP.md#mqtt-logins)
 
 ### Changed
 - The README states which features are real, simulated or placeholders ([#56](https://github.com/aaron-seq/NexusHome_IoT/issues/56))

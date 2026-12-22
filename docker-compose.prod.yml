@@ -32,6 +32,7 @@ services:
   redis:
     ports: !reset []
 
+  # Devices outside this Compose network cannot reach the broker until you publish a
+  # port on purpose. See "MQTT logins" in SETUP.md first.
   mqtt-broker:
-    ports:
-      - "1883:1883"
+    ports: !reset []
