@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using NexusHome.IoT.AI;
+using ISmartDeviceManager = NexusHome.IoT.Core.Services.Interfaces.ISmartDeviceManager;
 
 namespace NexusHome.IoT.API.Controllers;
 
@@ -10,21 +11,23 @@ namespace NexusHome.IoT.API.Controllers;
 public class PredictionController : ControllerBase
 {
     private readonly IPredictiveMaintenanceService _predictionService;
+    private readonly ISmartDeviceManager _deviceManager;
 
-    public PredictionController(IPredictiveMaintenanceService predictionService)
+    public PredictionController(IPredictiveMaintenanceService predictionService, ISmartDeviceManager deviceManager)
     {
         _predictionService = predictionService;
+        _deviceManager = deviceManager;
     }
 
     [HttpGet("next-action/{deviceId}")]
     public async Task<ActionResult<ActionSuggestion>> GetNextAction(string deviceId)
     {
-        // Map string ID to int for the service (simplification for prototype)
-        // In real app, IDs would be consistent
-        int id = deviceId.GetHashCode();
-        
-        var prediction = await _predictionService.PredictMaintenanceNeedAsync(id);
-        
+
+        var device = await _deviceManager.GetDeviceByIdAsync(deviceId);
+        if (device == null) return NotFound();
+
+        var prediction = await _predictionService.PredictMaintenanceNeedAsync(device.Id);
+
         var suggestion = new ActionSuggestion
         {
             DeviceId = deviceId,
@@ -44,7 +47,7 @@ public class PredictionController : ControllerBase
             suggestion.Icon = "💡";
             suggestion.Reason = "Usually at 6:00 PM";
             suggestion.ActionCommand = "TurnOn";
-            suggestion.Confidence = 85; 
+            suggestion.Confidence = 85;
         }
         else
         {
