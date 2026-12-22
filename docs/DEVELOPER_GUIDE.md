@@ -13,7 +13,7 @@ dotnet test NexusHome.IoT.sln --configuration Release --no-build
 dotnet format NexusHome.IoT.sln --verify-no-changes --no-restore
 ```
 
-The [quickstart workflow](../.github/workflows/quickstart.yml) runs the README quickstart on Linux and Windows, so change both together. The [.github/workflows/ci.yml](../.github/workflows/ci.yml) workflow builds the API/test solution, runs tests with coverage, audits dependencies, builds and probes the API image, and scans the repository. Formatting is a local check; CI does not currently run it or enforce a coverage threshold. Report existing warnings and documented skips separately from regressions.
+The [quickstart workflow](../.github/workflows/quickstart.yml) runs the README quickstart on Linux and Windows, so change both together. It also starts the Compose stack in Production and signs in as the first administrator. The [.github/workflows/ci.yml](../.github/workflows/ci.yml) workflow builds the API/test solution, runs tests with coverage, audits dependencies, builds and probes the API image, and scans the repository. Formatting is a local check; CI does not currently run it or enforce a coverage threshold. Report existing warnings and documented skips separately from regressions.
 
 The Blazor client is outside the solution/CI; build it separately with `dotnet build NexusHome.Web/NexusHome.Web.csproj --configuration Release` when changing client files ([#39](https://github.com/aaron-seq/NexusHome_IoT/issues/39)).
 

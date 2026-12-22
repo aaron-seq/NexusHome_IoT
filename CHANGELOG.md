@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Dev container, and a workflow that runs the README quickstart on Linux and Windows
+- Dev container, and a workflow that runs the README quickstart on Linux and Windows and starts the Compose stack in Production
 - Issue forms, a pull request template and release note categories
 
 ### Fixed
