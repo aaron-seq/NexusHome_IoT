@@ -60,7 +60,7 @@ Review generated SQL, back up existing data, and test migrations/rollback on a d
 
 ## Dependency services and containers
 
-Docker Desktop must be running. Copy [.env.example](.env.example) to a local `.env`, replace placeholders, and ensure SQL/Redis credentials and connection strings agree. Container DNS names in `.env` are for the Compose network, not a host `dotnet run` process. [docker-compose.yml](docker-compose.yml) selects SQL Server explicitly and forwards the weather key from `WEATHER_API_KEY`.
+Docker Desktop must be running. Copy [.env.example](.env.example) to a local `.env`, replace placeholders, and ensure SQL/Redis credentials and connection strings agree. `ASPNETCORE_ENVIRONMENT` in `.env` starts as `Development`, which seeds the public demo account; set it to `Production` and supply `InitialAdmin__Password` for anything you keep. Container DNS names in `.env` are for the Compose network, not a host `dotnet run` process. [docker-compose.yml](docker-compose.yml) selects SQL Server explicitly and forwards the weather key from `WEATHER_API_KEY`.
 
 ```sh
 docker compose config --quiet
