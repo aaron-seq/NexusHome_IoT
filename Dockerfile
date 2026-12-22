@@ -17,7 +17,7 @@ RUN dotnet publish "NexusHome.IoT.csproj" -c Release -o /app/publish --no-restor
 # ---------------------------------------------------------------------------
 # Runtime
 # ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 WORKDIR /app
 
 # curl is not present in the aspnet runtime image but the container health
