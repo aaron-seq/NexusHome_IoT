@@ -48,7 +48,8 @@ public class MqttConnectionService : BackgroundService
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         _logger.LogInformation("Stopping MQTT connection service...");
-        await _mqttClientService.DisconnectAsync(cancellationToken);
+        // Cancel a pending connection attempt first; DisconnectAsync waits for it to finish.
         await base.StopAsync(cancellationToken);
+        await _mqttClientService.DisconnectAsync(cancellationToken);
     }
 }

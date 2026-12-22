@@ -8,7 +8,7 @@ services:
     container_name: nexushome-app
     restart: unless-stopped
     ports:
-      - "5000:8080"
+      - "127.0.0.1:5000:8080"
     environment:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
       - ASPNETCORE_URLS=http://+:8080
@@ -19,9 +19,13 @@ services:
       - MqttBroker__Port=${MqttBroker__Port}
       - MqttBroker__Username=${MqttBroker__Username}
       - MqttBroker__Password=${MqttBroker__Password}
+      - MqttBroker__UseTls=${MqttBroker__UseTls:-false}
       - JwtAuthentication__SecretKey=${JwtAuthentication__SecretKey}
       - JwtAuthentication__Issuer=${JwtAuthentication__Issuer}
       - JwtAuthentication__Audience=${JwtAuthentication__Audience}
+      - InitialAdmin__Username=${InitialAdmin__Username:-}
+      - InitialAdmin__Email=${InitialAdmin__Email:-}
+      - InitialAdmin__Password=${InitialAdmin__Password:-}
       - WeatherApi__ApiKey=${WEATHER_API_KEY:-}
     depends_on:
       sqlserver:
@@ -52,7 +56,7 @@ services:
       - MSSQL_SA_PASSWORD=${SQLSERVER_SA_PASSWORD}
       - MSSQL_PID=Developer
     ports:
-      - "1433:1433"
+      - "127.0.0.1:1433:1433"
     volumes:
       - sqlserver-data:/var/opt/mssql
     networks:
@@ -70,7 +74,7 @@ services:
     restart: unless-stopped
     command: redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis-data:/data
     networks:
