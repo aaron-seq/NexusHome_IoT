@@ -168,13 +168,6 @@ namespace NexusHome.IoT.AI
         // Let's rely on standard output schema
     }
     
-    // Simpler prediction class for the Engine
-    public class AnomalyResult 
-    {
-        public bool PredictedLabel { get; set; }
-        public float Score { get; set; }
-    }
-
     // Supporting classes for predictions
     public class MaintenancePrediction
     {

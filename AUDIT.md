@@ -19,11 +19,11 @@ Linux, SQLite provider, `ASPNETCORE_ENVIRONMENT=Development`.
 | Health endpoints | 404 | 200 |
 | Test suite | Could not restore; 0 tests ran | 111 pass, 20 documented skips, 0 fail |
 | Known vulnerable packages | 3 (2 High) | 0 |
-| NuGet references in web project | 63 | 24 |
+| NuGet references in web project | 81 | 27 |
 | Committed build-log files | 18 (~530 KB) | 0 |
 | Secrets in source control | JWT key, MQTT password, `.env.dev` | None |
 | Canonical build entry point | None (no solution) | `NexusHome.IoT.sln` |
-| EF Core migrations | None — schema never created | `InitialCreate`, 12 tables, 11 indices |
+| EF Core migrations | None — schema never created | `InitialCreate`, 11 tables, 11 indices |
 
 ---
 
@@ -262,7 +262,7 @@ container listens on 8080. Rewritten as a proper overlay.
 
 ## Dependency audit
 
-The web project declared 63 package references. Usage analysis across all `.cs`
+The web project declared 81 package references. Usage analysis across all `.cs`
 files found the following referenced **zero** times: AutoMapper (+DI), MediatR
 (+DI), Hangfire (+SqlServer), Quartz (+Hosting), NCronTab, Refit
 (+HttpClientFactory), Polly (+Extensions.Http), FluentResults,
@@ -275,7 +275,7 @@ Swashbuckle Annotations/Filters, EF Proxies, ML.TimeSeries, ML.AutoML,
 ML.LightGbm, ML.FastTree, and the VS container tooling target.
 
 Removing them resolved two of the three vulnerability advisories outright.
-Reference count: **63 → 24**. Build warnings: **98 → 78** (`CS2002` duplicate
+Reference count: **81 → 27**. Build warnings: **98 → 78** (`CS2002` duplicate
 source, `NU1608` constraint conflicts and `NU1903` advisories all cleared).
 
 The project file also carried dead scaffolding: a `<Folder Include>` list
@@ -363,7 +363,7 @@ absent, which is expected without the compose stack.
 These are deliberately left open rather than silently patched.
 
 1. **Migrations exist only for SQL Server.** An `InitialCreate` migration is now
-   committed (12 tables, 11 indices) and is applied automatically when the
+   committed (11 tables, 11 indices) and is applied automatically when the
    provider is SQL Server. The SQLite and InMemory development providers still
    use `EnsureCreated`, because the generated SQL is provider-specific — adding
    a second provider to the deployment set would require either a second

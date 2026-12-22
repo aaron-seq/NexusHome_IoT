@@ -8,9 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Comprehensive security policy (SECURITY.md)
-- Professional README with advanced features and modern design
-- Complete project documentation structure
+- Dev container, and a workflow that runs the README quickstart on Linux and Windows and starts the Compose stack in Production
+- Issue forms, a pull request template and release note categories
 
 ### Fixed
 - Registering a device returns `201` with a working `Location` header instead of `500` after saving the row ([#53](https://github.com/aaron-seq/NexusHome_IoT/issues/53))
@@ -22,8 +21,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shutting down no longer waits for a pending MQTT connection attempt
 
 ### Changed
-- Updated README with badges, architecture diagrams, and detailed sections
-- Enhanced contribution guidelines
+- The README states which features are real, simulated or placeholders ([#56](https://github.com/aaron-seq/NexusHome_IoT/issues/56))
+- Prediction responses include `"method": "heuristic"`
+- `SECURITY.md` and `.env.example` list only controls and settings that exist
+
+### Removed
+- Settings that no code read: `SecuritySettings`, `Notifications`, `HealthChecks`, `Performance`, `Features`, `PredictiveMaintenance` and `ConnectionStrings:InfluxDB`
+
+### Corrections (2026-12-22)
+
+The 2.1.0 notes below describe features that were not in the code. They are kept as written, with these corrections:
+
+- **Predictive maintenance:** predictions were random numbers. The ML.NET trainer was never started
+- **Energy optimisation:** savings were fixed values, and plans did nothing
+- **Anomaly detection and load forecasting:** detection always reported no anomalies, and the forecast is an average scaled by time of day
+- **Matter:** commissioning and device commands were stubs
+- **Real-time monitoring via SignalR:** clients can connect to the hubs, but nothing sends messages to them
+- **Grafana and Prometheus:** neither was integrated
+- **JWT token rotation and device certificate authentication:** neither was implemented
+- **Rate limiting:** the default is 1,000 requests per 60 seconds, not 100 per minute
 
 ---
 

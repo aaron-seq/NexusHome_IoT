@@ -32,7 +32,25 @@ The legacy Device/Energy/Automation controllers require `UserAccess`; do not ass
 
 ## Device and background work
 
-[SmartDeviceManager](../Infrastructure/Services/SmartDeviceManager.cs) uses the EF context and protocol bridge. [UnifiedProtocolBridge](../Infrastructure/Services/UnifiedProtocolBridge.cs) selects adapters using protocol/device mappings; [UniversalDeviceBridge](../Core/Services/UniversalDeviceBridge.cs) separately updates desired shadow state and uses device-ID prefixes to choose an adapter. Both are registered. Their overlapping responsibilities need consumer/behavior evidence before consolidation.
+Toggling a device looks like this. The API reports whether the command was sent, not whether the device acted on it.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as SmartDevicesController
+    participant M as SmartDeviceManager
+    participant B as MQTT broker
+    C->>A: POST /api/v1/SmartDevices/{id}/toggle
+    A->>M: ToggleDeviceAsync
+    alt Broker connected
+        M->>B: nexushome/commands/{id}
+        A-->>C: 202 Accepted
+    else No broker
+        A-->>C: 503, nothing sent or queued
+    end
+```
+
+[SmartDeviceManager](../Infrastructure/Services/SmartDeviceManager.cs) uses the EF context and the MQTT client directly; it does not go through the protocol bridges. [UnifiedProtocolBridge](../Infrastructure/Services/UnifiedProtocolBridge.cs) selects adapters using protocol/device mappings; [UniversalDeviceBridge](../Core/Services/UniversalDeviceBridge.cs) separately updates desired shadow state and uses device-ID prefixes to choose an adapter. Both are registered, but no controller or worker calls either. Their overlapping responsibilities need consumer/behavior evidence before consolidation.
 
 [ADR-002](adr/ADR-002-mqtt-protocol.md) records the MQTT choice and trade-offs. [EnhancedMqttClientService](../Infrastructure/Services/EnhancedMqttClientService.cs) implements the client, [MqttConnectionService](../Infrastructure/Services/MqttConnectionService.cs) owns startup connection work, and [MqttBrokerSettings](../Infrastructure/Configuration/MqttBrokerSettings.cs) defines topic defaults. Matter handlers and adapters are implementation scaffolding, not certification or evidence of hardware interoperability.
 

@@ -32,31 +32,9 @@ namespace NexusHome.IoT.DTOs
         public EnergySourceType Source { get; set; }
     }
 
-    public class EnergyDashboardDto
-    {
-        public decimal TotalConsumption { get; set; }
-        public decimal TotalCost { get; set; }
-        public decimal SolarGeneration { get; set; }
-        public decimal BatteryLevel { get; set; }
-        public decimal CostSavings { get; set; }
-        public decimal CarbonFootprint { get; set; }
-        public List<DeviceConsumptionDto> TopConsumers { get; set; } = new();
-        public List<EnergyConsumptionDto> RecentConsumption { get; set; } = new();
-    }
-
-    public class DeviceConsumptionDto
-    {
-        public string DeviceName { get; set; } = string.Empty;
-        public DeviceCategory Type { get; set; }
-        public decimal PowerConsumption { get; set; }
-        public decimal Cost { get; set; }
-        public decimal Percentage { get; set; }
-    }
-
     public class DeviceCommand
     {
         public string Command { get; set; } = string.Empty;
         public Dictionary<string, object> Parameters { get; set; } = new();
     }
 }
-
