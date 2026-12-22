@@ -14,6 +14,7 @@ namespace NexusHome.IoT.Tests.Integration;
 [Trait("Category", "Integration")]
 public sealed class SecurityDefaultsTests : IClassFixture<SmartDeviceWebApplicationFactory>
 {
+    private const string PublishedKey = "CHANGE_ME_AT_LEAST_32_CHARACTERS";
     private readonly WebApplicationFactory<Program> _factory;
 
     public SecurityDefaultsTests(SmartDeviceWebApplicationFactory factory) =>
@@ -41,14 +42,41 @@ public sealed class SecurityDefaultsTests : IClassFixture<SmartDeviceWebApplicat
     }
 
     [Fact]
-    public void DevelopmentWithoutSigningKey_GetsADifferentKeyOnEachStart()
+    public async Task EndpointWithoutItsOwnPolicy_IsClosedByTheFallback()
+    {
+        using var client = _factory.CreateClient();
+
+        // Only the fallback policy covers a request that matches no endpoint.
+        var response = await client.GetAsync("/no-such-route");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public void ProductionWithAPublishedSigningKey_RefusesToStart()
+    {
+        using var host = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("JwtAuthentication:SecretKey", PublishedKey);
+        });
+
+        var start = () => host.CreateClient();
+
+        start.Should().Throw<InvalidOperationException>().WithMessage("*must not be an example*");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(PublishedKey)]
+    public void DevelopmentWithoutAPrivateSigningKey_GetsADifferentKeyOnEachStart(string configured)
     {
         var keys = Enumerable.Range(0, 2).Select(_ =>
         {
             using var host = _factory.WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");
-                builder.UseSetting("JwtAuthentication:SecretKey", string.Empty);
+                builder.UseSetting("JwtAuthentication:SecretKey", configured);
             });
             return host.Services.GetRequiredService<IConfiguration>()["JwtAuthentication:SecretKey"]!;
         }).ToList();

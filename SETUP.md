@@ -11,9 +11,9 @@ The API reads [appsettings.json](appsettings.json), environment-specific overrid
 | `Database__Provider` | `SqlServer`, `Sqlite`, or `InMemory`; Development selects SQLite. |
 | `ConnectionStrings__DefaultConnection` | Provider-specific database connection string. Use `localhost` for host SQL Server and `sqlserver` inside Compose. |
 | `ConnectionStrings__Redis` | Optional Redis connection for device shadows and the SignalR backplane. Empty means local SignalR and disabled shadow persistence. |
-| `JwtAuthentication__SecretKey`, `Issuer`, `Audience`, `ExpirationMinutes` | Prefix each key with `JwtAuthentication__`. Supply a private signing key of at least 32 characters outside Development. |
+| `JwtAuthentication__SecretKey`, `Issuer`, `Audience`, `ExpirationMinutes` | Prefix each key with `JwtAuthentication__`. Supply a private signing key of at least 32 characters outside Development; examples from this repository are refused. Without one, Development uses a random key, so sign in again after a restart. |
 | `InitialAdmin__Password`, `Username`, `Email` | Prefix each key with `InitialAdmin__`. Creates the [first administrator](#first-administrator) while no user accounts exist. |
-| `MqttBroker__Host`, `Port`, `Username`, `Password`, `UseTls` | Prefix each key with `MqttBroker__`; match the broker's authentication and transport. |
+| `MqttBroker__Host`, `Port`, `Username`, `Password`, `UseTls` | Prefix each key with `MqttBroker__`; match the broker's authentication and transport. With `UseTls`, the computer or container that runs the API must trust the broker's certificate, which is not checked for revocation; TLS brokers usually listen on 8883. |
 | `Cors__AllowedOrigins` | Allowed browser origins; comma-separated values or indexed configuration entries. See [CorsOrigins](Infrastructure/Configuration/CorsOrigins.cs). |
 | `WeatherApi__ApiKey`, `BaseUrl`, `Location`, `Units` | Prefix each key with `WeatherApi__`. The current [weather provider](Infrastructure/Services/OpenWeatherMapProvider.cs) returns fixed sample data. |
 
@@ -70,7 +70,7 @@ docker compose logs -f nexushome-app
 docker compose down
 ```
 
-The API is available on host port 5000, with SQL Server on 1433, Redis on 6379, MQTT on 1883, and MQTT WebSockets on 9001. The broker mounts [Configuration/mosquitto.conf](Configuration/mosquitto.conf); it permits anonymous development access and must not be exposed publicly. Docker volumes preserve database, broker, logs, uploads, and application data. Avoid `down -v` or global pruning as troubleshooting shortcuts.
+The API is available on host port 5000, with SQL Server on 1433 and Redis on 6379. These three are published only on this computer (on Linux, this needs Docker Engine 28 or later); to reach the API from other devices, put a reverse proxy with TLS in front of it. MQTT on 1883 and MQTT WebSockets on 9001 are published on all interfaces so that devices can connect. The broker mounts [Configuration/mosquitto.conf](Configuration/mosquitto.conf); it permits anonymous development access and must not be exposed publicly. Docker volumes preserve database, broker, logs, uploads, and application data. Avoid `down -v` or global pruning as troubleshooting shortcuts.
 
 [Dockerfile](Dockerfile) builds only the API, includes `curl` for its `/health/live` probe, and runs as a non-root user on port 8080 with writable paths under `/app`. The separate Blazor client is not hosted by this image. To build the image alone:
 

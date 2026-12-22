@@ -57,6 +57,7 @@ NexusHome is a learning project and has had no independent security review. Keep
 ## Controls in place
 
 - Passwords are hashed with BCrypt, and access tokens are signed JWTs that expire. There are no refresh tokens or token revocation ([#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37)).
+- Every endpoint except login, the health probes and Swagger (Development only) requires a signed-in user.
 - API controllers are rate limited, by default to 1,000 requests per 60 seconds.
 - CI fails on NuGet packages with known moderate, high or critical vulnerabilities and scans the repository with Trivy.
 - GitHub secret scanning and push protection are on for this repository.
