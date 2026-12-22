@@ -66,13 +66,24 @@ jobs:
           if (-not $devices[0].deviceId) { Get-Content api.log; exit 1 }
 
   compose:
-    name: Compose settings
+    name: Docker Compose, first start in Production
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Compose uses the environment set in .env
+      - name: Fill in .env with throwaway values
         run: |
-          sed 's/^ASPNETCORE_ENVIRONMENT=.*/ASPNETCORE_ENVIRONMENT=Production/' .env.example > .env
-          docker compose config --format json | jq --exit-status '.services["nexushome-app"].environment.ASPNETCORE_ENVIRONMENT == "Production"'
+          PASSWORD="Aa1_$(openssl rand -hex 12)"
+          echo "::add-mask::$PASSWORD"
+          echo "PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+          sed -e 's/^ASPNETCORE_ENVIRONMENT=.*/ASPNETCORE_ENVIRONMENT=Production/' \
+              -e "s/^JwtAuthentication__SecretKey=.*/JwtAuthentication__SecretKey=$(openssl rand -hex 32)/" \
+              -e "s/^InitialAdmin__Password=.*/InitialAdmin__Password=$PASSWORD/" \
+              -e "s/CHANGE_ME[A-Z_]*/$PASSWORD/" .env.example > .env
+
+      - name: Start, sign in as the first administrator and find no demo devices
+        run: |
+          docker compose up -d --build --wait --quiet-pull || { docker compose ps; docker compose logs --tail 60 nexushome-app; exit 1; }
+          TOKEN=$(curl -s http://localhost:5000/api/v1/Auth/login -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$PASSWORD\"}" | jq --exit-status -r .token)
+          curl -s http://localhost:5000/api/Device -H "Authorization: Bearer $TOKEN" | jq --exit-status 'length == 0'
