@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Core.DTOs;
@@ -42,10 +43,28 @@ public class SmartDevicesController : ControllerBase
     [HttpPost]
     public async Task<ActionResult<SmartHomeDevice>> RegisterDeviceAsync([FromBody] SmartHomeDevice device)
     {
-        var created = await _deviceManager.AddDeviceAsync(device);
-        // MVC drops the Async suffix from action names, so nameof() would not resolve.
-        return CreatedAtAction("GetDeviceById", new { deviceId = created.UniqueDeviceIdentifier }, created);
+        var existing = await _deviceManager.GetDeviceByIdAsync(device.UniqueDeviceIdentifier);
+        if (existing != null)
+        {
+            return Conflict(new { error = DuplicateDeviceMessage(device.UniqueDeviceIdentifier) });
+        }
+
+        try
+        {
+            var created = await _deviceManager.AddDeviceAsync(device);
+            // MVC drops the Async suffix from action names, so nameof() would not resolve.
+            return CreatedAtAction("GetDeviceById", new { deviceId = created.UniqueDeviceIdentifier }, created);
+        }
+        catch (DbUpdateException)
+        {
+            // Covers an inactive device with the same identifier and concurrent inserts
+            // that pass the lookup above but hit the unique index on save.
+            return Conflict(new { error = DuplicateDeviceMessage(device.UniqueDeviceIdentifier) });
+        }
     }
+
+    private static string DuplicateDeviceMessage(string deviceIdentifier) =>
+        $"A device with identifier '{deviceIdentifier}' already exists.";
 
     [HttpPut("{deviceId}")]
     public async Task<ActionResult<SmartHomeDevice>> UpdateDeviceAsync(string deviceId, [FromBody] SmartHomeDevice device)
