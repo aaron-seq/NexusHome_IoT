@@ -1,0 +1,13 @@
+# Groups pull requests by label in GitHub's generated release notes.
+changelog:
+  categories:
+    - title: Security
+      labels: [security]
+    - title: Fixes
+      labels: [bug]
+    - title: Features
+      labels: [enhancement]
+    - title: Documentation
+      labels: [documentation]
+    - title: Other changes
+      labels: ["*"]

@@ -8,13 +8,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Comprehensive security policy (SECURITY.md)
-- Professional README with advanced features and modern design
-- Complete project documentation structure
+- Dev container, and a workflow that runs the README quickstart on Linux and Windows and starts the Compose stack in Production
+- Issue forms, a pull request template and release note categories
+
+### Fixed
+- Registering a device returns `201` with a working `Location` header instead of `500` after saving the row ([#53](https://github.com/aaron-seq/NexusHome_IoT/issues/53))
+- Without an MQTT broker, `POST /api/v1/SmartDevices` succeeds and its `toggle` route returns `503`; both returned `500` ([#54](https://github.com/aaron-seq/NexusHome_IoT/issues/54))
+- `InitialAdmin__*` settings create the first administrator on an empty database, so a new Production deployment can be signed in to ([#55](https://github.com/aaron-seq/NexusHome_IoT/issues/55))
+- Demo devices, energy readings and rules are seeded only in Development. Databases created earlier in other environments keep the demo rows they already have
+- Docker Compose uses the `ASPNETCORE_ENVIRONMENT` set in `.env`; the override file always forced Development
+- Device identifiers containing `+` or `#` are rejected with `400`, because MQTT cannot publish to them
+- Shutting down no longer waits for a pending MQTT connection attempt
+
+### Security
+- Every endpoint except login, the health probes and Swagger (Development only) requires a signed-in user. The device and prediction routes under `/api/v1/SmartDevices` and `/api/Prediction`, and the `/hubs/deviceStatus` hub, accepted anonymous requests
+- Development without a signing key uses a random one per start instead of a constant from the source code
+- JWT signing keys that this repository has published as defaults or examples are refused. A deployment that uses one must set a new key; existing tokens stop working
+- Docker Compose publishes the API, SQL Server and Redis only on this computer
+- `MqttBroker__UseTls` encrypts the broker connection. It was ignored before, so credentials were sent in plain text
 
 ### Changed
-- Updated README with badges, architecture diagrams, and detailed sections
-- Enhanced contribution guidelines
+- The README states which features are real, simulated or placeholders ([#56](https://github.com/aaron-seq/NexusHome_IoT/issues/56))
+- Prediction responses include `"method": "heuristic"`
+- `SECURITY.md` and `.env.example` list only controls and settings that exist
+
+### Removed
+- Settings that no code read: `SecuritySettings`, `Notifications`, `HealthChecks`, `Performance`, `Features`, `PredictiveMaintenance` and `ConnectionStrings:InfluxDB`
+
+### Corrections (2026-12-22)
+
+The 2.1.0 notes below describe features that were not in the code. They are kept as written, with these corrections:
+
+- **Predictive maintenance:** predictions were random numbers. The ML.NET trainer was never started
+- **Energy optimisation:** savings were fixed values, and plans did nothing
+- **Anomaly detection and load forecasting:** detection always reported no anomalies, and the forecast is an average scaled by time of day
+- **Matter:** commissioning and device commands were stubs
+- **Real-time monitoring via SignalR:** clients can connect to the hubs, but nothing sends messages to them
+- **Grafana and Prometheus:** neither was integrated
+- **TLS/SSL for all communications:** the containers serve plain HTTP, and the MQTT setting had no effect
+- **JWT token rotation and device certificate authentication:** neither was implemented
+- **Rate limiting:** the default is 1,000 requests per 60 seconds, not 100 per minute
 
 ---
 

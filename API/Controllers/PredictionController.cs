@@ -1,9 +1,11 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using NexusHome.IoT.AI;
 using ISmartDeviceManager = NexusHome.IoT.Core.Services.Interfaces.ISmartDeviceManager;
 
 namespace NexusHome.IoT.API.Controllers;
 
+[Authorize(Policy = "UserAccess")]
 [ApiController]
 [Route("api/[controller]")]
 public class PredictionController : ControllerBase
@@ -62,6 +64,9 @@ public class PredictionController : ControllerBase
 
 public class ActionSuggestion
 {
+    /// <summary>How the suggestion was produced. No trained model is involved.</summary>
+    public string Method => "heuristic";
+
     public string DeviceId { get; set; } = "";
     public string Title { get; set; } = "";
     public string Icon { get; set; } = "";

@@ -1,0 +1,36 @@
+name: Bug report
+description: Something does not behave as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the [troubleshooting guide](https://github.com/aaron-seq/NexusHome_IoT/blob/main/docs/TROUBLESHOOTING.md) and [open issues](https://github.com/aaron-seq/NexusHome_IoT/issues) first.
+        Do not report vulnerabilities here; see the [security policy](https://github.com/aaron-seq/NexusHome_IoT/blob/main/SECURITY.md).
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact commands or requests, starting from a clean checkout if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual result
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit and environment
+      description: The commit SHA, operating system, `dotnet --version` and database provider.
+      placeholder: edefa9b, Windows 11, 8.0.404, Sqlite
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Remove passwords, tokens and connection strings before pasting.
+      render: text

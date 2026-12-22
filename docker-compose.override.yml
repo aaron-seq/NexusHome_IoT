@@ -3,7 +3,6 @@
 services:
   nexushome-app:
     environment:
-      - ASPNETCORE_ENVIRONMENT=Development
       - Security__UseHttpsRedirection=false
     volumes:
       - ./logs:/app/logs

@@ -1,14 +1,8 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-We release patches for security vulnerabilities. Currently supported versions:
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 2.1.x   | :white_check_mark: |
-| 2.0.x   | :white_check_mark: |
-| < 2.0   | :x:                |
+There are no tagged releases yet. Fixes go to the `main` branch only.
 
 ## Reporting a Vulnerability
 
@@ -50,127 +44,20 @@ To help us triage and fix the issue quickly, please include:
 5. **Release**: We will release the fix and publicly disclose the vulnerability
 6. **Credit**: We will credit you in our security advisories (unless you prefer to remain anonymous)
 
-## Security Best Practices
+## Running it safely
 
-When deploying NexusHome IoT, follow these security best practices:
+NexusHome is a learning project and has had no independent security review. Keep it on a trusted network and do not expose it to the internet.
 
-### Authentication
+- **Signing key:** outside Development the API refuses to start without a `JwtAuthentication__SecretKey` of at least 32 characters. Generate a random one and keep it out of source control.
+- **First administrator:** set `InitialAdmin__Password` for the first start and remove it after signing in. See [SETUP.md](SETUP.md#first-administrator).
+- **Demo account:** Development creates a public `admin` account. Never make a Development instance reachable by others.
+- **MQTT broker:** the supplied [mosquitto.conf](Configuration/mosquitto.conf) accepts anonymous clients. Configure authentication before connecting real devices.
+- **HTTPS:** terminate TLS at a reverse proxy, or keep `Security__UseHttpsRedirection` on and configure a certificate.
 
-- Use strong JWT secret keys (minimum 32 characters)
-- Enable multi-factor authentication when available
-- Rotate API keys regularly
-- Never commit secrets to version control
+## Controls in place
 
-### Network Security
-
-- Always use HTTPS in production
-- Configure proper CORS policies
-- Implement rate limiting
-- Use firewall rules to restrict access
-- Keep MQTT communication encrypted
-
-### Database Security
-
-- Use strong database passwords
-- Enable database encryption at rest
-- Restrict database access to application servers only
-- Regularly backup and encrypt backups
-- Keep SQL Server updated with latest security patches
-
-### Application Security
-
-- Keep all dependencies updated
-- Run security scans regularly
-- Monitor application logs for suspicious activity
-- Implement proper input validation
-- Use parameterized queries to prevent SQL injection
-
-### Infrastructure Security
-
-- Use container image scanning
-- Implement least privilege access
-- Enable audit logging
-- Regular security audits
-- Keep Docker and Kubernetes updated
-
-### IoT Device Security
-
-- Use device certificate authentication
-- Implement secure device provisioning
-- Monitor device behavior for anomalies
-- Regular firmware updates
-- Isolate IoT devices on separate network segments
-
-## Known Security Considerations
-
-### Default Configurations
-
-- Change all default passwords before deployment
-- Update JWT secret keys from example values
-- Configure proper authentication for MQTT broker
-- Review and adjust rate limiting thresholds
-
-### Data Protection
-
-- User passwords are hashed using BCrypt
-- Sensitive data is encrypted in transit (TLS/SSL)
-- Database connections use encrypted channels
-- Session tokens expire after configured period
-
-### Third-Party Dependencies
-
-We regularly monitor and update our dependencies for security vulnerabilities using:
-
-- GitHub Dependabot
-- NuGet package vulnerability scanning
-- Regular security audits
-
-## Security Updates
-
-Security updates are released as:
-
-- **Patch versions** (2.1.x) for backward-compatible security fixes
-- **Security advisories** published on GitHub
-- **Release notes** documenting security improvements
-
-Subscribe to repository releases to receive notifications about security updates.
-
-## Compliance
-
-NexusHome IoT implements security controls aligned with:
-
-- OWASP Top 10
-- CWE/SANS Top 25
-- NIST Cybersecurity Framework
-- IoT Security Foundation guidelines
-
-## Security Hall of Fame
-
-We recognize security researchers who have helped improve NexusHome IoT security:
-
-*(Contributors will be listed here with their permission)*
-
-## Contact
-
-For security-related questions that are not vulnerabilities:
-
-- Email: support@nexushome.tech
-- GitHub Discussions: Security category
-- Documentation: /docs/SECURITY_GUIDE.md
-
-## Disclosure Policy
-
-We follow a coordinated disclosure approach:
-
-1. Security issues are fixed privately
-2. Patches are released to supported versions
-3. Public disclosure occurs after fixes are available
-4. Security advisories provide detailed information
-
-## Bug Bounty Program
-
-We are considering establishing a bug bounty program. Stay tuned for updates.
-
----
-
-**Thank you for helping keep NexusHome IoT and our users secure!**
+- Passwords are hashed with BCrypt, and access tokens are signed JWTs that expire. There are no refresh tokens or token revocation ([#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37)).
+- Every endpoint except login, the health probes and Swagger (Development only) requires a signed-in user.
+- API controllers are rate limited, by default to 1,000 requests per 60 seconds.
+- CI fails on NuGet packages with known moderate, high or critical vulnerabilities and scans the repository with Trivy.
+- GitHub secret scanning and push protection are on for this repository.

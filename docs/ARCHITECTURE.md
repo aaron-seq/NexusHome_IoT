@@ -28,11 +28,29 @@ Consult development Swagger and controller attributes for exact models and opera
 | [AutomationController](../Controllers/AutomationController.cs) | `/api/Automation` |
 | [PredictionController](../API/Controllers/PredictionController.cs) | `/api/Prediction` |
 
-The legacy Device/Energy/Automation controllers require `UserAccess`; do not assume every controller is authenticated. Login verifies BCrypt passwords; token/session limitations remain. [Program.cs](../Program.cs) maps `/hubs/deviceStatus`, `/hubs/energy`, and `/hubs/notifications`. Without Redis, SignalR remains local and device-shadow persistence is disabled. It also maps `/hubs/maintenance`, `/health/live` (independent of external services), and `/health/ready` (database check); see [setup details](../SETUP.md).
+Every controller and hub requires `UserAccess`; only login, the health probes and, in Development, Swagger are anonymous. Login verifies BCrypt passwords; token/session limitations remain. [Program.cs](../Program.cs) maps `/hubs/deviceStatus`, `/hubs/energy`, and `/hubs/notifications`. Without Redis, SignalR remains local and device-shadow persistence is disabled. It also maps `/hubs/maintenance`, `/health/live` (independent of external services), and `/health/ready` (database check); see [setup details](../SETUP.md).
 
 ## Device and background work
 
-[SmartDeviceManager](../Infrastructure/Services/SmartDeviceManager.cs) uses the EF context and protocol bridge. [UnifiedProtocolBridge](../Infrastructure/Services/UnifiedProtocolBridge.cs) selects adapters using protocol/device mappings; [UniversalDeviceBridge](../Core/Services/UniversalDeviceBridge.cs) separately updates desired shadow state and uses device-ID prefixes to choose an adapter. Both are registered. Their overlapping responsibilities need consumer/behavior evidence before consolidation.
+Toggling a device looks like this. The API reports whether the command was sent, not whether the device acted on it.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as SmartDevicesController
+    participant M as SmartDeviceManager
+    participant B as MQTT broker
+    C->>A: POST /api/v1/SmartDevices/{id}/toggle
+    A->>M: ToggleDeviceAsync
+    alt Broker connected
+        M->>B: nexushome/commands/{id}
+        A-->>C: 202 Accepted
+    else No broker
+        A-->>C: 503, nothing sent or queued
+    end
+```
+
+[SmartDeviceManager](../Infrastructure/Services/SmartDeviceManager.cs) uses the EF context and the MQTT client directly; it does not go through the protocol bridges. [UnifiedProtocolBridge](../Infrastructure/Services/UnifiedProtocolBridge.cs) selects adapters using protocol/device mappings; [UniversalDeviceBridge](../Core/Services/UniversalDeviceBridge.cs) separately updates desired shadow state and uses device-ID prefixes to choose an adapter. Both are registered, but no controller or worker calls either. Their overlapping responsibilities need consumer/behavior evidence before consolidation.
 
 [ADR-002](adr/ADR-002-mqtt-protocol.md) records the MQTT choice and trade-offs. [EnhancedMqttClientService](../Infrastructure/Services/EnhancedMqttClientService.cs) implements the client, [MqttConnectionService](../Infrastructure/Services/MqttConnectionService.cs) owns startup connection work, and [MqttBrokerSettings](../Infrastructure/Configuration/MqttBrokerSettings.cs) defines topic defaults. Matter handlers and adapters are implementation scaffolding, not certification or evidence of hardware interoperability.
 
