@@ -22,6 +22,9 @@ services:
       - JwtAuthentication__SecretKey=${JwtAuthentication__SecretKey}
       - JwtAuthentication__Issuer=${JwtAuthentication__Issuer}
       - JwtAuthentication__Audience=${JwtAuthentication__Audience}
+      - InitialAdmin__Username=${InitialAdmin__Username:-}
+      - InitialAdmin__Email=${InitialAdmin__Email:-}
+      - InitialAdmin__Password=${InitialAdmin__Password:-}
       - WeatherApi__ApiKey=${WEATHER_API_KEY:-}
     depends_on:
       sqlserver:
