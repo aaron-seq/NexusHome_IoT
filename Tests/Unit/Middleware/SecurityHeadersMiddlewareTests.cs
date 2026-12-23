@@ -5,6 +5,7 @@ using Xunit;
 
 namespace NexusHome.IoT.Tests.Unit.Middleware;
 
+[Trait("Category", "Unit")]
 public class SecurityHeadersMiddlewareTests
 {
     [Fact]

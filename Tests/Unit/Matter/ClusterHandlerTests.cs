@@ -9,6 +9,7 @@ namespace NexusHome.IoT.Tests.Unit.Matter;
 /// <summary>
 /// Unit tests for Matter cluster handlers.
 /// </summary>
+[Trait("Category", "Unit")]
 public class OnOffClusterHandlerTests
 {
     private readonly Mock<ILogger<OnOffClusterHandler>> _loggerMock;
@@ -149,6 +150,7 @@ public class OnOffClusterHandlerTests
     }
 }
 
+[Trait("Category", "Unit")]
 public class LevelControlClusterHandlerTests
 {
     private readonly Mock<ILogger<LevelControlClusterHandler>> _loggerMock;
@@ -229,6 +231,7 @@ public class LevelControlClusterHandlerTests
     }
 }
 
+[Trait("Category", "Unit")]
 public class ThermostatClusterHandlerTests
 {
     private readonly Mock<ILogger<ThermostatClusterHandler>> _loggerMock;
@@ -291,6 +294,7 @@ public class ThermostatClusterHandlerTests
     }
 }
 
+[Trait("Category", "Unit")]
 public class DoorLockClusterHandlerTests
 {
     private readonly Mock<ILogger<DoorLockClusterHandler>> _loggerMock;
@@ -354,6 +358,7 @@ public class DoorLockClusterHandlerTests
     }
 }
 
+[Trait("Category", "Unit")]
 public class ColorControlClusterHandlerTests
 {
     private readonly Mock<ILogger<ColorControlClusterHandler>> _loggerMock;
