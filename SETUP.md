@@ -1,6 +1,6 @@
 # Setup and configuration
 
-Use the [README quickstart](README.md#quickstart) to restore, build, and start the API. The solution includes the API and tests; [NexusHome.Web](NexusHome.Web/NexusHome.Web.csproj) is a separate Blazor client outside that solution. Development defaults to local SQLite and demo data; Docker, SQL Server, Redis, and MQTT are optional for inspecting the API.
+Use the [README quickstart](README.md#quickstart) to restore, build, and start the API. The solution includes the API, its tests and [NexusHome.Web](NexusHome.Web/NexusHome.Web.csproj), a separate Blazor client. Development defaults to local SQLite and demo data; Docker, SQL Server, Redis, and MQTT are optional for inspecting the API.
 
 ## Configuration
 
@@ -107,6 +107,6 @@ The client calls `/api/devices`, while the legacy controller uses `/api/Device`,
 
 ## Containers and hosting
 
-Docker Compose is the supported way to host the API. CI starts it in Production with the [production overlay](docker-compose.prod.yml). There are no templates for cloud platforms; on one, run the [Dockerfile](Dockerfile) image with an external SQL Server, probe `/health/ready`, and set secrets in the platform's own settings.
+Docker Compose is the supported way to host the API. CI starts it in Production, takes it down, starts it again and checks that the data is still there. The [production overlay](docker-compose.prod.yml) closes the remaining ports and limits resources; CI checks its configuration but does not start it. There are no templates for cloud platforms; on one, run the [Dockerfile](Dockerfile) image with an external SQL Server, probe `/health/ready`, and set secrets in the platform's own settings.
 
 See [troubleshooting](docs/TROUBLESHOOTING.md) for failed probes, credentials, and connection diagnostics; preserve data volumes while investigating.

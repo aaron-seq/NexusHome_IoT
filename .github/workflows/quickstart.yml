@@ -88,6 +88,15 @@ jobs:
           TOKEN=$(curl -s http://localhost:5000/api/v1/Auth/login -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$PASSWORD\"}" | jq --exit-status -r .token)
           curl -s http://localhost:5000/api/Device -H "Authorization: Bearer $TOKEN" | jq --exit-status 'length == 0'
 
+      - name: Register a device, recreate the containers and find it again
+        run: |
+          sign_in() { curl -s http://localhost:5000/api/v1/Auth/login -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$PASSWORD\"}" | jq --exit-status -r .token; }
+          curl -fsS http://localhost:5000/api/v1/SmartDevices -H "Authorization: Bearer $(sign_in)" -H 'Content-Type: application/json' \
+            -d '{"uniqueDeviceIdentifier":"restart-check","deviceFriendlyName":"Restart check","manufacturerName":"CI","deviceType":0}'
+          docker compose down
+          docker compose up -d --wait || { docker compose ps; docker compose logs --tail 60 nexushome-app; exit 1; }
+          curl -s http://localhost:5000/api/Device -H "Authorization: Bearer $(sign_in)" | jq --exit-status '[.[].deviceId] == ["restart-check"]'
+
       - name: Check that only the MQTT broker is reachable from other computers
         run: |
           for port in 'nexushome-app 8080' 'sqlserver 1433' 'redis 6379'; do
