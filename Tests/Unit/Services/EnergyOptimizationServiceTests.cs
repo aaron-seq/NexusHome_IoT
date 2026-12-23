@@ -65,7 +65,7 @@ public class EnergyOptimizationServiceTests : IDisposable
             .WithParameterName("serviceProvider");
     }
 
-    [Fact(Skip = "Asserts behaviour the service under test does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact]
     [Trait("Category", "Unit")]
     [Trait("Component", "EnergyOptimization")]
     public void Constructor_WithNullLogger_ShouldThrowArgumentNullException()
