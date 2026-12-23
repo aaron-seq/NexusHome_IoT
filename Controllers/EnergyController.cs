@@ -133,7 +133,8 @@ public class EnergyController : ControllerBase
                 .ToListAsync();
 
             var totalCost = energyData.Sum(e => e.CostEstimate);
-            var avgCostPerKwh = energyData.Any() ? totalCost / energyData.Sum(e => e.PowerConsumptionKilowattHours) : costPerKwh;
+            var totalConsumption = energyData.Sum(e => e.PowerConsumptionKilowattHours);
+            var avgCostPerKwh = totalConsumption != 0 ? totalCost / totalConsumption : costPerKwh;
 
             // Daily cost breakdown
             var dailyCosts = energyData
