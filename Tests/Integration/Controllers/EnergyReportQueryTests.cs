@@ -138,6 +138,67 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task Forecast_IsTheSameForAnyIntervalLength(string provider)
+    {
+        // 80 minutes start in exactly three of every four hours.
+        foreach (var minutes in new[] { 45, 80, 160, 1440 })
+        {
+            await using var database = await TestDatabase.CreateAsync(provider);
+            // Three days of 1 kW, ending ten minutes before the hour, so intervals run across hours.
+            var start = (await CurrentHourAsync()).AddHours(-72).AddMinutes(-10);
+            await database.AddAsync(Enumerable.Range(0, 72 * 60 / minutes)
+                .Select(i => Measured(database.Heater, start.AddMinutes(i * minutes), minutes, minutes / 60m))
+                .ToArray());
+
+            var forecast = Json(await database.Controller().GetEnergyForecast(24));
+
+            using var all = new AssertionScope($"{minutes} minutes");
+            ((decimal?)forecast["predictedConsumption"]).Should().BeApproximately(24m, 0.000001m);
+            forecast["forecast"]!.AsArray().Select(point => (decimal)point!["predictedConsumption"]!)
+                .Should().OnlyContain(kwh => Math.Abs(kwh - 1m) < 0.000001m);
+        }
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task Forecast_LeavesOutDevicesThatWereRarelyMeasured(string provider)
+    {
+        await using var database = await TestDatabase.CreateAsync(provider);
+        var hour = await CurrentHourAsync();
+        // One hour a day says nothing about the other 23.
+        await database.AddAsync(Enumerable.Range(0, 7)
+            .Select(day => Measured(database.Heater, hour.AddHours(-day * 24 - 1), 60, 24m)).ToArray());
+        var rare = Json(await database.Controller().GetEnergyForecast(24));
+
+        await database.AddAsync(Enumerable.Range(1, 72)
+            .Select(ago => Measured(database.Lamp, hour.AddHours(-ago), 60, 0.01m)).ToArray());
+        var both = Json(await database.Controller().GetEnergyForecast(24));
+
+        using var all = new AssertionScope();
+        ((bool?)rare["hasSufficientData"]).Should().BeFalse();
+        ((int?)rare["devicesLeftOut"]).Should().Be(1);
+        ((bool?)both["hasSufficientData"]).Should().BeTrue();
+        ((int?)both["devicesLeftOut"]).Should().Be(1);
+        ((decimal?)both["predictedConsumption"]).Should().Be(0.24m);
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task Forecast_AddsUpTheDevices(string provider)
+    {
+        await using var database = await TestDatabase.CreateAsync(provider);
+        var hour = await CurrentHourAsync();
+        await database.AddAsync(Enumerable.Range(1, 72)
+            .Select(ago => Measured(database.Lamp, hour.AddHours(-ago), 60, 0.01m))
+            // The heater was added later, and is as well measured since.
+            .Concat(Enumerable.Range(1, 24).Select(ago => Measured(database.Heater, hour.AddHours(-ago), 60, 1m)))
+            .ToArray());
+
+        var forecast = Json(await database.Controller().GetEnergyForecast(24));
+
+        ((decimal?)forecast["predictedConsumption"]).Should().Be(24.24m);
+        ((int?)forecast["devicesLeftOut"]).Should().Be(0);
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
     public async Task Forecast_FollowsTheEnergyUsedAtEachUtcHour(string provider)
     {
         await using var database = await TestDatabase.CreateAsync(provider);
@@ -148,7 +209,7 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
             // The hour in progress is incomplete, so it must not count.
             .Append(Measured(database.Heater, hour, 1, 100m))
             // Older than the baseline.
-            .Append(Measured(database.Heater, hour.AddDays(-7).AddTicks(-1), 1, 100m))
+            .Append(Measured(database.Heater, hour.AddDays(-7).AddMinutes(-1), 1, 100m))
             .ToArray());
 
         var forecast = Json(await database.Controller().GetEnergyForecast(30));
