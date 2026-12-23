@@ -29,7 +29,7 @@ namespace NexusHome.IoT.Core.Services;
                 // escapes here tears down the hosted service.
                 using var scope = _serviceProvider.CreateScope();
                 var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
-                var predictionService = scope.ServiceProvider.GetRequiredService<NexusHome.IoT.AI.IPredictiveMaintenanceService>();
+                var predictionService = scope.ServiceProvider.GetRequiredService<IPredictiveMaintenanceService>();
 
                 var rules = await context.AutomationRules
                     .Where(r => r.IsEnabled)
@@ -64,7 +64,7 @@ namespace NexusHome.IoT.Core.Services;
         private async Task EvaluateRuleAsync(
             SmartHomeDbContext context, 
             IntelligentAutomationRule rule,
-            NexusHome.IoT.AI.IPredictiveMaintenanceService predictionService)
+            IPredictiveMaintenanceService predictionService)
         {
             bool conditionMet = false;
 
