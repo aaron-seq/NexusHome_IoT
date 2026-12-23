@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NexusHome.IoT.API.Controllers;
 using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Infrastructure.Services;
@@ -42,7 +43,8 @@ public class SmartDevicesControllerTests : IDisposable
         var manager = new SmartDeviceManager(
             _context,
             NullLogger<SmartDeviceManager>.Instance,
-            mqtt.Object);
+            mqtt.Object,
+            new DeviceConnectivity(TimeProvider.System, TimeSpan.FromMinutes(5)));
         _controller = new SmartDevicesController(manager, NullLogger<SmartDevicesController>.Instance)
         {
             ControllerContext = new ControllerContext

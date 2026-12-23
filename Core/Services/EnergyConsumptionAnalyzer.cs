@@ -10,13 +10,16 @@ namespace NexusHome.IoT.Core.Services;
 public class EnergyConsumptionAnalyzer : IEnergyConsumptionAnalyzer
 {
     private readonly IServiceProvider _serviceProvider;
+    private readonly DeviceConnectivity _connectivity;
     private readonly ILogger<EnergyConsumptionAnalyzer> _logger;
 
     public EnergyConsumptionAnalyzer(
         IServiceProvider serviceProvider,
+        DeviceConnectivity connectivity,
         ILogger<EnergyConsumptionAnalyzer> logger)
     {
         _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
+        _connectivity = connectivity ?? throw new ArgumentNullException(nameof(connectivity));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -26,10 +29,13 @@ public class EnergyConsumptionAnalyzer : IEnergyConsumptionAnalyzer
         using var scope = _serviceProvider.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
 
-        var devices = await context.SmartDevices
-            .AsNoTracking()
-            .Where(d => d.IsCurrentlyOnline)
-            .ToListAsync(cancellationToken);
+        // The database leaves out devices that never reported; the rest expire by age.
+        var devices = (await context.SmartDevices
+                .AsNoTracking()
+                .Where(d => d.IsCurrentlyOnline)
+                .ToListAsync(cancellationToken))
+            .Where(_connectivity.IsOnline)
+            .ToList();
 
         var totalPower = devices.Sum(d => d.CurrentPowerConsumption);
         var breakdown = devices.Select(d => new DevicePowerConsumption

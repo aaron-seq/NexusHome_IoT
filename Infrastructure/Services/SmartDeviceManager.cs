@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
 using System.Text.Json;
@@ -11,24 +12,35 @@ public class SmartDeviceManager : ISmartDeviceManager
     private readonly SmartHomeDbContext _context;
     private readonly ILogger<SmartDeviceManager> _logger;
     private readonly IMqttClientService _mqttService;
+    private readonly DeviceConnectivity _connectivity;
 
     public SmartDeviceManager(
         SmartHomeDbContext context,
         ILogger<SmartDeviceManager> logger,
-        IMqttClientService mqttService)
+        IMqttClientService mqttService,
+        DeviceConnectivity connectivity)
     {
         _context = context;
         _logger = logger;
         _mqttService = mqttService;
+        _connectivity = connectivity;
     }
 
     public async Task<IEnumerable<SmartHomeDevice>> GetAllDevicesAsync()
     {
-        return await _context.SmartDevices
+        var devices = await _context.SmartDevices
+            .AsNoTracking()
             .Where(d => d.IsActive)
             .OrderBy(d => d.DeviceFriendlyName)
             .ToListAsync();
+        devices.ForEach(ShowCurrentStatus);
+        return devices;
     }
+
+    // Callers send these objects to users, so they carry the current status instead
+    // of the stored flag. Only for objects that are not saved afterwards.
+    private void ShowCurrentStatus(SmartHomeDevice device) =>
+        device.IsCurrentlyOnline = _connectivity.IsOnline(device);
 
     public async Task<SmartHomeDevice?> GetDeviceByIdAsync(int deviceId)
     {
@@ -38,8 +50,15 @@ public class SmartDeviceManager : ISmartDeviceManager
 
     public async Task<SmartHomeDevice?> GetDeviceByIdAsync(string deviceId)
     {
-        return await _context.SmartDevices
+        var device = await _context.SmartDevices
+            .AsNoTracking()
             .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == deviceId && d.IsActive);
+        if (device != null)
+        {
+            ShowCurrentStatus(device);
+        }
+
+        return device;
     }
     
     public async Task<bool> IsIdentifierInUseAsync(string deviceId)
@@ -55,6 +74,8 @@ public class SmartDeviceManager : ISmartDeviceManager
         device.CreatedAt = DateTime.UtcNow;
         device.UpdatedAt = device.CreatedAt;
         device.IsActive = true;
+        // Registering a device is not a report from it, whatever the request says.
+        device.IsCurrentlyOnline = false;
         
         _context.SmartDevices.Add(device);
         await _context.SaveChangesAsync();
@@ -87,6 +108,7 @@ public class SmartDeviceManager : ISmartDeviceManager
         
         _logger.LogInformation("Device {DeviceId} updated successfully", device.UniqueDeviceIdentifier);
         
+        ShowCurrentStatus(existingDevice);
         return existingDevice;
     }
 
@@ -149,8 +171,7 @@ public class SmartDeviceManager : ISmartDeviceManager
             return;
         }
         
-        device.LastCommunicationTime = DateTime.UtcNow;
-        device.IsCurrentlyOnline = true;
+        _connectivity.RecordReport(device);
         
         // Handle telemetry data (assuming dictionary or json element)
         if (telemetryData is JsonElement json)
