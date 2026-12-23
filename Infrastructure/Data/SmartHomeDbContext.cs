@@ -18,6 +18,7 @@ namespace NexusHome.IoT.Infrastructure.Data
         public DbSet<DeviceMaintenanceRecord> MaintenanceRecords => Set<DeviceMaintenanceRecord>();
         public DbSet<DeviceAlert> DeviceAlerts => Set<DeviceAlert>();
         public DbSet<User> Users => Set<User>();
+        public DbSet<UserSession> UserSessions => Set<UserSession>();
         public DbSet<WeatherData> WeatherData => Set<WeatherData>();
         public DbSet<SolarGeneration> SolarGenerations => Set<SolarGeneration>();
         public DbSet<BatteryStatus> BatteryStatuses => Set<BatteryStatus>();
