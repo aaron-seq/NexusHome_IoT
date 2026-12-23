@@ -71,7 +71,13 @@ public class SmartDevicesController : ControllerBase
         catch (DbUpdateException)
         {
             // Covers an inactive device with the same identifier and concurrent inserts
-            // that pass the lookup above but hit the unique index on save.
+            // that pass the lookup above but hit the unique index on save. Any other
+            // error is not a duplicate, so it goes to the error handler.
+            if (!await _deviceManager.IsIdentifierInUseAsync(device.UniqueDeviceIdentifier))
+            {
+                throw;
+            }
+
             return Conflict(new { error = DuplicateDeviceMessage(device.UniqueDeviceIdentifier) });
         }
     }

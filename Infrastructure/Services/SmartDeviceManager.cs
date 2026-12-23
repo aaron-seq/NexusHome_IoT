@@ -42,6 +42,11 @@ public class SmartDeviceManager : ISmartDeviceManager
             .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == deviceId && d.IsActive);
     }
     
+    public async Task<bool> IsIdentifierInUseAsync(string deviceId)
+    {
+        return await _context.SmartDevices.AnyAsync(d => d.UniqueDeviceIdentifier == deviceId);
+    }
+
     // Overload for string identifier if needed, or stick to Int ID for internal, String for external
     // Interface defines Int currently.
 

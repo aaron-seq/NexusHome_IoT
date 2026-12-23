@@ -8,6 +8,8 @@ public interface ISmartDeviceManager
     Task<IEnumerable<SmartHomeDevice>> GetAllDevicesAsync();
     Task<SmartHomeDevice?> GetDeviceByIdAsync(int deviceId);
     Task<SmartHomeDevice?> GetDeviceByIdAsync(string deviceId);
+    /// <returns>True when any stored device has the identifier, inactive devices included.</returns>
+    Task<bool> IsIdentifierInUseAsync(string deviceId);
     Task<SmartHomeDevice> AddDeviceAsync(SmartHomeDevice device);
     Task<SmartHomeDevice> UpdateDeviceAsync(SmartHomeDevice device);
     Task<bool> DeleteDeviceAsync(int deviceId);

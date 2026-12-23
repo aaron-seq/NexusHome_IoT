@@ -141,6 +141,17 @@ public class SmartDevicesControllerTests : IDisposable
         names.Should().Equal("First Name", "Second Name");
     }
 
+    [Fact]
+    public async Task RegisterDeviceAsync_OtherDatabaseError_IsNotReportedAsADuplicate()
+    {
+        await _context.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER refuse_devices BEFORE INSERT ON SmartDevices BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        var register = () => _controller.RegisterDeviceAsync(Device("new-device", "New Name"));
+
+        await register.Should().ThrowAsync<DbUpdateException>();
+    }
+
     private async Task AssertStoredDeviceUnchanged(int id, string identifier, string friendlyName)
     {
         var stored = await _context.SmartDevices.AsNoTracking().ToListAsync();
