@@ -81,13 +81,37 @@ public class CostOptimizationSuggestion
 /// </summary>
 public class EnergyForecastDto
 {
+    /// <summary>
+    /// False when there is too little recent history to predict from
+    /// </summary>
+    public bool HasSufficientData { get; set; }
+
+    /// <summary>
+    /// Empty without sufficient data
+    /// </summary>
     public List<ForecastDataPoint> Forecast { get; set; } = new();
     
     public int HoursAhead { get; set; }
     
-    public decimal PredictedConsumption { get; set; }
+    /// <summary>
+    /// Total for all hours, or null without sufficient data
+    /// </summary>
+    public decimal? PredictedConsumption { get; set; }
     
-    public decimal ConfidenceLevel { get; set; }
+    /// <summary>
+    /// How the prediction is made
+    /// </summary>
+    public string Method { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Whole UTC hours that the prediction is based on
+    /// </summary>
+    public DatePeriod BaselinePeriod { get; set; } = new();
+
+    /// <summary>
+    /// How many hours of the baseline period have readings
+    /// </summary>
+    public int HoursWithReadings { get; set; }
     
     public DateTime GeneratedAt { get; set; }
 }
@@ -99,6 +123,4 @@ public class ForecastDataPoint
 {
     public DateTime Timestamp { get; set; }
     public decimal PredictedConsumption { get; set; }
-    public decimal LowerBound { get; set; }
-    public decimal UpperBound { get; set; }
 }
