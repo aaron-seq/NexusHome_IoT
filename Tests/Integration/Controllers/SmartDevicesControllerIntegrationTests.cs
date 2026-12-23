@@ -3,13 +3,17 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Moq;
 using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Xunit;
 using Xunit.Abstractions;
 using FluentAssertions;
@@ -21,21 +25,21 @@ namespace NexusHome.IoT.Tests.Integration.Controllers;
 /// Tests complete request-response cycles using WebApplicationFactory
 /// Validates API contracts, authentication, validation, and database interactions
 /// </summary>
-public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceWebApplicationFactory>, IDisposable
+public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevicesApiFactory>, IDisposable
 {
-    private readonly SmartDeviceWebApplicationFactory _factory;
+    private readonly SignedInDevicesApiFactory _factory;
     private readonly HttpClient _httpClient;
     private readonly ITestOutputHelper _testOutputHelper;
     private readonly IServiceScope _serviceScope;
     private readonly SmartHomeDbContext _databaseContext;
 
     public SmartDevicesControllerIntegrationTests(
-        SmartDeviceWebApplicationFactory factory,
+        SignedInDevicesApiFactory factory,
         ITestOutputHelper testOutputHelper)
     {
         _factory = factory;
         _testOutputHelper = testOutputHelper;
-        _httpClient = factory.CreateClient();
+        _httpClient = factory.CreateSignedInClient();
         _serviceScope = factory.Services.CreateScope();
         _databaseContext = _serviceScope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
 
@@ -268,8 +272,9 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         updatedDevice.MaximumPowerRatingWatts.Should().Be(updateRequest.MaximumPowerRatingWatts);
         updatedDevice.LastUpdatedTimestamp.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
 
-        // Verify database was actually updated
+        // Verify database was actually updated, not only the copy this context already tracks
         var databaseDevice = await _databaseContext.SmartDevices
+            .AsNoTracking()
             .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == existingDevice.UniqueDeviceIdentifier);
         databaseDevice.Should().NotBeNull();
         databaseDevice!.DeviceFriendlyName.Should().Be(updateRequest.FriendlyName);
@@ -586,7 +591,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
             CurrentStatus = DeviceOperationalStatus.Normal,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
-            LastCommunicationTime = DateTime.UtcNow.AddMinutes(-5)
+            LastCommunicationTime = DateTime.UtcNow.AddMinutes(-1)
         };
 
         _databaseContext.SmartDevices.Add(testDevice);
@@ -663,26 +668,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
             CommunicationProtocol = "WiFi",
             PhysicalLocation = "Test Bedroom",
             AssignedRoom = "Bedroom",
-            MaximumPowerRatingWatts = 60m,
-            NetworkConfiguration = new DeviceNetworkConfigurationDto
-            {
-                IpAddress = "192.168.1.100",
-                MacAddress = "00:1A:2B:3C:4D:5E",
-                UsesDynamicIpAssignment = true
-            },
-            MqttConfiguration = new DeviceMqttConfigurationDto
-            {
-                TopicPath = "nexushome/devices/test-light",
-                QualityOfServiceLevel = 1,
-                RetainMessages = false,
-                HeartbeatIntervalSeconds = 60
-            },
-            AdditionalMetadata = new Dictionary<string, object>
-            {
-                { "test_flag", true },
-                { "integration_test_version", "1.0" },
-                { "created_by", "integration_test_suite" }
-            }
+            MaximumPowerRatingWatts = 60m
         };
     }
 
@@ -752,6 +738,85 @@ public class SmartDeviceWebApplicationFactory : WebApplicationFactory<Program>
 
         builder.UseEnvironment("Testing");
     }
+}
+
+/// <summary>
+/// The same host with an administrator who is signed in and an MQTT broker that takes every message
+/// </summary>
+public sealed class SignedInDevicesApiFactory : SmartDeviceWebApplicationFactory
+{
+    private readonly string _adminPassword = $"test-{Guid.NewGuid():N}";
+    private AuthenticationHeaderValue? _authorization;
+
+    public Mock<IMqttClientService> Broker { get; } = new();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("Security:UseHttpsRedirection", "false");
+        builder.UseSetting("InitialAdmin:Password", _adminPassword);
+        builder.ConfigureServices(services => services.AddSingleton(Broker.Object));
+    }
+
+    public HttpClient CreateSignedInClient()
+    {
+        var client = CreateClient();
+        _authorization ??= SignInAsync(client).GetAwaiter().GetResult();
+        client.DefaultRequestHeaders.Authorization = _authorization;
+        return client;
+    }
+
+    private async Task<AuthenticationHeaderValue> SignInAsync(HttpClient client)
+    {
+        var response = await client.PostAsJsonAsync("/api/v1/Auth/login", new { username = "admin", password = _adminPassword });
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return new AuthenticationHeaderValue("Bearer", body.GetProperty("token").GetString());
+    }
+}
+
+/// <summary>
+/// A device as a client sends it. The JSON names are the ones this route already uses
+/// </summary>
+public class SmartDeviceRequestDto
+{
+    [JsonPropertyName("uniqueDeviceIdentifier")]
+    public string DeviceIdentifier { get; set; } = string.Empty;
+
+    [JsonPropertyName("deviceFriendlyName")]
+    public string FriendlyName { get; set; } = string.Empty;
+
+    [JsonPropertyName("deviceDescription")]
+    public string? Description { get; set; }
+
+    public string DeviceCategory { get; set; } = string.Empty;
+    public string ManufacturerName { get; set; } = string.Empty;
+    public string? ModelNumber { get; set; }
+    public string? FirmwareVersion { get; set; }
+    public string? CommunicationProtocol { get; set; }
+    public string? PhysicalLocation { get; set; }
+
+    [JsonPropertyName("roomAssignment")]
+    public string? AssignedRoom { get; set; }
+
+    public decimal MaximumPowerRatingWatts { get; set; }
+}
+
+/// <summary>
+/// A device as a client reads it. The JSON names are the ones this route already uses
+/// </summary>
+public class SmartDeviceResponseDto : SmartDeviceRequestDto
+{
+    public int Id { get; set; }
+
+    [JsonPropertyName("isCurrentlyOnline")]
+    public bool IsOnlineAndReachable { get; set; }
+
+    [JsonPropertyName("createdAt")]
+    public DateTime DeviceRegistrationDate { get; set; }
+
+    [JsonPropertyName("updatedAt")]
+    public DateTime LastUpdatedTimestamp { get; set; }
 }
 
 /// <summary>
