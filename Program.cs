@@ -312,7 +312,12 @@ builder.Services.AddScoped<MatterDeviceAdapter>();
 builder.Services.AddScoped<MqttDeviceAdapter>();
 builder.Services.AddScoped<BleSimulationService>();
 
-builder.Services.AddHostedService<DeviceDataCollectionService>();
+// Invents readings for the demo devices, so it must never run next to real ones.
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddHostedService<DeviceDataCollectionService>();
+}
+
 builder.Services.AddHostedService<EnergyMonitoringBackgroundService>();
 builder.Services.AddHostedService<MaintenanceSchedulingService>();
 builder.Services.AddHostedService<AutomationRuleProcessorService>();
