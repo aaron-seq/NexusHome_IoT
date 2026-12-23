@@ -1,0 +1,85 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using NexusHome.IoT.Core.Services;
+using NexusHome.IoT.Core.Services.Interfaces;
+using NexusHome.IoT.Infrastructure.Data;
+
+namespace NexusHome.IoT.Infrastructure.Services;
+
+/// <summary>
+/// Raises an alert when a device that used to report has gone quiet.
+/// </summary>
+/// <remarks>
+/// An outage starts at the device's last report, so an alert that is newer than the last report
+/// belongs to the current outage. That survives restarts without storing anything else.
+/// ponytail: two API instances on one database could both raise the same alert. Add a unique key if that is ever supported.
+/// </remarks>
+public sealed class OfflineAlertService(
+    IServiceScopeFactory scopes,
+    DeviceConnectivity connectivity,
+    TimeProvider clock,
+    ILogger<OfflineAlertService> logger) : BackgroundService
+{
+    private const string AlertType = "DeviceOffline";
+    private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// While an alert waits to be acknowledged, further outages of that device add at most one a day.
+    /// An outage that began longer than this before the API started is old news.
+    /// </summary>
+    private static readonly TimeSpan OneDay = TimeSpan.FromDays(1);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var startedAt = clock.GetUtcNow().UtcDateTime;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await RaiseAlertsAsync(startedAt, stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Looking for devices that went offline failed");
+            }
+
+            await Task.Delay(Interval, clock, stoppingToken);
+        }
+    }
+
+    private async Task RaiseAlertsAsync(DateTime startedAt, CancellationToken cancellationToken)
+    {
+        // Read the time before the devices: a report that arrives during the check is then newer than the alert.
+        var now = clock.GetUtcNow().UtcDateTime;
+        var lastAllowedReport = now - connectivity.MaxSilence;
+        if (lastAllowedReport < startedAt)
+        {
+            // Nobody could report while the API was down.
+            return;
+        }
+
+        var oldestOutage = startedAt - OneDay;
+        var aDayAgo = now - OneDay;
+        using var scope = scopes.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
+        var alerts = scope.ServiceProvider.GetRequiredService<DeviceAlerts>();
+
+        var quietDevices = await context.SmartDevices.AsNoTracking()
+            // The stored IsCurrentlyOnline means that the device has reported at some point.
+            .Where(device => device.IsActive && device.IsCurrentlyOnline
+                && device.LastCommunicationTime < lastAllowedReport
+                && device.LastCommunicationTime >= oldestOutage)
+            .Where(device => !device.GeneratedAlerts.Any(alert => alert.AlertType == AlertType
+                && (alert.CreatedAt > device.LastCommunicationTime
+                    || (!alert.IsAcknowledged && alert.CreatedAt > aDayAgo))))
+            .OrderBy(device => device.Id)
+            .ToListAsync(cancellationToken);
+
+        foreach (var device in quietDevices)
+        {
+            var message = string.Create(CultureInfo.InvariantCulture,
+                $"{device.DeviceFriendlyName} has not reported since {device.LastCommunicationTime:yyyy-MM-dd HH:mm} UTC.");
+            await alerts.RaiseAsync(device, AlertType, AlertSeverity.Warning, message, cancellationToken);
+        }
+    }
+}
