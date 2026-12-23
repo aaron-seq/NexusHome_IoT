@@ -91,7 +91,7 @@ h1:focus, main:focus { outline: none; }
 
 .frame > main { grid-area: main; width: 100%; max-width: 72rem; padding: 0.5rem 1rem 2rem; }
 
-@media (max-width: 22rem) { .frame .brand { display: none; } .frame > header { justify-content: space-between; } }
+@media (max-width: 26rem) { .frame .brand { display: none; } .frame > header { justify-content: space-between; } }
 
 @media (min-width: 52rem) {
   html { scroll-padding-block: 1rem; }
