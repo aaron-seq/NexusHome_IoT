@@ -265,16 +265,18 @@ builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-    options.AddFixedWindowLimiter("StandardApiLimiter", limiterOptions =>
-    {
-        limiterOptions.PermitLimit = builder.Configuration.GetValue("RateLimit:PermitLimit", 1000);
-        limiterOptions.Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimit:WindowSeconds", 60));
-        limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        limiterOptions.QueueLimit = 100;
-    });
+    // Each client address has its own allowance, so nobody can use up someone else's.
+    options.AddPolicy("StandardApiLimiter", http => RateLimitPartition.GetFixedWindowLimiter(
+        ClientNetwork(http.Connection.RemoteIpAddress),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("RateLimit:PermitLimit", 1000),
+            Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimit:WindowSeconds", 60)),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 100
+        }));
 
-    // For signing in, refreshing and changing a password. Each client address has
-    // its own allowance for each of them, so nobody can use up someone else's.
+    // For signing in, refreshing and changing a password, each counted separately.
     options.AddPolicy("AttemptLimiter", http => RateLimitPartition.GetFixedWindowLimiter(
         (ClientNetwork(http.Connection.RemoteIpAddress), http.GetEndpoint()?.DisplayName),
         _ => new FixedWindowRateLimiterOptions
@@ -373,10 +375,29 @@ else
 
 // Must run before authentication so the scheme and client IP reflect the
 // original request when running behind a reverse proxy or load balancer.
-app.UseForwardedHeaders(new ForwardedHeadersOptions
+// Loopback is always trusted. Anyone else could claim to be any client.
+var forwardedHeaders = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
-});
+};
+const string TrustedProxiesPath = "ForwardedHeaders:TrustedProxies";
+foreach (var proxy in CorsOrigins.Resolve(builder.Configuration, TrustedProxiesPath, []))
+{
+    if (IPAddress.TryParse(proxy, out var address))
+    {
+        forwardedHeaders.KnownProxies.Add(address);
+    }
+    else if (Microsoft.AspNetCore.HttpOverrides.IPNetwork.TryParse(proxy, out var network))
+    {
+        forwardedHeaders.KnownNetworks.Add(network);
+    }
+    else
+    {
+        throw new InvalidOperationException($"{TrustedProxiesPath} must list IP addresses or networks such as 10.0.0.0/24, not '{proxy}'.");
+    }
+}
+
+app.UseForwardedHeaders(forwardedHeaders);
 
 app.UseMiddleware<ErrorHandlingMiddleware>();
 app.UseMiddleware<RequestLoggingMiddleware>();

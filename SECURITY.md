@@ -52,7 +52,7 @@ NexusHome is a learning project and has had no independent security review. Keep
 - **First administrator:** set `InitialAdmin__Password` for the first start and remove it after signing in. See [SETUP.md](SETUP.md#first-administrator).
 - **Demo account:** Development creates a public `admin` account. Never make a Development instance reachable by others.
 - **MQTT broker:** the supplied [mosquitto.conf](Configuration/mosquitto.conf) refuses clients without a login, but any login can read and publish every topic, and traffic is not encrypted. Give each device its own [login](SETUP.md#mqtt-logins) and keep the broker on a trusted network.
-- **HTTPS:** terminate TLS at a reverse proxy, or keep `Security__UseHttpsRedirection` on and configure a certificate.
+- **HTTPS:** terminate TLS at a reverse proxy that sets `X-Forwarded-For` and `X-Forwarded-Proto`, and list it in `ForwardedHeaders__TrustedProxies` unless it runs on [the same computer](SETUP.md#dependency-services-and-containers); or keep `Security__UseHttpsRedirection` on and configure a certificate.
 
 ## Controls in place
 
@@ -60,6 +60,6 @@ NexusHome is a learning project and has had no independent security review. Keep
 - Refresh tokens are random, stored only as a hash and kept in an `HttpOnly`, `SameSite=Strict` cookie, which is also `Secure` over HTTPS. Each works once; using a replaced one ends the sign-in.
 - Signing out, changing the password and deactivating a user stop refreshing at once. An access token that was already issued, and any live connection opened with it, works until the token expires.
 - Every endpoint except login, refresh, sign-out, the health probes and Swagger (Development only) requires a signed-in user.
-- API controllers are rate limited, by default to 1,000 requests per 60 seconds. Signing in, refreshing and changing a password have their own limits per client address and per account.
+- API controllers are rate limited, by default to 1,000 requests per 60 seconds for each client address. Signing in, refreshing and changing a password have their own limits per client address and per account.
 - CI fails on NuGet packages with known moderate, high or critical vulnerabilities and scans the repository with Trivy.
 - GitHub secret scanning and push protection are on for this repository.

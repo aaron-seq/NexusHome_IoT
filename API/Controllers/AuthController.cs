@@ -63,7 +63,7 @@ public class AuthController : ControllerBase
             .FirstOrDefaultAsync(u => u.Username == request.Username);
 
         // By id where possible, because the database may match several spellings of a name.
-        if (OutOfAttempts(user?.Id.ToString() ?? request.Username))
+        if (OutOfAttempts(user == null ? $"name {request.Username}" : $"id {user.Id}"))
         {
             return StatusCode(StatusCodes.Status429TooManyRequests);
         }
@@ -123,7 +123,7 @@ public class AuthController : ControllerBase
                 break;
             }
 
-            if (OutOfAttempts(session.UserId.ToString()))
+            if (OutOfAttempts($"id {session.UserId}"))
             {
                 return StatusCode(StatusCodes.Status429TooManyRequests);
             }
@@ -162,7 +162,7 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
-    /// Changes the signed-in user's own password and ends their other sign-ins.
+    /// Changes the signed-in user's own password, renews this sign-in's refresh cookie and ends the others.
     /// Access tokens issued earlier stay valid until they expire.
     /// </summary>
     // Plain [Authorize] because the fallback policy shuts out the Technician and Device roles.
@@ -182,7 +182,7 @@ public class AuthController : ControllerBase
             return Unauthorized();
         }
 
-        if (OutOfAttempts(user.Id.ToString()))
+        if (OutOfAttempts($"id {user.Id}"))
         {
             return StatusCode(StatusCodes.Status429TooManyRequests);
         }
@@ -199,13 +199,18 @@ public class AuthController : ControllerBase
         user.UpdatedAt = _clock.GetUtcNow().UtcDateTime;
         await _context.SaveChangesAsync();
 
-        // From here no session matches the password, so none can be refreshed. Keep this one.
+        // From here no session matches the password, so none can be refreshed. Keep this one,
+        // with a new token, so that a copy of the old one is useless too.
         if (Guid.TryParse(User.FindFirst(SessionClaim)?.Value, out var sessionId)
             && await _context.UserSessions.FindAsync(sessionId) is { } session)
         {
             session.PasswordStamp = Hash(user.PasswordHash);
+            var refreshToken = RenewRefreshToken(session);
             // Fails only if the session was refreshed or ended just now. Then the user signs in again.
-            await TrySaveAsync();
+            if (await TrySaveAsync())
+            {
+                SetRefreshCookie(refreshToken);
+            }
         }
 
         _logger.LogInformation("User {UserId} changed their password", user.Id);
@@ -275,9 +280,7 @@ public class AuthController : ControllerBase
 
     private OkObjectResult SignedIn(UserSession session, string refreshToken)
     {
-        var options = RefreshCookieOptions();
-        options.MaxAge = TimeSpan.FromDays(_jwtSettings.RefreshTokenExpirationDays);
-        Response.Cookies.Append(RefreshCookie, refreshToken, options);
+        SetRefreshCookie(refreshToken);
 
         var expiration = _clock.GetUtcNow().UtcDateTime.AddMinutes(_jwtSettings.ExpirationMinutes);
         return Ok(new LoginResponseDto
@@ -287,6 +290,13 @@ public class AuthController : ControllerBase
             Role = session.User.Role,
             Expiration = expiration
         });
+    }
+
+    private void SetRefreshCookie(string refreshToken)
+    {
+        var options = RefreshCookieOptions();
+        options.MaxAge = TimeSpan.FromDays(_jwtSettings.RefreshTokenExpirationDays);
+        Response.Cookies.Append(RefreshCookie, refreshToken, options);
     }
 
     private CookieOptions RefreshCookieOptions() => new()
