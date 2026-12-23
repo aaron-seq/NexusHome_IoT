@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NexusHome.IoT.API.Controllers;
+using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
@@ -183,6 +184,24 @@ public class SmartDevicesControllerTests : IDisposable
         (await _context.SmartDevices.CountAsync(d => d.IsActive)).Should().Be(0);
         (await _context.EnergyConsumptions.CountAsync()).Should().Be(1);
         (await _context.AutomationRules.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task GetDevicesAsync_FiltersAndPagesInTheDatabase()
+    {
+        var deleted = Device("lamp-0", "Same Name");
+        deleted.IsActive = false;
+        var plug = Device("plug", "Same Name");
+        plug.DeviceType = DeviceCategory.SmartPlug;
+        _context.SmartDevices.AddRange(deleted, Device("lamp-1", "Same Name"), plug, Device("lamp-2", "Same Name"));
+        await _context.SaveChangesAsync();
+
+        var result = await _controller.GetDevicesAsync(DeviceCategory.Lighting, pageNumber: 2, pageSize: 1);
+
+        var page = result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<PagedResponse<SmartHomeDevice>>().Subject;
+        page.Items.Should().ContainSingle().Which.UniqueDeviceIdentifier.Should().Be("lamp-2");
+        (page.TotalCount, page.TotalPages).Should().Be((2, 2));
     }
 
     private async Task AssertStoredDeviceUnchanged(int id, string identifier, string friendlyName)
