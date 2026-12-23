@@ -17,7 +17,7 @@ public class EnergyController : ControllerBase
 {
     // A device is part of the forecast if its intervals cover a day in total, and most
     // of the time since the first one. Otherwise too much of its use is unknown.
-    private const decimal MinimumHoursCovered = 24;
+    private const long MinimumCoveredTicks = TimeSpan.TicksPerDay;
     private const decimal MinimumCoverage = 0.75m;
 
     private readonly SmartHomeDbContext _context;
@@ -258,8 +258,8 @@ public class EnergyController : ControllerBase
                 .GroupBy(u => u.SmartHomeDeviceId, u => u.Part)
                 .ToList();
             var measuredDevices = devices
-                .Where(parts => parts.Sum(p => p.Covered) >= Math.Max(MinimumHoursCovered,
-                    MinimumCoverage * (decimal)(baselineEnd - parts.Min(p => p.Hour)).TotalHours))
+                .Where(parts => parts.Sum(p => p.CoveredTicks) >= Math.Max(MinimumCoveredTicks,
+                    MinimumCoverage * (baselineEnd - parts.Min(p => p.Hour)).Ticks))
                 .ToList();
             var hasSufficientData = measuredDevices.Count > 0;
 
@@ -269,12 +269,14 @@ public class EnergyController : ControllerBase
                 var predictedByHour = new decimal[24];
                 foreach (var parts in measuredDevices)
                 {
-                    var average = parts.Sum(p => p.Energy) / parts.Sum(p => p.Covered);
+                    var average = parts.Sum(p => p.Energy) * TimeSpan.TicksPerHour / parts.Sum(p => p.CoveredTicks);
                     var byHour = parts.ToLookup(p => p.Hour.Hour);
                     for (var hour = 0; hour < 24; hour++)
                     {
-                        var covered = byHour[hour].Sum(p => p.Covered);
-                        predictedByHour[hour] += covered > 0 ? byHour[hour].Sum(p => p.Energy) / covered : average;
+                        var covered = byHour[hour].Sum(p => p.CoveredTicks);
+                        predictedByHour[hour] += covered > 0
+                            ? byHour[hour].Sum(p => p.Energy) * TimeSpan.TicksPerHour / covered
+                            : average;
                     }
                 }
 
@@ -324,13 +326,13 @@ public class EnergyController : ControllerBase
     /// <param name="end">End of the last interval</param>
     /// <param name="seconds">Time covered, if all of it is inside one hour</param>
     /// <param name="energy">Energy used, in kWh</param>
-    private static IEnumerable<(DateTime Hour, decimal Covered, decimal Energy)> SplitByHour(
+    private static IEnumerable<(DateTime Hour, long CoveredTicks, decimal Energy)> SplitByHour(
         DateTime start, DateTime end, int seconds, decimal energy)
     {
         var hour = start.Date.AddHours(start.Hour);
         if (end < hour.AddHours(1))
         {
-            yield return (hour, seconds / 3600m, energy);
+            yield return (hour, seconds * TimeSpan.TicksPerSecond, energy);
             yield break;
         }
 
@@ -338,7 +340,7 @@ public class EnergyController : ControllerBase
         {
             var from = Math.Max(start.Ticks, hour.Ticks);
             var to = Math.Min(end.Ticks, hour.AddHours(1).Ticks);
-            yield return (hour, (decimal)(to - from) / TimeSpan.TicksPerHour, energy * (to - from) / (end - start).Ticks);
+            yield return (hour, to - from, energy * (to - from) / (end - start).Ticks);
         }
     }
 }
