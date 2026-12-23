@@ -98,7 +98,8 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         paginatedResult.Should().NotBeNull();
-        paginatedResult!.Items.Should().OnlyContain(device => device.DeviceCategory.ToLowerInvariant() == "lighting");
+        paginatedResult!.Items.Should().NotBeEmpty()
+            .And.OnlyContain(device => device.DeviceCategory == nameof(DeviceCategory.LightingSystem));
 
         _testOutputHelper.WriteLine($"Filtered results: {paginatedResult.Items.Count} lighting devices found");
     }
@@ -173,7 +174,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
         createdDevice.Should().NotBeNull();
         createdDevice!.DeviceIdentifier.Should().Be(deviceRequest.DeviceIdentifier);
         createdDevice.FriendlyName.Should().Be(deviceRequest.FriendlyName);
-        createdDevice.DeviceCategory.Should().Be(deviceRequest.DeviceCategory);
+        createdDevice.DeviceCategory.Should().Be(nameof(DeviceCategory.LightingSystem));
         createdDevice.ManufacturerName.Should().Be(deviceRequest.ManufacturerName);
         createdDevice.Id.Should().BeGreaterThan(0);
         createdDevice.DeviceRegistrationDate.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
