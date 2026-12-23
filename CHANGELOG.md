@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docker Compose uses the `ASPNETCORE_ENVIRONMENT` set in `.env`; the override file always forced Development
 - Device identifiers containing `+` or `#` are rejected with `400`, because MQTT cannot publish to them
 - Shutting down no longer waits for a pending MQTT connection attempt
+- Registering a device sets its ID, owner, and created and updated times on the server, and does not store linked records
 
 ### Security
 - Every endpoint except login, the health probes and Swagger (Development only) requires a signed-in user. The device and prediction routes under `/api/v1/SmartDevices` and `/api/Prediction`, and the `/hubs/deviceStatus` hub, accepted anonymous requests

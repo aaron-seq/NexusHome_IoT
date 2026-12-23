@@ -1,4 +1,5 @@
 using FluentAssertions;
+using FluentAssertions.Execution;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
@@ -10,6 +11,7 @@ using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Infrastructure.Services;
+using System.Security.Claims;
 using System.Text.Json;
 using Xunit;
 
@@ -17,6 +19,7 @@ namespace NexusHome.IoT.Tests.Unit.Controllers;
 
 public class SmartDevicesControllerTests : IDisposable
 {
+    private const string CallerId = "7";
     private readonly SqliteConnection _connection;
     private readonly SmartHomeDbContext _context;
     private readonly SmartDevicesController _controller;
@@ -39,7 +42,16 @@ public class SmartDevicesControllerTests : IDisposable
             _context,
             NullLogger<SmartDeviceManager>.Instance,
             mqtt.Object);
-        _controller = new SmartDevicesController(manager, NullLogger<SmartDevicesController>.Instance);
+        _controller = new SmartDevicesController(manager, NullLogger<SmartDevicesController>.Instance)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("id", CallerId)], "Test"))
+                }
+            }
+        };
     }
 
     public void Dispose()
@@ -77,6 +89,56 @@ public class SmartDevicesControllerTests : IDisposable
         conflict.StatusCode.Should().Be(StatusCodes.Status409Conflict);
         JsonSerializer.Serialize(conflict.Value).Should().Contain("inactive-duplicate").And.Contain("already exists");
         await AssertStoredDeviceUnchanged(existing.Id, "inactive-duplicate", "Original Name");
+    }
+
+    [Fact]
+    public async Task RegisterDeviceAsync_IgnoresServerManagedFieldsInTheRequest()
+    {
+        var sentUpdatedAt = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var device = Device("new-device", "New Name");
+        device.Id = 777;
+        device.CreatedByUserId = "someone-else";
+        device.ModifiedByUserId = "someone-else";
+        device.RowVersion = [1, 2, 3];
+        device.UpdatedAt = sentUpdatedAt;
+        device.EnergyConsumptionHistory.Add(new DeviceEnergyConsumption());
+        device.MaintenanceHistory.Add(new DeviceMaintenanceRecord());
+        device.GeneratedAlerts.Add(new DeviceAlert());
+        device.TelemetryReadings.Add(new DeviceTelemetryReading());
+        device.AssociatedAutomationRules.Add(new IntelligentAutomationRule { Name = "Linked rule" });
+
+        var result = await _controller.RegisterDeviceAsync(device);
+
+        result.Result.Should().BeOfType<CreatedAtActionResult>();
+        var stored = await _context.SmartDevices.AsNoTracking().SingleAsync();
+        using var all = new AssertionScope();
+        stored.Id.Should().NotBe(777);
+        stored.CreatedByUserId.Should().Be(CallerId);
+        stored.ModifiedByUserId.Should().BeNull();
+        stored.RowVersion.Should().BeEmpty();
+        stored.UpdatedAt.Should().BeAfter(sentUpdatedAt);
+        (await _context.EnergyConsumptions.CountAsync()).Should().Be(0);
+        (await _context.MaintenanceRecords.CountAsync()).Should().Be(0);
+        (await _context.DeviceAlerts.CountAsync()).Should().Be(0);
+        (await _context.Set<DeviceTelemetryReading>().CountAsync()).Should().Be(0);
+        (await _context.AutomationRules.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task RegisterDeviceAsync_IdOfAnotherDevice_StoresANewDevice()
+    {
+        var existing = Device("first-device", "First Name");
+        _context.SmartDevices.Add(existing);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        var device = Device("second-device", "Second Name");
+        device.Id = existing.Id;
+
+        var result = await _controller.RegisterDeviceAsync(device);
+
+        result.Result.Should().BeOfType<CreatedAtActionResult>();
+        var names = await _context.SmartDevices.AsNoTracking().OrderBy(d => d.Id).Select(d => d.DeviceFriendlyName).ToListAsync();
+        names.Should().Equal("First Name", "Second Name");
     }
 
     private async Task AssertStoredDeviceUnchanged(int id, string identifier, string friendlyName)

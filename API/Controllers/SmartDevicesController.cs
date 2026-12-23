@@ -49,6 +49,19 @@ public class SmartDevicesController : ControllerBase
             return Conflict(new { error = DuplicateDeviceMessage(device.UniqueDeviceIdentifier) });
         }
 
+        // The server sets these, whatever the request says. Linked records are not
+        // part of registering a device.
+        device.Id = 0;
+        device.CreatedByUserId = User.FindFirst("id")?.Value;
+        device.ModifiedByUserId = null;
+        device.RowVersion = [];
+        device.UpdatedAt = DateTime.UtcNow;
+        device.EnergyConsumptionHistory = [];
+        device.MaintenanceHistory = [];
+        device.GeneratedAlerts = [];
+        device.AssociatedAutomationRules = [];
+        device.TelemetryReadings = [];
+
         try
         {
             var created = await _deviceManager.AddDeviceAsync(device);
