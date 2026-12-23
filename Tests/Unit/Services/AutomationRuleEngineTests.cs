@@ -34,10 +34,12 @@ public class AutomationRuleEngineTests : IDisposable
     {
         _mockLogger = new Mock<ILogger<AutomationRuleEngine>>();
 
-        // Setup in-memory database
+        // Setup in-memory database. The options callback runs once per scope, so
+        // the name is fixed here for the engine to see the rules a test stores.
+        var databaseName = $"AutomationTestDb_{Guid.NewGuid()}";
         var serviceCollection = new ServiceCollection();
         serviceCollection.AddDbContext<SmartHomeDbContext>(options =>
-            options.UseInMemoryDatabase($"AutomationTestDb_{Guid.NewGuid()}"));
+            options.UseInMemoryDatabase(databaseName));
 
         // The engine resolves the ML prediction service per evaluation scope.
         _mockPredictionService = new Mock<NexusHome.IoT.AI.IPredictiveMaintenanceService>();
@@ -141,6 +143,42 @@ public class AutomationRuleEngineTests : IDisposable
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Never);
+    }
+
+    [Theory]
+    [InlineData(0.8, true)]
+    [InlineData(0.79, false)]
+    [Trait("Category", "Unit")]
+    [Trait("Component", "AutomationRuleEngine")]
+    public async Task EvaluateRulesAsync_PredictionRule_ExecutesFromItsThresholdUp(double probability, bool executes)
+    {
+        // Arrange
+        _mockPredictionService
+            .Setup(s => s.PredictMaintenanceNeedAsync(42))
+            .ReturnsAsync(new NexusHome.IoT.AI.MaintenancePrediction { DeviceId = 42, FailureProbability = probability });
+        _dbContext.AutomationRules.Add(new IntelligentAutomationRule
+        {
+            Name = "Prediction rule",
+            IsEnabled = true,
+            TriggerType = "PredictionConfidence",
+            TriggerSource = "42",
+            TriggerValue = "80"
+        });
+        await _dbContext.SaveChangesAsync();
+
+        // Act
+        await CreateEngine().EvaluateRulesAsync();
+
+        // Assert
+        _mockPredictionService.Verify(s => s.PredictMaintenanceNeedAsync(42), Times.Once);
+        _mockLogger.Verify(
+            l => l.Log(
+                LogLevel.Information,
+                It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("Executing rule")),
+                It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Exactly(executes ? 1 : 0));
     }
 
     [Fact]
