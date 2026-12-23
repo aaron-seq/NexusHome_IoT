@@ -34,9 +34,6 @@ public class AuthController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<LoginResponseDto>> Login([FromBody] LoginRequestDto request)
     {
-        // Simple password hashing/checking (In production, use BCrypt or similar)
-        // For existing users seeded or created, we assume plain text or simple hash match for this demo refactor
-        
         var user = await _context.Users
             .FirstOrDefaultAsync(u => u.Username == request.Username);
 
@@ -55,6 +52,40 @@ public class AuthController : ControllerBase
             Role = user.Role,
             Expiration = DateTime.UtcNow.AddMinutes(_jwtSettings.ExpirationMinutes)
         });
+    }
+
+    /// <summary>
+    /// Changes the signed-in user's own password. Tokens issued earlier stay valid until they expire.
+    /// </summary>
+    // Plain [Authorize] because the fallback policy shuts out the Technician and Device roles.
+    [Authorize]
+    [HttpPost("change-password")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequestDto request)
+    {
+        // Only the token says whose password this is.
+        var user = int.TryParse(User.FindFirst("id")?.Value, out var id) ? await _context.Users.FindAsync(id) : null;
+        if (user == null)
+        {
+            return Unauthorized();
+        }
+
+        if (!VerifyPassword(request.CurrentPassword, user.PasswordHash))
+        {
+            _logger.LogWarning("Rejected password change for user {UserId}: wrong current password", user.Id);
+            // Not 401, which clients read as an expired session.
+            ModelState.AddModelError(nameof(request.CurrentPassword), "The current password is wrong.");
+            return ValidationProblem(ModelState);
+        }
+
+        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword, workFactor: 12);
+        user.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+
+        _logger.LogInformation("User {UserId} changed their password", user.Id);
+        return NoContent();
     }
 
     private bool VerifyPassword(string inputPassword, string storedHash)
