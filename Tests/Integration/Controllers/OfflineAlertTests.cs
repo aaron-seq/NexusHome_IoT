@@ -7,8 +7,12 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Infrastructure.Services;
 using Xunit;
 
@@ -25,6 +29,8 @@ public sealed class OfflineAlertTests : IDisposable
     private readonly string _adminPassword = $"test-{Guid.NewGuid():N}";
     private readonly TestClock _clock = new();
     private readonly SmartDeviceWebApplicationFactory _factory = new();
+    // A real database file: the in-memory provider accepts queries that cannot become SQL.
+    private readonly string _databaseFile = Path.Combine(Path.GetTempPath(), $"offline-alerts-{Guid.NewGuid():N}.db");
     private int _probes;
 
     [Fact]
@@ -249,6 +255,8 @@ public sealed class OfflineAlertTests : IDisposable
             builder.ConfigureServices(services =>
             {
                 services.AddSingleton<TimeProvider>(_clock);
+                services.RemoveAll<DbContextOptions<SmartHomeDbContext>>();
+                services.AddDbContext<SmartHomeDbContext>(options => options.UseSqlite($"Data Source={_databaseFile}"));
                 // Simulated readings count as reports and use the real clock.
                 foreach (var worker in services.Where(s => s.ImplementationType == typeof(DeviceDataCollectionService)).ToList())
                 {
@@ -336,7 +344,15 @@ public sealed class OfflineAlertTests : IDisposable
         return (await ListAsync(client)).Where(alert => !DeviceId(alert)!.StartsWith("probe-")).ToList();
     }
 
-    public void Dispose() => _factory.Dispose();
+    public void Dispose()
+    {
+        _factory.Dispose();
+        SqliteConnection.ClearAllPools();
+        foreach (var suffix in new[] { "", "-wal", "-shm" })
+        {
+            File.Delete(_databaseFile + suffix);
+        }
+    }
 
     /// <summary>The tests set the time. Waiting on this clock always takes 20 ms.</summary>
     private sealed class TestClock : TimeProvider
