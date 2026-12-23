@@ -15,7 +15,10 @@ public interface ISmartDeviceManager
     Task<bool> DeleteDeviceAsync(int deviceId);
     
     // Additional methods based on usage or implementation
-    /// <returns>False when the device is unknown or the command could not be sent.</returns>
-    Task<bool> ToggleDeviceAsync(int deviceId); // Changed to int based on Domain
+    /// <returns>
+    /// Whether the device was told to be on. Null when the device is unknown or the command could
+    /// not be sent; nothing changes then.
+    /// </returns>
+    Task<bool?> ToggleDeviceAsync(int deviceId);
     Task ProcessTelemetryDataAsync(int deviceId, object telemetryData);
 }

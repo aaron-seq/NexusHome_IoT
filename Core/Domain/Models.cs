@@ -27,6 +27,10 @@ public abstract class AuditableEntity : BaseEntity
     public byte[] RowVersion { get; set; } = Array.Empty<byte>();
 }
 
+/// <summary>
+/// A registered device. <see cref="BaseEntity.IsActive"/> is false once it is deleted and says
+/// nothing about on or off; that is <see cref="IsSwitchedOn"/>.
+/// </summary>
 public class SmartHomeDevice : AuditableEntity
 {
     [Required]
@@ -103,6 +107,10 @@ public class SmartHomeDevice : AuditableEntity
     public virtual ICollection<IntelligentAutomationRule> AssociatedAutomationRules { get; set; } = new List<IntelligentAutomationRule>();
     
     public virtual ICollection<DeviceTelemetryReading> TelemetryReadings { get; set; } = new List<DeviceTelemetryReading>();
+
+    [NotMapped]
+    [JsonIgnore]
+    public bool IsSwitchedOn => CurrentStatus == DeviceOperationalStatus.ActiveAndRunning;
 
     // Backward-compatible alias properties
     [NotMapped]

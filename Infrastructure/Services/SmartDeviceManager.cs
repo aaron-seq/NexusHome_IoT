@@ -124,28 +124,36 @@ public class SmartDeviceManager : ISmartDeviceManager
         
         await _context.SaveChangesAsync();
         
-        _logger.LogInformation("Device {DeviceId} marked as inactive", deviceId);
+        _logger.LogInformation("Device {DeviceId} deleted; its readings are kept", deviceId);
         
         return true;
     }
 
-    public async Task<bool> ToggleDeviceAsync(int deviceId)
+    public async Task<bool?> ToggleDeviceAsync(int deviceId)
     {
         var device = await GetDeviceByIdAsync(deviceId);
         if (device == null)
-            return false;
+            return null;
         
-        // Refused rather than queued while offline: a toggle that arrives minutes
+        // The wanted state rather than "toggle", so a message that arrives twice does no harm.
+        var turnOn = !device.IsSwitchedOn;
+        var command = turnOn ? "on" : "off";
+
+        // Refused rather than queued while offline: a command that arrives minutes
         // later would switch a physical device nobody is expecting to move.
         if (!await TryPublishAsync($"nexushome/commands/{device.UniqueDeviceIdentifier}",
-                new { Command = "toggle", Timestamp = DateTime.UtcNow }))
+                new { Command = command, Timestamp = DateTime.UtcNow }))
         {
-            return false;
+            return null;
         }
 
-        _logger.LogInformation("Toggle command sent to device {DeviceId}", device.UniqueDeviceIdentifier);
+        device.CurrentStatus = turnOn ? DeviceOperationalStatus.ActiveAndRunning : DeviceOperationalStatus.InactiveOrIdle;
+        device.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+
+        _logger.LogInformation("Command {Command} sent to device {DeviceId}", command, device.UniqueDeviceIdentifier);
         
-        return true;
+        return turnOn;
     }
 
     private async Task<bool> TryPublishAsync(string topic, object payload)

@@ -122,7 +122,7 @@ public class SmartDevicesController : ControllerBase
         var existing = await _deviceManager.GetDeviceByIdAsync(deviceId);
         if (existing == null) return NotFound();
 
-        if (!await _deviceManager.ToggleDeviceAsync(existing.Id))
+        if (await _deviceManager.ToggleDeviceAsync(existing.Id) == null)
         {
             return Problem(
                 statusCode: StatusCodes.Status503ServiceUnavailable,
