@@ -52,7 +52,7 @@ sequenceDiagram
 
 [ADR-002](adr/ADR-002-mqtt-protocol.md) records the MQTT choice and trade-offs. [EnhancedMqttClientService](../Infrastructure/Services/EnhancedMqttClientService.cs) implements the client, [MqttConnectionService](../Infrastructure/Services/MqttConnectionService.cs) owns startup connection work, and [MqttBrokerSettings](../Infrastructure/Configuration/MqttBrokerSettings.cs) defines topic defaults. Matter handlers and adapters are implementation scaffolding, not certification or evidence of hardware interoperability.
 
-Hosted services cover data collection, energy monitoring/optimization, automation, maintenance, and predictions. Inspect registrations and implementations before changing lifetimes or removing seemingly unused types. The separate predictive-maintenance contracts in [AI](../AI/PredictiveMaintenanceService.cs) and [Core](../Core/Services/Interfaces/IPredictiveMaintenanceService.cs) need a caller/contract decision ([#36](https://github.com/aaron-seq/NexusHome_IoT/issues/36)). Both contracts are consumed; characterize their callers before migrating them.
+Hosted services cover data collection, energy monitoring/optimization, automation, and maintenance. Inspect registrations and implementations before changing lifetimes or removing seemingly unused types. [PredictionController](../API/Controllers/PredictionController.cs) and [AutomationRuleEngine](../Core/Services/AutomationRuleEngine.cs) share one simulated [prediction service](../Core/Services/PredictiveMaintenanceService.cs).
 
 ## Evidence limits
 

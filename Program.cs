@@ -298,12 +298,6 @@ builder.Services.AddScoped<IEnergyOptimizationService, EnergyOptimizationService
 builder.Services.AddScoped<IMatterService, MatterService>();
 builder.Services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
 
-// The ML-backed anomaly detection stack is a separate contract from
-// Core.Services.IPredictiveMaintenanceService and is resolved by the
-// automation rule engine at evaluation time.
-builder.Services.AddSingleton<Microsoft.ML.MLContext>(_ => new Microsoft.ML.MLContext(seed: 0));
-builder.Services.AddScoped<NexusHome.IoT.AI.IPredictiveMaintenanceService, NexusHome.IoT.AI.PredictiveMaintenanceService>();
-
 builder.Services.AddSingleton<IMqttClientService, EnhancedMqttClientService>();
 builder.Services.AddHttpClient<IWeatherDataProvider, OpenWeatherMapProvider>(client =>
 {
@@ -338,7 +332,6 @@ builder.Services.AddOptions<EnergyOptimizationSettings>()
     .ValidateOnStart();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHostedService<EnergyOptimizationBackgroundService>();
-builder.Services.AddHostedService<PredictiveMaintenanceBackgroundService>();
 builder.Services.AddHostedService<MqttConnectionService>();
 
 var app = builder.Build();
