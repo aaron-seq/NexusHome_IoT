@@ -1,0 +1,109 @@
+@* Loads a value from the API and shows one of: loading, failed with a retry, or the value.
+   When a later refresh fails, the old value stays under a message that says how old it is. *@
+@typeparam T where T : class
+@inject LiveUpdates Live
+@implements IDisposable
+
+@if (_error is not null)
+{
+    <div class="problem" role="alert">
+        <p>
+            @_error
+            @if (_value is not null)
+            {
+                <text>What you see below is from @_loadedAt.ToString("HH:mm").</text>
+            }
+        </p>
+        <button type="button" aria-disabled="@(_busy ? "true" : null)" @onclick="ReloadAsync">@(_busy ? "Trying…" : "Try again")</button>
+    </div>
+}
+@if (_value is not null)
+{
+    @ChildContent(_value)
+}
+else if (_error is null)
+{
+    <p class="loading" role="status">@Loading</p>
+}
+
+@code {
+    private static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(30);
+    private readonly CancellationTokenSource _gone = new();
+    private T? _value;
+    private string? _error;
+    private DateTime _loadedAt;
+    private bool _busy;
+    private int _latest;
+
+    [Parameter, EditorRequired] public Func<Task<T>> Load { get; set; } = null!;
+    [Parameter, EditorRequired] public RenderFragment<T> ChildContent { get; set; } = null!;
+    [Parameter] public string Loading { get; set; } = "Loading…";
+
+    /// <summary>Loads again every 30 seconds and when the API reports a change.</summary>
+    [Parameter] public bool KeepFresh { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (KeepFresh)
+        {
+            Live.DevicesChanged += OnDevicesChanged;
+            _ = RefreshAsync();
+        }
+
+        await ReloadAsync();
+    }
+
+    public async Task ReloadAsync()
+    {
+        var mine = ++_latest;
+        _busy = true;
+        T? value = null;
+        string? error = null;
+        try
+        {
+            value = await Load();
+        }
+        catch (ApiException exception)
+        {
+            error = exception.Message;
+        }
+
+        // Only the newest request counts, whichever order the answers arrive in.
+        if (mine != _latest || _gone.IsCancellationRequested)
+        {
+            return;
+        }
+
+        (_busy, _error) = (false, error);
+        if (value is not null)
+        {
+            (_value, _loadedAt) = (value, DateTime.Now);
+        }
+
+        StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        Live.DevicesChanged -= OnDevicesChanged;
+        _gone.Cancel();
+    }
+
+    private void OnDevicesChanged() => _ = InvokeAsync(ReloadAsync);
+
+    private async Task RefreshAsync()
+    {
+        using var timer = new PeriodicTimer(RefreshEvery);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_gone.Token))
+            {
+                await ReloadAsync();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+    }
+}

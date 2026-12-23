@@ -1,0 +1,73 @@
+@* One series of energy over time. An empty slot is a time without readings, which is not zero. *@
+<figure class="columns">
+    <figcaption>@(_pointed is not null ? Describe(_pointed) : $"Highest: {Describe(_highest)}")</figcaption>
+    <div class="plot" role="img" aria-label="@Title. Highest: @Describe(_highest)." @onpointerleave="Leave">
+        <span class="line" style="--at:1">@Show.Energy(_top)</span>
+        <span class="line" style="--at:.5">@Show.Energy(_top / 2)</span>
+        @foreach (var point in Points)
+        {
+            <div class="slot @(point == _pointed ? "pointed" : "")" @onpointerover="() => _pointed = point">
+                <div style="--at:@Show.Css(_top == 0 ? 0 : (point.Value ?? 0) / _top)"></div>
+            </div>
+        }
+    </div>
+    <div class="ticks" aria-hidden="true">
+        <span>@Points[0].Label</span>
+        <span>@Points[^1].Label</span>
+    </div>
+</figure>
+<details>
+    <summary>Show as a table</summary>
+    <div class="scroll" tabindex="0" role="region" aria-label="@Title, as a table">
+        <table>
+            <thead><tr><th scope="col">@When</th><th scope="col">Energy</th></tr></thead>
+            <tbody>
+                @foreach (var point in Points)
+                {
+                    <tr><th scope="row">@point.Label</th><td>@(point.Value is { } value ? Show.Energy(value) : "No readings")</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</details>
+
+@code {
+    private Point? _pointed;
+    private Point _highest = null!;
+    private decimal _top;
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string When { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<Point> Points { get; set; } = [];
+
+    public sealed record Point(string Label, decimal? Value);
+
+    protected override void OnParametersSet()
+    {
+        _highest = Points.MaxBy(point => point.Value ?? -1)!;
+        _top = RoundUp(_highest.Value ?? 0);
+    }
+
+    // After a tap the value stays, because a finger leaves as soon as it is lifted.
+    private void Leave(PointerEventArgs pointer)
+    {
+        if (pointer.PointerType == "mouse")
+        {
+            _pointed = null;
+        }
+    }
+
+    private static string Describe(Point point) => $"{point.Label}, {(point.Value is { } value ? Show.Energy(value) : "no readings")}";
+
+    // The next of 1, 2, 5, 10, 20, 50 and so on, so that the axis has round numbers.
+    private static decimal RoundUp(decimal value)
+    {
+        if (value <= 0)
+        {
+            return 0;
+        }
+
+        var power = (decimal)Math.Pow(10, Math.Floor(Math.Log10((double)value)));
+        return new[] { 1m, 2m, 5m, 10m }.Select(step => step * power).First(step => step >= value);
+    }
+}

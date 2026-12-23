@@ -1,0 +1,45 @@
+@inject Session Session
+
+<PageTitle>Sign in | NexusHome</PageTitle>
+<main class="sign-in">
+    <p class="brand">NexusHome</p>
+    <h1>Sign in</h1>
+    @if ((_error ?? Session.Notice) is { } message)
+    {
+        <p class="problem" role="alert">@message</p>
+    }
+    <form class="form" @onsubmit="SubmitAsync">
+        <label for="user">User name</label>
+        <input id="user" autocomplete="username" autocapitalize="none" spellcheck="false" required @bind="_userName" />
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required @bind="_password" />
+        <button type="submit" class="main" aria-disabled="@(_busy ? "true" : null)">@(_busy ? "Signing in…" : "Sign in")</button>
+    </form>
+</main>
+
+@code {
+    private string _userName = "";
+    private string _password = "";
+    private string? _error;
+    private bool _busy;
+
+    private async Task SubmitAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        (_busy, _error) = (true, null);
+        try
+        {
+            await Session.SignInAsync(_userName, _password);
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+
+        _busy = false;
+    }
+}

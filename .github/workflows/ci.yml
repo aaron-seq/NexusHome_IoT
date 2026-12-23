@@ -113,8 +113,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Proves the published entry point starts and serves liveness, which is
-      # what the container health check depends on.
+      # Proves the published entry point starts, serves liveness, which is what
+      # the container health check depends on, and serves the web client.
       - name: Smoke test the image
         run: |
           docker run -d --name nexushome-ci -p 8080:8080 \
@@ -125,6 +125,8 @@ jobs:
           for i in $(seq 1 30); do
             if curl -fsS http://localhost:8080/health/live > /dev/null 2>&1; then
               echo "Application is live"
+              curl -fsS http://localhost:8080/devices | grep blazor.webassembly.js
+              curl -fsS -o /dev/null http://localhost:8080/_framework/blazor.webassembly.js
               docker rm -f nexushome-ci
               exit 0
             fi

@@ -1,59 +1,59 @@
-﻿@using NexusHome.Web.Services
 @inherits LayoutComponentBase
-@inject LayoutStateService LayoutState
+@inject Session Session
+@inject LiveUpdates Live
+@inject IJSRuntime JS
+@implements IAsyncDisposable
 
-<div class="app-container @LayoutState.GetModeCssClass()">
-    <aside class="sidebar">
-        <div class="sidebar-logo">
-            <span style="font-size: 1.75rem;">🏠</span>
-            <h1>NexusHome</h1>
-        </div>
-        
-        <NavMenu />
-        
-        <div style="margin-top: auto; padding-top: var(--spacing-lg); border-top: 1px solid var(--color-border); display: flex; flex-direction: column; gap: 1rem;">
-           
-             <!-- Mode Toggles for Demo -->
-            <div class="mode-selector">
-                <button class="btn btn-sm @(LayoutState.CurrentMode == LayoutStateService.LayoutMode.Standard ? "btn-primary" : "btn-secondary")" 
-                        @onclick="() => LayoutState.SetMode(LayoutStateService.LayoutMode.Standard)">Std</button>
-                <button class="btn btn-sm @(LayoutState.CurrentMode == LayoutStateService.LayoutMode.Relax ? "btn-primary" : "btn-secondary")" 
-                        @onclick="() => LayoutState.SetMode(LayoutStateService.LayoutMode.Relax)">Relax</button>
-                <button class="btn btn-sm @(LayoutState.CurrentMode == LayoutStateService.LayoutMode.Emergency ? "btn-primary" : "btn-secondary")" 
-                        @onclick="() => LayoutState.SetMode(LayoutStateService.LayoutMode.Emergency)">Err</button>
-            </div>
+<div class="frame">
+    <button type="button" class="skip" @onclick="() => _main.FocusAsync()">Skip to content</button>
 
-            <button class="theme-toggle" @onclick="ToggleTheme">
-                <span>@(isDarkMode ? "☀️" : "🌙")</span>
-                <span>@(isDarkMode ? "Light Mode" : "Dark Mode")</span>
-            </button>
-        </div>
-    </aside>
+    <header>
+        <span class="brand">NexusHome</span>
+        <select aria-label="Theme" value="@_theme" @onchange="ChangeThemeAsync">
+            <option value="system">System theme</option>
+            <option value="light">Light theme</option>
+            <option value="dark">Dark theme</option>
+        </select>
+        <button type="button" class="quiet" @onclick="Session.SignOut">Sign out</button>
+    </header>
 
-    <main class="main-content">
+    <nav aria-label="Main">
+        <NavLink href="" Match="NavLinkMatch.All">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5M6.5 9.5V20h11V9.5" /></svg>Home
+        </NavLink>
+        <NavLink href="devices">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3" /></svg>Devices
+        </NavLink>
+        <NavLink href="energy">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-6M12 20V5M19 20v-9" /></svg>Energy
+        </NavLink>
+        <NavLink href="automation">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3M15 4v4M9 10v4M15 16v4" /></svg>Rules
+        </NavLink>
+    </nav>
+
+    <main tabindex="-1" @ref="_main">
         @Body
     </main>
 </div>
 
 @code {
-    private bool isDarkMode = true;
+    private ElementReference _main;
+    private string _theme = "system";
 
-    protected override void OnInitialized()
+    // This layout exists only while someone is signed in, so it also carries the live connection.
+    protected override async Task OnInitializedAsync()
     {
-        // Default to dark mode
-        isDarkMode = true;
-        LayoutState.OnChange += StateHasChanged;
+        _theme = await JS.InvokeAsync<string>("nexusHome.theme");
+        StateHasChanged();
+        await Live.StartAsync();
     }
 
-    public void Dispose()
-    {
-        LayoutState.OnChange -= StateHasChanged;
-    }
+    public ValueTask DisposeAsync() => Live.DisposeAsync();
 
-    private async Task ToggleTheme()
+    private async Task ChangeThemeAsync(ChangeEventArgs change)
     {
-        isDarkMode = !isDarkMode;
-        // Theme would be applied via JS interop in a full implementation
-        await Task.CompletedTask;
+        _theme = (string)change.Value!;
+        await JS.InvokeVoidAsync("nexusHome.setTheme", _theme);
     }
 }

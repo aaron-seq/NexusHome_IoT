@@ -1,0 +1,110 @@
+using System.Text.Json;
+
+namespace NexusHome.Web.Services;
+
+/// <summary>The API routes that the pages use.</summary>
+public sealed class ApiClient(Session session)
+{
+    public Task<List<Device>> GetDevicesAsync() => session.SendAsync<List<Device>>(HttpMethod.Get, "api/Device");
+
+    /// <summary>Asks for the other state and returns the one that the API then holds.</summary>
+    public async Task<bool> ToggleDeviceAsync(string deviceId) =>
+        (await session.SendAsync<Toggled>(HttpMethod.Post, $"api/Device/{Uri.EscapeDataString(deviceId)}/toggle")).IsActive;
+
+    /// <summary>Returns the number of the new device.</summary>
+    public async Task<int> AddDeviceAsync(string id, string name, int type, string? room, string manufacturer, string? model) =>
+        (await session.SendAsync<JsonElement>(HttpMethod.Post, "api/v1/SmartDevices", new
+        {
+            uniqueDeviceIdentifier = id,
+            deviceFriendlyName = name,
+            deviceType = type,
+            physicalLocation = room,
+            manufacturerName = manufacturer,
+            modelNumber = model ?? ""
+        })).GetProperty("id").GetInt32();
+
+    public Task<List<Reading>> GetReadingsAsync(string deviceId, DateTime from) =>
+        session.SendAsync<List<Reading>>(HttpMethod.Get, $"api/Device/{Uri.EscapeDataString(deviceId)}/energy?from={from:O}");
+
+    public Task<CostReport> GetCostAsync(Period period) =>
+        session.SendAsync<CostReport>(HttpMethod.Get, $"api/Energy/cost?{Query(period)}");
+
+    public Task<ConsumptionReport> GetConsumptionAsync(Period period) =>
+        session.SendAsync<ConsumptionReport>(HttpMethod.Get, $"api/Energy/consumption?{Query(period)}");
+
+    public Task<Forecast> GetForecastAsync() => session.SendAsync<Forecast>(HttpMethod.Get, "api/Energy/forecast?hours=24");
+
+    public Task<List<Rule>> GetRulesAsync() => session.SendAsync<List<Rule>>(HttpMethod.Get, "api/Automation/rules");
+
+    public Task AddRuleAsync(string name, string triggerCondition, string actionCommand) =>
+        session.SendWithoutAnswerAsync(HttpMethod.Post, "api/Automation/rules", new { name, triggerCondition, actionCommand });
+
+    public Task ChangeRuleAsync(int id, string name, string triggerCondition, string actionCommand) =>
+        session.SendWithoutAnswerAsync(HttpMethod.Put, $"api/Automation/rules/{id}", new { name, triggerCondition, actionCommand });
+
+    public Task EnableRuleAsync(int id, bool isEnabled) =>
+        session.SendWithoutAnswerAsync(HttpMethod.Put, $"api/Automation/rules/{id}", new { isEnabled });
+
+    public Task DeleteRuleAsync(int id) => session.SendWithoutAnswerAsync(HttpMethod.Delete, $"api/Automation/rules/{id}");
+
+    // The API groups readings into UTC days, so a period is made of whole UTC days.
+    private static string Query(Period period) => $"from={period.From:yyyy-MM-dd}T00:00:00Z&to={period.To:yyyy-MM-dd}T23:59:59.999Z";
+
+    private sealed record Toggled(bool IsActive);
+}
+
+public sealed class Device
+{
+    public int Id { get; set; }
+    public string DeviceId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Type { get; set; } = "";
+    public string? Location { get; set; }
+    public bool IsOnline { get; set; }
+    public bool IsActive { get; set; }
+
+    /// <summary>In watts, as last reported.</summary>
+    public decimal PowerConsumption { get; set; }
+
+    public string? Manufacturer { get; set; }
+    public string? Model { get; set; }
+    public string? FirmwareVersion { get; set; }
+    public DateTime LastSeen { get; set; }
+
+    public string Room => string.IsNullOrWhiteSpace(Location) ? "No room" : Location;
+    public string State => !IsOnline ? "Offline" : IsActive ? "On" : "Off";
+}
+
+public sealed record Reading(DateTime Timestamp, decimal PowerConsumptionKwh);
+
+public sealed record CostReport(decimal TotalCost, decimal AverageCostPerKwh, List<DailyCost> DailyCosts);
+
+public sealed record DailyCost(DateTime Date, decimal Consumption, decimal Cost);
+
+public sealed record ConsumptionReport(decimal TotalConsumption, List<DeviceShare> DeviceBreakdown);
+
+public sealed record DeviceShare(string DeviceId, string DeviceName, decimal Consumption, decimal Percentage);
+
+/// <summary>An API without the first value invents the prediction (#47), so it must not be shown then.</summary>
+public sealed record Forecast(bool? HasSufficientData, decimal? PredictedConsumption);
+
+public sealed class Rule
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public bool IsEnabled { get; set; }
+    public string TriggerCondition { get; set; } = "";
+    public string ActionCommand { get; set; } = "";
+}
+
+/// <summary>Whole UTC days, both included.</summary>
+public sealed record Period(DateOnly From, DateOnly To)
+{
+    public int Days => To.DayNumber - From.DayNumber + 1;
+
+    public static Period LastDays(int days)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        return new(today.AddDays(1 - days), today);
+    }
+}

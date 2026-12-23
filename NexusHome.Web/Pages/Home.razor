@@ -1,0 +1,113 @@
+@page "/"
+@inject ApiClient Api
+
+<PageTitle>Home | NexusHome</PageTitle>
+<h1 tabindex="-1">Home</h1>
+
+<Remote T="Overview" Load="LoadAsync" KeepFresh Loading="Loading your home…" Context="home">
+    @if (home.Devices.Count == 0)
+    {
+        <section class="panel empty">
+            <h2>No devices yet</h2>
+            <p>Add the first one to see what it uses and to keep track of it here.</p>
+            <a class="main" href="devices/new">Add a device</a>
+        </section>
+        return;
+    }
+
+    @if (home.Online.Count == 0)
+    {
+        <p class="lead">No device is reporting right now.</p>
+    }
+    else
+    {
+        <p class="lead">
+            @home.Online.Count(device => device.IsActive) of @home.Devices.Count devices are on,
+            using <strong data-testid="power-now">@($"{home.Watts / 1000:N2} kW")</strong>
+        </p>
+    }
+
+    <div class="split">
+        <section class="panel" aria-labelledby="rooms">
+            <h2 id="rooms">Power by room</h2>
+            <ul class="rows bars">
+                @foreach (var room in home.Rooms)
+                {
+                    <li>
+                        <a href="devices?room=@Uri.EscapeDataString(room.Name)">@room.Name</a>
+                        <span class="figure">@Show.Power(room.Watts)</span>
+                        <span class="bar" aria-hidden="true"><span style="--at:@Show.Css(home.MostWatts == 0 ? 0 : room.Watts / home.MostWatts)"></span></span>
+                    </li>
+                }
+            </ul>
+            @if (Show.MeterNote(home.Online) is { } note)
+            {
+                <p class="note">@note</p>
+            }
+        </section>
+
+        <div>
+            @if (home.Offline.Count > 0)
+            {
+                <section class="panel" aria-labelledby="attention">
+                    <h2 id="attention">Needs attention</h2>
+                    <ul class="rows">
+                        @foreach (var device in home.Offline.Take(5))
+                        {
+                            <li>
+                                <a href="devices/@device.Id">@device.Name</a>
+                                <span class="trouble">Offline, last seen @Show.Ago(device.LastSeen)</span>
+                            </li>
+                        }
+                    </ul>
+                    @if (home.Offline.Count > 5)
+                    {
+                        <p class="way"><a href="devices?state=Offline">See all @home.Offline.Count offline devices</a></p>
+                    }
+                </section>
+            }
+
+            <section class="panel" aria-labelledby="today">
+                <h2 id="today">Energy today</h2>
+                @if (home.Today is { } today)
+                {
+                    <p class="amount" data-testid="energy-today">@Show.Energy(today.Consumption)</p>
+                    <p>Estimated cost @today.Cost.ToString("N2")</p>
+                }
+                else
+                {
+                    <p>No readings yet today.</p>
+                }
+                <p class="note">@Show.UtcDayNote()</p>
+            </section>
+        </div>
+    </div>
+</Remote>
+
+@code {
+    private async Task<Overview> LoadAsync()
+    {
+        var devices = Api.GetDevicesAsync();
+        var today = Api.GetCostAsync(Period.LastDays(1));
+        await Task.WhenAll(devices, today);
+        return new Overview(devices.Result, today.Result.DailyCosts.FirstOrDefault());
+    }
+
+    private sealed class Overview(List<Device> devices, DailyCost? today)
+    {
+        public List<Device> Devices { get; } = devices;
+        public List<Device> Online { get; } = devices.Where(device => device.IsOnline).ToList();
+        public List<Device> Offline { get; } = devices.Where(device => !device.IsOnline).OrderByDescending(device => device.LastSeen).ToList();
+        public DailyCost? Today { get; } = today;
+
+        // An offline device's last value says nothing about now.
+        public List<(string Name, decimal Watts)> Rooms { get; } = devices
+            .GroupBy(device => device.Room)
+            .Select(room => (Name: room.Key, Watts: room.Where(device => device.IsOnline).Sum(device => device.PowerConsumption)))
+            .OrderByDescending(room => room.Watts)
+            .ToList();
+
+        public decimal Watts => Online.Sum(device => device.PowerConsumption);
+        public decimal MostWatts => Rooms.Max(room => room.Watts);
+    }
+}

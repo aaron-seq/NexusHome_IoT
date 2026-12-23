@@ -94,8 +94,9 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
             var watts = online.Sum(d => d.GetProperty("powerConsumption").GetDecimal());
 
             await Expect(_page.GetByTestId("power-now")).ToHaveTextAsync($"{watts / 1000m:0.00} kW", new() { Timeout = 3000 });
+            var energy = cost.GetProperty("dailyCosts")[0].GetProperty("consumption").GetDecimal();
             await Expect(_page.GetByTestId("energy-today"))
-                .ToHaveTextAsync($"{cost.GetProperty("dailyCosts")[0].GetProperty("consumption").GetDecimal():0.00} kWh", new() { Timeout = 3000 });
+                .ToHaveTextAsync(energy < 0.1m ? $"{energy * 1000:0.##} Wh" : $"{energy:0.00} kWh", new() { Timeout = 3000 });
         });
 
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Kitchen" })).ToBeVisibleAsync();
@@ -113,42 +114,53 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByLabel("Search").FillAsync("nothing like this");
         await Expect(_page.GetByText("No device matches")).ToBeVisibleAsync();
         await _page.GetByRole(AriaRole.Button, new() { Name = "Clear filters" }).ClickAsync();
-        await _page.GetByLabel("Room").SelectOptionAsync("Kitchen");
+        await _page.GetByLabel("Room", new() { Exact = true }).SelectOptionAsync("Kitchen");
         await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(1);
 
-        var lampSwitch = _page.GetByRole(AriaRole.Switch, new() { Name = Lamp });
-        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "true");
-        await lampSwitch.PressAsync("Space");
-        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "false");
-        (await LampIsActiveAsync()).Should().BeFalse("the API stores the new state");
+        await _page.GetByLabel("Room", new() { Exact = true }).SelectOptionAsync("");
+        await _page.GetByLabel("State", new() { Exact = true }).SelectOptionAsync("Offline");
+        await Expect(_page.GetByRole(AriaRole.Link, new() { Name = Lamp })).ToHaveCountAsync(0);
+        await _page.GetByLabel("State", new() { Exact = true }).SelectOptionAsync("");
 
-        await _page.GetByLabel("Room").SelectOptionAsync("");
-        await _page.GetByLabel("State").SelectOptionAsync("Off");
-        await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(1);
+        await SwitchLampAsync();
+        await SwitchLampAsync();
 
         await _page.GetByRole(AriaRole.Link, new() { Name = Lamp }).ClickAsync();
         await Expect(Heading(Lamp)).ToBeVisibleAsync();
         await Expect(_page.GetByText("LumiTech")).ToBeVisibleAsync();
         await Expect(_page.GetByText("Energy in the last 24 hours")).ToBeVisibleAsync();
-        await lampSwitch.ClickAsync();
-        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "true");
-        (await LampIsActiveAsync()).Should().BeTrue();
+        await SwitchLampAsync();
+        await SwitchLampAsync();
         await ScreenshotAsync("device-desktop-light");
     }
 
     [Fact]
-    public async Task FailedSwitch_GoesBackAndSaysSo()
+    public async Task Switch_KeepsTheNewStateOnlyWhenTheCommandWasSent()
     {
         await SignInAsync("/devices");
         var lampSwitch = _page.GetByRole(AriaRole.Switch, new() { Name = Lamp });
-        await _page.RouteAsync("**/toggle", route => route.AbortAsync());
+        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "true");
+        var answer = new TaskCompletionSource<RouteFulfillOptions>();
+        await _page.RouteAsync("**/toggle", async route => await route.FulfillAsync(await answer.Task));
 
-        await lampSwitch.ClickAsync();
+        await lampSwitch.PressAsync("Space");
+        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "false");
+        await Expect(lampSwitch).ToBeDisabledAsync();
+        answer.SetResult(new() { Status = 503, ContentType = "application/json", Body = """{ "error": "No MQTT broker is connected" }""" });
 
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync($"{Lamp} was not switched");
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToHaveTextAsync($"The command for {Lamp} could not be sent. No MQTT broker is connected.");
         await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "true");
         await Expect(lampSwitch).ToBeEnabledAsync();
-        (await LampIsActiveAsync()).Should().BeTrue();
+        await Expect(lampSwitch).ToBeFocusedAsync();
+        await ScreenshotAsync("devices-command-not-sent");
+
+        answer = new();
+        answer.SetResult(new() { Status = 200, ContentType = "application/json", Body = """{ "isActive": false }""" });
+        await lampSwitch.PressAsync("Space");
+
+        await Expect(lampSwitch).ToBeEnabledAsync();
+        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "false");
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
     }
 
     [Fact]
@@ -302,7 +314,7 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
 
         foreach (var (link, ready) in new[]
         {
-            ("Home", _page.GetByTestId("energy-today")),
+            ("Home", _page.GetByTestId("power-now")),
             ("Devices", _page.GetByRole(AriaRole.Switch, new() { Name = Lamp })),
             ("Energy", _page.GetByTestId("energy-total")),
             ("Rules", _page.GetByText("Evening Lights On"))
@@ -424,6 +436,22 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByLabel("User name").FillAsync("admin");
         await _page.GetByLabel("Password").FillAsync(password);
         await _page.GetByRole(AriaRole.Button, new() { Name = "Sign in" }).ClickAsync();
+    }
+
+    // The API may refuse a command, for example without an MQTT broker. The page must agree with it either way.
+    private async Task SwitchLampAsync()
+    {
+        var before = await LampIsActiveAsync();
+        var lampSwitch = _page.GetByRole(AriaRole.Switch, new() { Name = Lamp });
+        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", before ? "true" : "false");
+
+        var response = await _page.RunAndWaitForResponseAsync(() => lampSwitch.ClickAsync(), "**/toggle");
+        await Expect(lampSwitch).ToBeEnabledAsync();
+
+        var after = await LampIsActiveAsync();
+        after.Should().Be(response.Ok ? !before : before);
+        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", after ? "true" : "false");
+        await Expect(_page.GetByText($"The command for {Lamp} could not be sent")).ToHaveCountAsync(response.Ok ? 0 : 1);
     }
 
     private async Task FillDeviceAsync(string name, string id)

@@ -1,0 +1,18 @@
+@inject ApiClient Api
+
+<Switch Label="@Device.Name" On="Device.IsActive" Save="SaveAsync" Failure="@($"The command for {Device.Name} could not be sent.")" />
+
+@code {
+    /// <summary>What the switch means, for the pages that show one.</summary>
+    public const string Meaning = "A switch shows the last command sent. It does not show whether the device obeyed.";
+
+    [Parameter, EditorRequired] public Device Device { get; set; } = null!;
+
+    private async Task SaveAsync()
+    {
+        var isActive = await Api.ToggleDeviceAsync(Device.DeviceId);
+
+        // Not in one line: a refresh can replace Device while the request runs.
+        Device.IsActive = isActive;
+    }
+}

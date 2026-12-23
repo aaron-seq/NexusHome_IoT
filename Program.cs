@@ -4,6 +4,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -360,6 +361,31 @@ if (builder.Configuration.GetValue("Security:UseHttpsRedirection", !app.Environm
 {
     app.UseHttpsRedirection();
 }
+
+// The web client's files come before routing, so they need no login. An address that is neither a
+// file nor below one of these paths is a page of the client.
+string[] serverPaths = ["/api", "/hubs", "/health", "/swagger"];
+app.Use((context, next) =>
+{
+    var request = context.Request;
+    if ((HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
+        && !Path.HasExtension(request.Path)
+        && !serverPaths.Any(path => request.Path.StartsWithSegments(path)))
+    {
+        request.Path = "/index.html";
+    }
+
+    return next(context);
+});
+// ponytail: files are sent uncompressed, MapStaticAssets sends the smaller copies from .NET 9 on
+var clientFileTypes = new FileExtensionContentTypeProvider();
+clientFileTypes.Mappings[".dat"] = "application/octet-stream";
+app.UseStaticFiles(new StaticFileOptions
+{
+    ContentTypeProvider = clientFileTypes,
+    // Browsers ask whether a file changed, so an update never mixes old and new ones.
+    OnPrepareResponse = file => file.Context.Response.Headers.CacheControl = "no-cache"
+});
 
 app.UseRouting();
 app.UseCors("BlazorClient");
