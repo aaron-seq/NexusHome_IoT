@@ -100,6 +100,27 @@ public sealed class TelemetryIntervalTests
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task Database_RefusesTheSameIntervalTwice(string provider)
+    {
+        await using var app = await TestApp.StartAsync(provider);
+        await app.RegisterAsync(Meter);
+        await app.SendAsync(Meter, Start, Start.AddHours(1), 1000);
+        await using var context = app.CreateContext();
+
+        // As if a writer had not looked for the stored one.
+        context.EnergyConsumptions.Add(new DeviceEnergyConsumption
+        {
+            SmartHomeDeviceId = (await context.SmartDevices.SingleAsync()).Id,
+            MeasurementTimestamp = Start,
+            IntervalEnd = Start.AddHours(1),
+            PowerConsumptionKilowattHours = 1m
+        });
+        var save = () => context.SaveChangesAsync();
+
+        await save.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
     public async Task IntervalsThatOverlapEachOther_AreNotBothStoredWhenSentTogether(string provider)
     {
         await using var app = await TestApp.StartAsync(provider);
