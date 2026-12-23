@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Compose MQTT broker needs a login, and the production overlay no longer publishes its ports. Set `MqttBroker__Username` and a private `MqttBroker__Password` in `.env` before upgrading, or the stack will not start. Existing devices need a login to reconnect; see [MQTT logins](SETUP.md#mqtt-logins)
 
 ### Changed
+- The API, tests and web client run on .NET 10 LTS (10.0.16), supported until 14 November 2028. Support for .NET 8 ended on 10 November 2026. Building needs the .NET 10 SDK, which `global.json` selects. Container images are based on Ubuntu instead of Debian. The database schema is unchanged; see [Upgrading and going back](SETUP.md#upgrading-and-going-back) ([#41](https://github.com/aaron-seq/NexusHome_IoT/issues/41))
 - The README states which features are real, simulated or placeholders ([#56](https://github.com/aaron-seq/NexusHome_IoT/issues/56))
 - Prediction responses include `"method": "heuristic"`
 - `SECURITY.md` and `.env.example` list only controls and settings that exist
