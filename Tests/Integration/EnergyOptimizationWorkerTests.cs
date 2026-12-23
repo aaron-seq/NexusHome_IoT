@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NexusHome.IoT.Core.DTOs;
 using NexusHome.IoT.Core.Services;
@@ -24,7 +25,7 @@ public sealed class EnergyOptimizationWorkerTests : IClassFixture<SmartDeviceWeb
     private readonly ManualClock _clock = new();
     private readonly SemaphoreSlim _passes = new(0);
     private readonly Mock<IEnergyOptimizationService> _optimizer = new();
-    private readonly Mock<ILogger<EnergyOptimizationBackgroundService>> _logger = new();
+    private readonly Mock<ILogger> _logger = new();
     private readonly WebApplicationFactory<Program> _factory;
 
     public EnergyOptimizationWorkerTests(SmartDeviceWebApplicationFactory factory)
@@ -33,10 +34,19 @@ public sealed class EnergyOptimizationWorkerTests : IClassFixture<SmartDeviceWeb
             .Callback(() => _passes.Release())
             .ReturnsAsync(new OptimizationResult { Strategies = [new() { Name = "Shift load", AutoExecute = true }] });
 
+        // The host logs a background service that ends unexpectedly, so record both loggers.
+        _logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+        var loggers = new Mock<ILoggerFactory>();
+        loggers.Setup(f => f.CreateLogger(It.IsAny<string>())).Returns(NullLogger.Instance);
+        loggers.Setup(f => f.CreateLogger(It.Is<string>(category =>
+                category == typeof(EnergyOptimizationBackgroundService).FullName
+                || category.StartsWith("Microsoft.Extensions.Hosting"))))
+            .Returns(_logger.Object);
+
         _factory = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<TimeProvider>(_clock);
-            services.AddSingleton(_logger.Object);
+            services.AddSingleton(loggers.Object);
             services.AddScoped(_ => _optimizer.Object);
         }));
     }
@@ -87,19 +97,21 @@ public sealed class EnergyOptimizationWorkerTests : IClassFixture<SmartDeviceWeb
     }
 
     [Fact]
-    public async Task Stopping_EndsTheWorkerWithoutLoggingAFailure()
+    public async Task StoppingTheHost_EndsTheWorkerWithoutLoggingAFailure()
     {
-        using var host = WithSetting("EnableAutomaticOptimization", "true");
+        var host = WithSetting("EnableAutomaticOptimization", "true");
         var worker = host.Services.GetServices<IHostedService>().OfType<EnergyOptimizationBackgroundService>().Single();
         (await PassRunsWithinAsync(seconds: 10)).Should().BeTrue("the first pass runs at startup");
 
-        await worker.StopAsync(CancellationToken.None);
+        await host.DisposeAsync();
 
         worker.ExecuteTask!.IsCompleted.Should().BeTrue();
         worker.ExecuteTask.IsFaulted.Should().BeFalse();
-        _logger.Invocations.Where(call => call.Method.Name == nameof(ILogger.Log))
-            .Select(call => (LogLevel)call.Arguments[0]!)
-            .Should().OnlyContain(level => level < LogLevel.Warning);
+        var entries = _logger.Invocations.Where(call => call.Method.Name == nameof(ILogger.Log))
+            .Select(call => (Level: (LogLevel)call.Arguments[0]!, Message: call.Arguments[2]!.ToString()))
+            .ToList();
+        entries.Should().Contain(entry => entry.Message == "Hosting stopped", "the host's own log is recorded");
+        entries.Should().OnlyContain(entry => entry.Level < LogLevel.Warning);
     }
 
     private WebApplicationFactory<Program> WithSetting(string name, string value) =>
