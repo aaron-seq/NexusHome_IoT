@@ -176,6 +176,26 @@ public class SmartDevicesController : ControllerBase
         return Accepted(new { executionId, deviceId, commandType = command.CommandType, status = "queued" });
     }
 
+    /// <summary>
+    /// Submit telemetry of a device, by the same rules as <c>/api/Device/telemetry</c>
+    /// </summary>
+    /// <remarks>
+    /// <c>powerConsumption</c> only updates the current power; energy and cost are recorded from
+    /// <c>interval</c>. Processed means stored, now or by an earlier identical request. An interval
+    /// that overlaps a different one of this device gets 409, and nothing is changed.
+    /// </remarks>
+    [HttpPost("{deviceId}/telemetry")]
+    public async Task<IActionResult> SubmitTelemetryAsync(string deviceId, [FromBody] DeviceTelemetryRequest telemetry)
+    {
+        if (telemetry.DeviceId != deviceId) return BadRequest("ID mismatch");
+
+        var saved = await _deviceManager.SaveTelemetryAsync(telemetry);
+        if (saved == null) return DeviceNotFound(deviceId);
+        if (saved == false) return Conflict(new { error = "The interval overlaps a different one of this device" });
+
+        return Accepted(new { processingId = Guid.NewGuid(), deviceId, timestamp = DateTime.UtcNow, status = "processed" });
+    }
+
     private ObjectResult DeviceNotFound(string deviceId) =>
         Problem(statusCode: StatusCodes.Status404NotFound, title: "Device not found", detail: $"No device has the identifier {deviceId}.");
 

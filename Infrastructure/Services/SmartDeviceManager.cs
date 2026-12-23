@@ -199,6 +199,17 @@ public class SmartDeviceManager : ISmartDeviceManager
         }
     }
 
+    public async Task<bool?> SaveTelemetryAsync(DeviceTelemetryRequest telemetry)
+    {
+        var device = await _context.SmartDevices
+            .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == telemetry.DeviceId && d.IsActive);
+        if (device == null)
+            return null;
+
+        _connectivity.RecordReport(device);
+        return await _context.SaveTelemetryAsync(device, telemetry);
+    }
+
     public async Task ProcessTelemetryDataAsync(int deviceId, object telemetryData)
     {
         var device = await GetDeviceByIdAsync(deviceId);

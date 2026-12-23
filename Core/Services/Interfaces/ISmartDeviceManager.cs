@@ -23,4 +23,9 @@ public interface ISmartDeviceManager
     /// <returns>False when the command could not be sent. True says nothing about what the device did.</returns>
     Task<bool> SendCommandAsync(string deviceId, Guid executionId, DeviceCommandRequestDto command);
     Task ProcessTelemetryDataAsync(int deviceId, object telemetryData);
+    /// <returns>
+    /// Null when the device is unknown. False, with nothing saved, when the interval overlaps a
+    /// different one of this device.
+    /// </returns>
+    Task<bool?> SaveTelemetryAsync(DeviceTelemetryRequest telemetry);
 }

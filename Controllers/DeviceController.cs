@@ -5,7 +5,6 @@ using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
-using NexusHome.IoT.Infrastructure.Services;
 using NexusHome.IoT.Application.DTOs;
 
 namespace NexusHome.IoT.Controllers;
@@ -182,16 +181,14 @@ public class DeviceController : ControllerBase
 
         try
         {
-            var device = await _context.SmartDevices
-                .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == request.DeviceId && d.IsActive);
+            var saved = await _deviceManager.SaveTelemetryAsync(request);
 
-            if (device == null)
+            if (saved == null)
             {
                 return BadRequest(new { error = $"Device {request.DeviceId} not found" });
             }
 
-            _connectivity.RecordReport(device);
-            if (!await _context.SaveTelemetryAsync(device, request))
+            if (saved == false)
             {
                 return Conflict(new { error = "The interval overlaps a different one of this device" });
             }
