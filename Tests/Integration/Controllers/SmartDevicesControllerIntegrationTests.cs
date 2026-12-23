@@ -327,10 +327,12 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        // Verify device was actually deleted from database
+        // Verify no active device is left; the row stays because its readings belong to it
         var deletedDevice = await _databaseContext.SmartDevices
-            .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == testDevice.UniqueDeviceIdentifier);
+            .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == testDevice.UniqueDeviceIdentifier && d.IsActive);
         deletedDevice.Should().BeNull();
+        (await _httpClient.GetAsync($"/api/v1/smartdevices/{testDevice.UniqueDeviceIdentifier}"))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         _testOutputHelper.WriteLine($"Successfully deleted offline device: {testDevice.DeviceFriendlyName}");
     }
@@ -386,10 +388,12 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        // Verify device was actually deleted from database
+        // Verify no active device is left; the row stays because its readings belong to it
         var deletedDevice = await _databaseContext.SmartDevices
-            .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == testDevice.UniqueDeviceIdentifier);
+            .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == testDevice.UniqueDeviceIdentifier && d.IsActive);
         deletedDevice.Should().BeNull();
+        (await _httpClient.GetAsync($"/api/v1/smartdevices/{testDevice.UniqueDeviceIdentifier}"))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         _testOutputHelper.WriteLine($"Successfully force-deleted online device: {testDevice.DeviceFriendlyName}");
     }
