@@ -4,7 +4,7 @@
 <PageTitle>Home | NexusHome</PageTitle>
 <h1 tabindex="-1">Home</h1>
 
-<Remote T="Overview" Load="LoadAsync" KeepFresh Loading="Loading your home…" Context="home">
+<Remote T="Overview" Load="LoadAsync" KeepFresh What="your home" Context="home">
     @if (home.Devices.Count == 0)
     {
         <section class="panel empty">
@@ -27,31 +27,13 @@
         </p>
     }
 
-    <div class="split">
-        <section class="panel" aria-labelledby="rooms">
-            <h2 id="rooms">Power by room</h2>
-            <ul class="rows bars">
-                @foreach (var room in home.Rooms)
-                {
-                    <li>
-                        <a href="devices?room=@Uri.EscapeDataString(room.Name)">@room.Name</a>
-                        <span class="figure">@Show.Power(room.Watts)</span>
-                        <span class="bar" aria-hidden="true"><span style="--at:@Show.Css(home.MostWatts == 0 ? 0 : room.Watts / home.MostWatts)"></span></span>
-                    </li>
-                }
-            </ul>
-            @if (Show.MeterNote(home.Online) is { } note)
-            {
-                <p class="note">@note</p>
-            }
-        </section>
-
+    <div class="split narrow-first">
         <div>
             @if (home.Offline.Count > 0)
             {
                 <section class="panel" aria-labelledby="attention">
                     <h2 id="attention">Needs attention</h2>
-                    <ul class="rows">
+                    <ul class="rows stacked">
                         @foreach (var device in home.Offline.Take(5))
                         {
                             <li>
@@ -81,6 +63,24 @@
                 <p class="note">@Show.UtcDayNote()</p>
             </section>
         </div>
+
+        <section class="panel" aria-labelledby="rooms">
+            <h2 id="rooms">Power by room</h2>
+            <ul class="rows bars">
+                @foreach (var room in home.Rooms)
+                {
+                    <li>
+                        <a href="devices?room=@Uri.EscapeDataString(room.Name)">@room.Name</a>
+                        <span class="figure">@(room.Watts is { } watts ? Show.Power(watts) : "Offline")</span>
+                        <span class="bar" aria-hidden="true"><span style="--at:@Show.Css(home.MostWatts == 0 ? 0 : (room.Watts ?? 0) / home.MostWatts)"></span></span>
+                    </li>
+                }
+            </ul>
+            @if (Show.MeterNote(home.Online) is { } note)
+            {
+                <p class="note">@note</p>
+            }
+        </section>
     </div>
 </Remote>
 
@@ -100,14 +100,16 @@
         public List<Device> Offline { get; } = devices.Where(device => !device.IsOnline).OrderByDescending(device => device.LastSeen).ToList();
         public DailyCost? Today { get; } = today;
 
-        // An offline device's last value says nothing about now.
-        public List<(string Name, decimal Watts)> Rooms { get; } = devices
+        // An offline device's last value says nothing about now, so a room of those has no value.
+        public List<(string Name, decimal? Watts)> Rooms { get; } = devices
             .GroupBy(device => device.Room)
-            .Select(room => (Name: room.Key, Watts: room.Where(device => device.IsOnline).Sum(device => device.PowerConsumption)))
+            .Select(room => (Name: room.Key, Watts: room.Any(device => device.IsOnline)
+                ? room.Where(device => device.IsOnline).Sum(device => device.PowerConsumption)
+                : (decimal?)null))
             .OrderByDescending(room => room.Watts)
             .ToList();
 
         public decimal Watts => Online.Sum(device => device.PowerConsumption);
-        public decimal MostWatts => Rooms.Max(room => room.Watts);
+        public decimal MostWatts => Rooms.Max(room => room.Watts ?? 0);
     }
 }

@@ -32,7 +32,7 @@
     <p class="problem" role="alert">@_error</p>
 }
 
-<Remote @key="_request" T="Report" Load="LoadAsync" Loading="Adding up readings…" Context="report">
+<Remote @key="_request" T="Report" Load="LoadAsync" What="your energy use" Context="report">
     @if (report.Cost.DailyCosts.Count == 0)
     {
         <section class="panel empty">
@@ -81,7 +81,7 @@
                 <p class="note">@report.MeterNote</p>
             </section>
 
-            <Remote T="Forecast" Load="Api.GetForecastAsync" Loading="" Context="forecast">
+            <Remote T="Forecast" Load="Api.GetForecastAsync" What="the forecast" Context="forecast">
                 @if (forecast.HasSufficientData is { } enough)
                 {
                     <section class="panel" aria-labelledby="forecast">

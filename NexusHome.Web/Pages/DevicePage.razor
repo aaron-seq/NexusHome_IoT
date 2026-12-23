@@ -5,7 +5,7 @@
 <p class="way"><a href="devices">All devices</a></p>
 <h1 tabindex="-1">@(_name ?? "Device")</h1>
 
-<Remote @key="Id" T="Found" Load="LoadAsync" KeepFresh Loading="Loading the device…" Context="found">
+<Remote @key="Id" T="Found" Load="LoadAsync" KeepFresh What="this device" Context="found">
     @if (found.Device is not { } device)
     {
         <p>NexusHome has no such device.</p>
@@ -33,7 +33,7 @@
             <section class="panel" aria-labelledby="energy">
                 <h2 id="energy">Energy in the last 24 hours</h2>
                 @* On its own, so that the switch still works when the readings cannot be loaded. *@
-                <Remote T="List<Columns.Point>" Load="() => LoadHoursAsync(device.DeviceId)" KeepFresh Loading="Loading readings…" Context="hours">
+                <Remote T="List<Columns.Point>" Load="() => LoadHoursAsync(device.DeviceId)" KeepFresh What="its readings" Context="hours">
                     @if (hours.Count == 0)
                     {
                         <p>No readings in the last 24 hours.</p>

@@ -100,7 +100,7 @@
 
         // The API also accepts a slash, but then cannot find the device by its address.
         [Required(ErrorMessage = "Enter the device ID."),
-         RegularExpression(@"[A-Za-z0-9._:\-]+", ErrorMessage = "Use only letters, digits, dots, colons, hyphens and underscores.")]
+         RegularExpression(@"[A-Za-z0-9._:\-]+", ErrorMessage = "Use only letters, digits, . : _ and -")]
         public string DeviceId { get; set; } = "";
 
         [Required(ErrorMessage = "Choose a type.")]

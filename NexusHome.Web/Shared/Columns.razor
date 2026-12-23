@@ -2,8 +2,8 @@
 <figure class="columns">
     <figcaption>@(_pointed is not null ? Describe(_pointed) : $"Highest: {Describe(_highest)}")</figcaption>
     <div class="plot" role="img" aria-label="@Title. Highest: @Describe(_highest)." @onpointerleave="Leave">
-        <span class="line" style="--at:1">@Show.Energy(_top)</span>
-        <span class="line" style="--at:.5">@Show.Energy(_top / 2)</span>
+        <span class="line" style="--at:1">@Axis(_top)</span>
+        <span class="line" style="--at:.5">@Axis(_top / 2)</span>
         @foreach (var point in Points)
         {
             <div class="slot @(point == _pointed ? "pointed" : "")" @onpointerover="() => _pointed = point">
@@ -58,6 +58,8 @@
     }
 
     private static string Describe(Point point) => $"{point.Label}, {(point.Value is { } value ? Show.Energy(value) : "no readings")}";
+
+    private static string Axis(decimal value) => value < 0.1m ? $"{value * 1000:0.##} Wh" : $"{value:0.##} kWh";
 
     // The next of 1, 2, 5, 10, 20, 50 and so on, so that the axis has round numbers.
     private static decimal RoundUp(decimal value)

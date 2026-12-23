@@ -8,7 +8,7 @@
 {
     <div class="problem" role="alert">
         <p>
-            @_error
+            Could not load @What. @_error
             @if (_value is not null)
             {
                 <text>What you see below is from @_loadedAt.ToString("HH:mm").</text>
@@ -23,7 +23,7 @@
 }
 else if (_error is null)
 {
-    <p class="loading" role="status">@Loading</p>
+    <p class="loading" role="status">Loading @What…</p>
 }
 
 @code {
@@ -37,7 +37,9 @@ else if (_error is null)
 
     [Parameter, EditorRequired] public Func<Task<T>> Load { get; set; } = null!;
     [Parameter, EditorRequired] public RenderFragment<T> ChildContent { get; set; } = null!;
-    [Parameter] public string Loading { get; set; } = "Loading…";
+
+    /// <summary>What is loaded, as in "Loading your devices…".</summary>
+    [Parameter, EditorRequired] public string What { get; set; } = "";
 
     /// <summary>Loads again every 30 seconds and when the API reports a change.</summary>
     [Parameter] public bool KeepFresh { get; set; }

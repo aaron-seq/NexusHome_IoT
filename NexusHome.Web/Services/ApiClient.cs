@@ -47,6 +47,9 @@ public sealed class ApiClient(Session session)
 
     public Task DeleteRuleAsync(int id) => session.SendWithoutAnswerAsync(HttpMethod.Delete, $"api/Automation/rules/{id}");
 
+    public Task ChangePasswordAsync(string currentPassword, string newPassword) =>
+        session.SendWithoutAnswerAsync(HttpMethod.Post, "api/v1/Auth/change-password", new { currentPassword, newPassword });
+
     // The API groups readings into UTC days, so a period is made of whole UTC days.
     private static string Query(Period period) => $"from={period.From:yyyy-MM-dd}T00:00:00Z&to={period.To:yyyy-MM-dd}T23:59:59.999Z";
 

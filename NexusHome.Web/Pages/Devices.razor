@@ -7,7 +7,7 @@
     <a class="main" href="devices/new">Add a device</a>
 </div>
 
-<Remote T="List<Device>" Load="Api.GetDevicesAsync" KeepFresh Loading="Loading devices…" Context="devices">
+<Remote T="List<Device>" Load="Api.GetDevicesAsync" KeepFresh What="your devices" Context="devices">
     @if (devices.Count == 0)
     {
         <section class="panel empty">
@@ -21,7 +21,7 @@
     }
 
     <div class="filters" role="search">
-        <div>
+        <div class="wide">
             <label for="search">Search</label>
             <input id="search" type="search" @bind="Search" @bind:event="oninput" />
         </div>
@@ -59,27 +59,29 @@
     <div class="panel">
         @foreach (var room in found.GroupBy(device => device.Room).OrderBy(room => room.Key))
         {
-            <h2 @key="room.Key">@room.Key</h2>
-            <ul class="rows devices">
-                @foreach (var device in room.OrderBy(device => device.Name))
-                {
-                    <li @key="device.Id">
-                        <div>
-                            <a href="devices/@device.Id">@device.Name</a>
-                            <span class="note">@Show.Kind(device)</span>
-                            @if (!device.IsOnline)
+            <section class="room" @key="room.Key">
+                <h2>@room.Key</h2>
+                <ul class="rows devices">
+                    @foreach (var device in room.OrderBy(device => device.Name))
+                    {
+                        <li @key="device.Id">
+                            <div>
+                                <a href="devices/@device.Id">@device.Name</a>
+                                <span class="note">@Show.Kind(device)</span>
+                                @if (!device.IsOnline)
+                                {
+                                    <span class="trouble">Offline, last seen @Show.Ago(device.LastSeen)</span>
+                                }
+                            </div>
+                            @if (device.IsOnline)
                             {
-                                <span class="trouble">Offline, last seen @Show.Ago(device.LastSeen)</span>
+                                <span class="figure">@Show.Power(device.PowerConsumption)</span>
                             }
-                        </div>
-                        @if (device.IsOnline)
-                        {
-                            <span class="figure">@Show.Power(device.PowerConsumption)</span>
-                        }
-                        <DeviceSwitch Device="device" />
-                    </li>
-                }
-            </ul>
+                            <DeviceSwitch Device="device" />
+                        </li>
+                    }
+                </ul>
+            </section>
         }
     </div>
     <p class="note">@DeviceSwitch.Meaning</p>

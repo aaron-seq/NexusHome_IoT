@@ -1,5 +1,4 @@
 @inherits LayoutComponentBase
-@inject Session Session
 @inject LiveUpdates Live
 @inject IJSRuntime JS
 @implements IAsyncDisposable
@@ -14,7 +13,7 @@
             <option value="light">Light theme</option>
             <option value="dark">Dark theme</option>
         </select>
-        <button type="button" class="quiet" @onclick="Session.SignOut">Sign out</button>
+        <NavLink href="account">Account</NavLink>
     </header>
 
     <nav aria-label="Main">

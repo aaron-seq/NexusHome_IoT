@@ -45,7 +45,7 @@
     </EditForm>
 }
 
-<Remote @ref="_rules" T="List<Rule>" Load="Api.GetRulesAsync" Loading="Loading rules…" Context="rules">
+<Remote @ref="_rules" T="List<Rule>" Load="Api.GetRulesAsync" What="your rules" Context="rules">
     @if (rules.Count == 0)
     {
         <section class="panel empty">

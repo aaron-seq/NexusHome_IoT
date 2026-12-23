@@ -4,7 +4,8 @@ namespace NexusHome.Web.Services;
 
 /// <summary>
 /// Listens for device changes while someone is signed in. The API sends none yet (#60), so pages
-/// also ask for new values themselves.
+/// also ask for new values themselves. It closes a connection when its access token expires, and
+/// the automatic reconnect then asks for a new token.
 /// </summary>
 public sealed class LiveUpdates(Session session, HttpClient http, ILogger<LiveUpdates> logger) : IAsyncDisposable
 {
@@ -15,7 +16,7 @@ public sealed class LiveUpdates(Session session, HttpClient http, ILogger<LiveUp
     public async Task StartAsync()
     {
         _hub = new HubConnectionBuilder()
-            .WithUrl(new Uri(http.BaseAddress!, "hubs/deviceStatus"), options => options.AccessTokenProvider = () => Task.FromResult(session.Token))
+            .WithUrl(new Uri(http.BaseAddress!, "hubs/deviceStatus"), options => options.AccessTokenProvider = session.GetTokenAsync)
             .WithAutomaticReconnect()
             .Build();
         _hub.On<string, string>("ReceiveStatusUpdate", (_, _) => DevicesChanged?.Invoke());

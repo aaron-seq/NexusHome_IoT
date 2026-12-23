@@ -3,17 +3,23 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.JSInterop;
 
 namespace NexusHome.Web.Services;
 
 /// <summary>
 /// Who is signed in, and the only place that sends requests to the API. The access token stays in
-/// this object and never reaches browser storage, so reloading the page signs out until the API
-/// offers refresh tokens (#37).
+/// this object. What survives a reload is the API's refresh cookie, which no script can read.
 /// </summary>
-public sealed class Session(HttpClient http)
+public sealed class Session(HttpClient http, IJSRuntime js)
 {
+    private const string Unreachable = "NexusHome cannot be reached. Check that it is running and that you are on the same network.";
+    private const string TooManyRequests = "Too many requests. Wait a minute, then try again.";
+    private const string Ended = "Your session has ended. Sign in again to continue.";
+    private static readonly TimeSpan Margin = TimeSpan.FromMinutes(1);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new UtcDateTimeConverter() } };
+    private DateTime _refreshAt;
+    private Task? _refresh;
 
     public string? Token { get; private set; }
 
@@ -24,6 +30,14 @@ public sealed class Session(HttpClient http)
 
     public event Action? Changed;
 
+    /// <summary>Signs in with the refresh cookie, if the browser has a valid one.</summary>
+    /// <exception cref="ApiException">It is unknown whether the cookie is valid.</exception>
+    public async Task RestoreAsync()
+    {
+        await js.InvokeVoidAsync("nexusHome.onSignOut", DotNetObjectReference.Create(this));
+        await RefreshAsync(noticeWhenEnded: null);
+    }
+
     public async Task SignInAsync(string userName, string password)
     {
         using var response = await SendAsync(HttpMethod.Post, "api/v1/Auth/login", new { userName, password });
@@ -32,11 +46,42 @@ public sealed class Session(HttpClient http)
             throw new ApiException("Wrong user name or password.");
         }
 
-        var login = await ReadAsync<Login>(response);
-        Set(login.Token, login.Username, null);
+        Begin(await ReadAsync<Login>(response));
     }
 
-    public void SignOut() => Set(null, null, null);
+    /// <summary>Signs out here and in the other tabs.</summary>
+    /// <exception cref="ApiException">The cookie still works, so the user is still signed in.</exception>
+    public async Task SignOutAsync()
+    {
+        using (var response = await SendAsync(HttpMethod.Post, "api/v1/Auth/logout", null))
+        {
+            await ThrowIfFailedAsync(response);
+        }
+
+        End(null);
+        await js.InvokeVoidAsync("nexusHome.tellSignOut");
+    }
+
+    [JSInvokable]
+    public void SignedOutInAnotherTab() => End("You signed out in another tab.");
+
+    /// <summary>The access token, renewed if it is about to expire.</summary>
+    public async Task<string?> GetTokenAsync()
+    {
+        if (Token is not null && DateTime.UtcNow >= _refreshAt)
+        {
+            try
+            {
+                await RefreshAsync(Ended);
+            }
+            catch (ApiException)
+            {
+                // The old token may still work for a moment. If it does not, the 401 leads back to a refresh.
+            }
+        }
+
+        return Token;
+    }
 
     /// <summary>Sends a request and reads the answer.</summary>
     /// <exception cref="ApiException">It failed. The message is written for the user.</exception>
@@ -55,22 +100,33 @@ public sealed class Session(HttpClient http)
 
     private async Task<HttpResponseMessage> SendSignedInAsync(HttpMethod method, string path, object? body)
     {
-        var token = Token;
+        var used = await GetTokenAsync() ?? throw new ApiException(Ended);
         var response = await SendAsync(method, path, body);
         if (response.StatusCode != HttpStatusCode.Unauthorized)
         {
             return response;
         }
 
+        // Another request may have renewed the token since this one was sent. Try once more, never in a loop.
         response.Dispose();
-
-        // A slow answer to an old token must not end a session that started in the meantime.
-        if (token == Token)
+        if (used == Token)
         {
-            Set(null, null, "Your session has ended. Sign in again to continue.");
+            await RefreshAsync(Ended);
         }
 
-        throw new ApiException("Your session has ended.");
+        if (Token is not null)
+        {
+            response = await SendAsync(method, path, body);
+            if (response.StatusCode != HttpStatusCode.Unauthorized)
+            {
+                return response;
+            }
+
+            response.Dispose();
+            End(Ended);
+        }
+
+        throw new ApiException(Ended);
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body)
@@ -92,8 +148,50 @@ public sealed class Session(HttpClient http)
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
-            throw new ApiException("NexusHome cannot be reached. Check that it is running and that you are on the same network.");
+            throw new ApiException(Unreachable);
         }
+    }
+
+    // Two refreshes at once would end the sign-in. Within this tab everyone awaits the same one, and
+    // the script takes turns with other tabs.
+    private Task RefreshAsync(string? noticeWhenEnded)
+    {
+        return _refresh is { IsCompleted: false } ? _refresh : _refresh = Refresh();
+
+        async Task Refresh()
+        {
+            var answer = await js.InvokeAsync<RefreshAnswer>("nexusHome.refresh", new Uri(http.BaseAddress!, "api/v1/Auth/refresh"));
+            switch (answer.Status)
+            {
+                case 200:
+                    Begin(answer.Login!);
+                    break;
+                case 401:
+                    End(noticeWhenEnded);
+                    break;
+                case 429:
+                    throw new ApiException(TooManyRequests);
+                case 0:
+                    throw new ApiException(Unreachable);
+                default:
+                    throw new ApiException($"The server reported error {answer.Status}.");
+            }
+        }
+    }
+
+    private void Begin(Login login)
+    {
+        (Token, UserName, Notice) = (login.Token, login.Username, null);
+
+        // A new token that seems to have expired means a wrong clock here. Then only a 401 says when to renew.
+        _refreshAt = login.Expiration - Margin > DateTime.UtcNow ? login.Expiration - Margin : DateTime.MaxValue;
+        Changed?.Invoke();
+    }
+
+    private void End(string? notice)
+    {
+        (Token, UserName, Notice) = (null, null, notice);
+        Changed?.Invoke();
     }
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response)
@@ -119,7 +217,7 @@ public sealed class Session(HttpClient http)
         throw new ApiException(response.StatusCode switch
         {
             HttpStatusCode.Forbidden => "Your account is not allowed to do this.",
-            HttpStatusCode.TooManyRequests => "Too many requests. Wait a minute, then try again.",
+            HttpStatusCode.TooManyRequests => TooManyRequests,
             _ => ReadProblem(await response.Content.ReadAsStringAsync()) ?? $"The server reported error {(int)response.StatusCode}."
         });
     }
@@ -156,13 +254,9 @@ public sealed class Session(HttpClient http)
         return null;
     }
 
-    private void Set(string? token, string? userName, string? notice)
-    {
-        (Token, UserName, Notice) = (token, userName, notice);
-        Changed?.Invoke();
-    }
+    private sealed record Login(string Token, string Username, DateTime Expiration);
 
-    private sealed record Login(string Token, string Username);
+    private sealed record RefreshAnswer(int Status, Login? Login);
 
     // SQLite returns times without a zone. The API stores every time in UTC.
     private sealed class UtcDateTimeConverter : JsonConverter<DateTime>
