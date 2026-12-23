@@ -7,6 +7,12 @@ public class EnergyConsumptionSummaryDto
 {
     public decimal TotalConsumption { get; set; }
     
+    /// <summary>
+    /// The part of the total from legacy readings, which have no measured period. It is
+    /// usually too high, because each was counted as an hour.
+    /// </summary>
+    public decimal LegacyConsumption { get; set; }
+    
     public decimal AverageConsumption { get; set; }
     
     public decimal PeakConsumption { get; set; }
@@ -47,6 +53,12 @@ public class EnergyCostAnalysisDto
 {
     public decimal TotalCost { get; set; }
     
+    /// <summary>
+    /// The part of the total from legacy readings, which have no measured period. It is
+    /// usually too high, because each was counted as an hour.
+    /// </summary>
+    public decimal LegacyCost { get; set; }
+    
     public decimal AverageCostPerKwh { get; set; }
     
     public List<DailyCostBreakdown> DailyCosts { get; set; } = new();
@@ -64,6 +76,11 @@ public class DailyCostBreakdown
     public DateTime Date { get; set; }
     public decimal Consumption { get; set; }
     public decimal Cost { get; set; }
+
+    /// <summary>
+    /// The part of the cost from legacy readings, which have no measured period
+    /// </summary>
+    public decimal LegacyCost { get; set; }
 }
 
 /// <summary>

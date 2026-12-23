@@ -57,6 +57,9 @@ public class EnergyController : ControllerBase
             // throwing when the period contains no readings.
             var consumptionValues = readingsInPeriod.Select(e => (decimal?)e.PowerConsumptionKilowattHours);
             var totalConsumption = await consumptionValues.SumAsync() ?? 0m;
+            var legacyConsumption = await readingsInPeriod
+                .Where(e => e.IntervalEnd == null)
+                .SumAsync(e => (decimal?)e.PowerConsumptionKilowattHours) ?? 0m;
             var avgConsumption = await consumptionValues.AverageAsync() ?? 0m;
 
             var peakRecord = await readingsInPeriod
@@ -94,6 +97,7 @@ public class EnergyController : ControllerBase
             var summary = new EnergyConsumptionSummaryDto
             {
                 TotalConsumption = totalConsumption,
+                LegacyConsumption = legacyConsumption,
                 AverageConsumption = avgConsumption,
                 PeakConsumption = peakRecord?.PowerConsumptionKilowattHours ?? 0,
                 PeakTime = peakRecord?.MeasurementTimestamp ?? DateTime.UtcNow,
@@ -142,7 +146,8 @@ public class EnergyController : ControllerBase
                 {
                     Date = g.Key,
                     Consumption = g.Sum(e => e.PowerConsumptionKilowattHours),
-                    Cost = g.Sum(e => e.CalculatedCostAmount)
+                    Cost = g.Sum(e => e.CalculatedCostAmount),
+                    LegacyCost = g.Where(e => e.IntervalEnd == null).Sum(e => e.CalculatedCostAmount)
                 })
                 .ToListAsync(HttpContext.RequestAborted);
 
@@ -170,6 +175,7 @@ public class EnergyController : ControllerBase
             var analysis = new EnergyCostAnalysisDto
             {
                 TotalCost = totalCost,
+                LegacyCost = dailyCosts.Sum(d => d.LegacyCost),
                 AverageCostPerKwh = avgCostPerKwh,
                 DailyCosts = dailyCosts,
                 Period = new DatePeriod { From = startDate, To = endDate },

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
+using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Core.Domain;
 using System.Security.Cryptography;
@@ -13,9 +14,6 @@ public class DeviceDataCollectionService : BackgroundService
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<DeviceDataCollectionService> _logger;
     private readonly TimeSpan _interval = TimeSpan.FromSeconds(60);
-
-    // Same flat rate as POST /api/Device/telemetry and the seeded demo readings.
-    private const decimal CostPerKwh = 0.12m;
 
     public DeviceDataCollectionService(
         IServiceProvider serviceProvider,
@@ -45,8 +43,6 @@ public class DeviceDataCollectionService : BackgroundService
                 {
                     await CollectDeviceDataAsync(context, device);
                 }
-                
-                await context.SaveChangesAsync();
             }
             catch (Exception ex)
             {
@@ -66,20 +62,18 @@ public class DeviceDataCollectionService : BackgroundService
         decimal consumption = device.CurrentPowerConsumption + (decimal)(random - 50) / 100;
         if (consumption < 0) consumption = 0;
         
-        device.CurrentPowerConsumption = consumption;
-        device.LastCommunicationTime = DateTime.UtcNow;
+        var now = DateTime.UtcNow;
+        device.LastCommunicationTime = now;
 
-        // Record history
-        context.EnergyConsumptions.Add(new DeviceEnergyConsumption
+        // The last whole minute. After a restart it can be stored already, which skips this round.
+        var end = now.AddTicks(-(now.Ticks % _interval.Ticks));
+        await context.SaveTelemetryAsync(device, new DeviceTelemetryRequest
         {
-            SmartHomeDeviceId = device.Id,
-            PowerConsumptionKilowattHours = consumption / 1000, // Instantaneous mock
-            CostEstimate = consumption / 1000 * CostPerKwh,
-            MeasurementTimestamp = DateTime.UtcNow,
-            VoltageReading = 220 + (decimal)(random % 5),
-            CurrentReading = consumption / 220,
-            FrequencyReading = 50,
-            PowerFactorReading = 0.95m
+            DeviceId = device.UniqueDeviceIdentifier,
+            PowerConsumption = consumption,
+            Voltage = 220 + (decimal)(random % 5),
+            Current = consumption / 220,
+            Interval = new TelemetryInterval { Start = end - _interval, End = end, AverageWatts = consumption }
         });
     }
 }

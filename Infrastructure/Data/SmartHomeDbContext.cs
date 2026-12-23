@@ -46,6 +46,12 @@ namespace NexusHome.IoT.Infrastructure.Data
             modelBuilder.Entity<DeviceEnergyConsumption>(entity =>
             {
                 entity.HasIndex(reading => new { reading.SmartHomeDeviceId, reading.MeasurementTimestamp });
+
+                // A retry cannot store the same interval twice. Legacy readings may share a timestamp.
+                entity.HasIndex(reading => new { reading.SmartHomeDeviceId, reading.MeasurementTimestamp },
+                        "IX_EnergyConsumptions_MeasuredInterval")
+                    .IsUnique()
+                    .HasFilter("[IntervalEnd] IS NOT NULL");
             });
 
             modelBuilder.Entity<DeviceAlert>(entity =>

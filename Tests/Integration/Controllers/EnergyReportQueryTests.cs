@@ -294,8 +294,12 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
     }
 
     /// <summary>A reading that knows how many minutes it covers.</summary>
-    private static DeviceEnergyConsumption Measured(int deviceId, DateTime start, int minutes, decimal kwh, decimal cost = 0m) =>
-        Reading(deviceId, start, kwh, cost);
+    private static DeviceEnergyConsumption Measured(int deviceId, DateTime start, int minutes, decimal kwh, decimal cost = 0m)
+    {
+        var reading = Reading(deviceId, start, kwh, cost);
+        reading.IntervalEnd = start.AddMinutes(minutes);
+        return reading;
+    }
 
     /// <summary>A reading as stored before readings had a period.</summary>
     private static DeviceEnergyConsumption Reading(int deviceId, DateTime timestamp, decimal kwh, decimal cost = 0m) => new()
