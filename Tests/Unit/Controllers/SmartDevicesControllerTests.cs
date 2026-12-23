@@ -153,6 +153,38 @@ public class SmartDevicesControllerTests : IDisposable
         await register.Should().ThrowAsync<DbUpdateException>();
     }
 
+    [Fact]
+    public async Task UpdateDeviceAsync_DatabaseError_IsLeftToTheErrorHandler()
+    {
+        _context.SmartDevices.Add(Device("lamp", "Lamp"));
+        await _context.SaveChangesAsync();
+        await _context.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER refuse_updates BEFORE UPDATE ON SmartDevices BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        var update = () => _controller.UpdateDeviceAsync("lamp", Device("lamp", "New Name"));
+
+        await update.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    [Fact]
+    public async Task DeleteDeviceAsync_RemovesTheReadingsAndKeepsLinkedRules()
+    {
+        var device = Device("lamp", "Lamp");
+        device.EnergyConsumptionHistory.Add(new DeviceEnergyConsumption { MeasurementTimestamp = DateTime.UtcNow });
+        device.AssociatedAutomationRules.Add(new IntelligentAutomationRule { Name = "Linked rule" });
+        _context.SmartDevices.Add(device);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var result = await _controller.DeleteDeviceAsync("lamp");
+
+        result.Should().BeOfType<NoContentResult>();
+        using var all = new AssertionScope();
+        (await _context.SmartDevices.CountAsync()).Should().Be(0);
+        (await _context.EnergyConsumptions.CountAsync()).Should().Be(0);
+        (await _context.AutomationRules.CountAsync()).Should().Be(1);
+    }
+
     private async Task AssertStoredDeviceUnchanged(int id, string identifier, string friendlyName)
     {
         var stored = await _context.SmartDevices.AsNoTracking().ToListAsync();

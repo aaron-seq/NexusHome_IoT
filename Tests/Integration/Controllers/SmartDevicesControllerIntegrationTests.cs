@@ -558,7 +558,148 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
         _testOutputHelper.WriteLine($"Correctly rejected telemetry for non-existent device: {nonExistentDeviceId}");
     }
 
+    [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("Component", "SmartDevicesController")]
+    public async Task GetAllDevices_AcrossPages_ReturnsEveryDeviceOnce()
+    {
+        await SeedMultipleTestDevices();
+
+        var first = await _httpClient.GetFromJsonAsync<PaginatedResponse<SmartDeviceResponseDto>>("/api/v1/smartdevices?pageSize=2");
+        var second = await _httpClient.GetFromJsonAsync<PaginatedResponse<SmartDeviceResponseDto>>("/api/v1/smartdevices?pageSize=2&pageNumber=2");
+
+        first!.Items.Concat(second!.Items).Select(device => device.FriendlyName)
+            .Should().Equal("Test Security Camera", "Test Smart Bulb 1", "Test Smart Thermostat");
+        (first.TotalCount, first.TotalPages, first.HasPreviousPage, first.HasNextPage).Should().Be((3, 2, false, true));
+        (second.TotalCount, second.TotalPages, second.HasPreviousPage, second.HasNextPage).Should().Be((3, 2, true, false));
+    }
+
+    [Theory]
+    [InlineData("pageNumber=0")]
+    [InlineData("pageSize=0")]
+    [InlineData("pageSize=101")]
+    [InlineData("deviceCategory=toaster")]
+    [InlineData("deviceCategory=999")]
+    [Trait("Category", "Integration")]
+    [Trait("Component", "SmartDevicesController")]
+    public async Task GetAllDevices_WithInvalidQuery_ShouldReturnBadRequest(string query)
+    {
+        var response = await _httpClient.GetAsync($"/api/v1/smartdevices?{query}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Theory]
+    [InlineData("deviceCategory", "toaster")]
+    [InlineData("deviceType", 999)]
+    [InlineData("maximumPowerRatingWatts", -1)]
+    [Trait("Category", "Integration")]
+    [Trait("Component", "SmartDevicesController")]
+    public async Task RegisterDevice_WithInvalidValue_ShouldReturnBadRequest(string field, object value)
+    {
+        var device = new Dictionary<string, object>
+        {
+            ["uniqueDeviceIdentifier"] = "test-invalid-value",
+            ["deviceFriendlyName"] = "Hallway lamp",
+            ["manufacturerName"] = "Acme",
+            [field] = value
+        };
+
+        var response = await _httpClient.PostAsJsonAsync("/api/v1/smartdevices", device);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("Component", "SmartDevicesController")]
+    public async Task SendDeviceCommand_PublishesItToTheCommandTopicOfTheDevice()
+    {
+        var device = await SeedSingleTestDevice();
+
+        var response = await SendCommandAsync(device, new
+        {
+            commandType = "set_brightness",
+            commandParameters = new { level = 75 },
+            timeoutSeconds = 5
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var message = JsonSerializer.Deserialize<JsonElement>(PublishedTo(device).Should().ContainSingle().Subject);
+        message.GetProperty("Command").GetString().Should().Be("set_brightness");
+        message.GetProperty("Parameters").GetProperty("level").GetInt32().Should().Be(75);
+        message.GetProperty("TimeoutSeconds").GetInt32().Should().Be(5);
+        message.GetProperty("ExecutionId").GetGuid().Should().Be(result.GetProperty("executionId").GetGuid());
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("Component", "SmartDevicesController")]
+    public async Task SendDeviceCommand_WhenTheBrokerIsUnreachable_ShouldReturnServiceUnavailable()
+    {
+        var device = await SeedSingleTestDevice();
+        _factory.Broker
+            .Setup(broker => broker.PublishAsync($"nexushome/commands/{device.UniqueDeviceIdentifier}",
+                It.IsAny<string>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Not connected"));
+
+        var response = await SendCommandAsync(device, new { commandType = "power_on" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("MQTT broker");
+    }
+
+    // A request that the API cannot carry out as written must not reach the device.
+    [Theory]
+    [InlineData("""{ "commandType": "unlock", "schedulingInfo": { "scheduledExecutionTime": "2030-01-01T00:00:00Z" } }""")]
+    [InlineData("""{ "commandType": "unlock", "deviceIdentifier": "another-device" }""")]
+    [InlineData("""{ "commandType": "unlock", "timeoutSeconds": 0 }""")]
+    [InlineData("""{ "commandParameters": {} }""")]
+    [Trait("Category", "Integration")]
+    [Trait("Component", "SmartDevicesController")]
+    public async Task SendDeviceCommand_ThatCannotBeCarriedOutAsWritten_IsNotSent(string body)
+    {
+        var device = await SeedSingleTestDevice();
+
+        var response = await SendCommandAsync(device, JsonSerializer.Deserialize<JsonElement>(body));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        PublishedTo(device).Should().BeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("Component", "SmartDevicesController")]
+    public async Task DeviceThatIsSwitchedOff_CanStillBeReadCommandedAndDeleted()
+    {
+        var device = await SeedSingleTestDevice();
+        var uri = $"/api/v1/smartdevices/{device.UniqueDeviceIdentifier}";
+        var oldUri = $"/api/Device/{device.UniqueDeviceIdentifier}";
+        (await _httpClient.PostAsync($"{oldUri}/toggle", content: null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var read = await _httpClient.GetAsync(uri);
+        var command = await SendCommandAsync(device, new { commandType = "power_on" });
+        var delete = await _httpClient.DeleteAsync($"{uri}?forceDelete=true");
+        var readAfterDelete = await _httpClient.GetAsync(oldUri);
+
+        read.StatusCode.Should().Be(HttpStatusCode.OK);
+        command.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        delete.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        readAfterDelete.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
     // Helper methods for test setup and data creation
+    private Task<HttpResponseMessage> SendCommandAsync(SmartHomeDevice device, object command) =>
+        _httpClient.PostAsJsonAsync($"/api/v1/smartdevices/{device.UniqueDeviceIdentifier}/commands", command);
+
+    private List<string> PublishedTo(SmartHomeDevice device) =>
+        _factory.Broker.Invocations
+            .Where(call => call.Method.Name == nameof(IMqttClientService.PublishAsync)
+                && (string)call.Arguments[0] == $"nexushome/commands/{device.UniqueDeviceIdentifier}")
+            .Select(call => (string)call.Arguments[1])
+            .ToList();
+
     private async Task SeedTestDatabase()
     {
         // Ensure database is created and clean
