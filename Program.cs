@@ -286,8 +286,6 @@ builder.Services.AddScoped<IPredictiveMaintenanceService, PredictiveMaintenanceS
 builder.Services.AddScoped<IEnergyOptimizationService, EnergyOptimizationService>();
 builder.Services.AddScoped<IMatterService, MatterService>();
 builder.Services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
-builder.Services.AddScoped<IDataAggregationService, DataAggregationService>();
-builder.Services.AddScoped<ISecurityManager, SecurityManager>();
 
 // The ML-backed anomaly detection stack is a separate contract from
 // Core.Services.IPredictiveMaintenanceService and is resolved by the
@@ -305,11 +303,9 @@ builder.Services.AddHttpClient<IUtilityPriceProvider, UtilityPriceProvider>(clie
     client.Timeout = TimeSpan.FromSeconds(45);
 });
 
-builder.Services.AddScoped<IProtocolBridge, UnifiedProtocolBridge>();
 // Holds live mDNS discovery state, so it must outlive a single request scope.
 builder.Services.AddSingleton<MatterDiscoveryService>();
 builder.Services.AddScoped<DeviceShadowService>();
-builder.Services.AddScoped<UniversalDeviceBridge>();
 builder.Services.AddScoped<IDeviceAdapter, MatterDeviceAdapter>();
 builder.Services.AddScoped<IDeviceAdapter, MqttDeviceAdapter>();
 builder.Services.AddScoped<MatterDeviceAdapter>();
