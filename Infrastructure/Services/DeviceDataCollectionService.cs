@@ -12,13 +12,19 @@ public class DeviceDataCollectionService : BackgroundService
 {
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<DeviceDataCollectionService> _logger;
+    private readonly IHostEnvironment _environment;
     private readonly TimeSpan _interval = TimeSpan.FromSeconds(60);
+
+    // Same flat rate as POST /api/Device/telemetry and the seeded demo readings.
+    private const decimal CostPerKwh = 0.12m;
 
     public DeviceDataCollectionService(
         IServiceProvider serviceProvider,
+        IHostEnvironment environment,
         ILogger<DeviceDataCollectionService> logger)
     {
         _serviceProvider = serviceProvider;
+        _environment = environment;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -71,6 +77,9 @@ public class DeviceDataCollectionService : BackgroundService
         {
             SmartHomeDeviceId = device.Id,
             PowerConsumptionKilowattHours = consumption / 1000, // Instantaneous mock
+            // Outside Development these invented readings sit next to real ones (#67),
+            // so they must not add to the cost.
+            CostEstimate = _environment.IsDevelopment() ? consumption / 1000 * CostPerKwh : 0,
             MeasurementTimestamp = DateTime.UtcNow,
             VoltageReading = 220 + (decimal)(random % 5),
             CurrentReading = consumption / 220,
