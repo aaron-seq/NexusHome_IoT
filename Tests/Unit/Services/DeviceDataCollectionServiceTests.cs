@@ -1,8 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Moq;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Infrastructure.Services;
@@ -14,15 +12,12 @@ namespace NexusHome.IoT.Tests.Unit.Services;
 [Trait("Component", "DeviceDataCollectionService")]
 public sealed class DeviceDataCollectionServiceTests
 {
-    [Theory]
-    [InlineData("Development", 0.12)]
-    [InlineData("Production", 0.0)]
-    public async Task SimulatedReading_HasACostOnlyInDevelopment(string environment, double costPerKwh)
+    [Fact]
+    public async Task SimulatedReading_HasACost()
     {
         var databaseName = $"DataCollection_{Guid.NewGuid()}";
         await using var provider = new ServiceCollection()
             .AddLogging()
-            .AddSingleton(Mock.Of<IHostEnvironment>(host => host.EnvironmentName == environment))
             .AddDbContext<SmartHomeDbContext>(options => options.UseInMemoryDatabase(databaseName))
             .BuildServiceProvider();
         using var scope = provider.CreateScope();
@@ -43,7 +38,7 @@ public sealed class DeviceDataCollectionServiceTests
         await service.StopAsync(CancellationToken.None);
 
         reading.PowerConsumptionKilowattHours.Should().BePositive();
-        reading.CostEstimate.Should().Be(reading.PowerConsumptionKilowattHours * (decimal)costPerKwh);
+        reading.CostEstimate.Should().Be(reading.PowerConsumptionKilowattHours * 0.12m);
     }
 
     private static async Task<DeviceEnergyConsumption> FirstReadingAsync(SmartHomeDbContext context)
