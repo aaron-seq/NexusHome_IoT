@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using NexusHome.IoT.AI;
-using ISmartDeviceManager = NexusHome.IoT.Core.Services.Interfaces.ISmartDeviceManager;
+using NexusHome.IoT.Core.Services.Interfaces;
 
 namespace NexusHome.IoT.API.Controllers;
 

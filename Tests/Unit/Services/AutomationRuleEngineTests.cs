@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
 using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.DTOs;
 using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
@@ -26,7 +27,7 @@ namespace NexusHome.IoT.Tests.Unit.Services;
 public class AutomationRuleEngineTests : IDisposable
 {
     private readonly Mock<ILogger<AutomationRuleEngine>> _mockLogger;
-    private readonly Mock<NexusHome.IoT.AI.IPredictiveMaintenanceService> _mockPredictionService;
+    private readonly Mock<IPredictiveMaintenanceService> _mockPredictionService;
     private readonly ServiceProvider _serviceProvider;
     private readonly SmartHomeDbContext _dbContext;
 
@@ -41,8 +42,8 @@ public class AutomationRuleEngineTests : IDisposable
         serviceCollection.AddDbContext<SmartHomeDbContext>(options =>
             options.UseInMemoryDatabase(databaseName));
 
-        // The engine resolves the ML prediction service per evaluation scope.
-        _mockPredictionService = new Mock<NexusHome.IoT.AI.IPredictiveMaintenanceService>();
+        // The engine resolves the prediction service per evaluation scope.
+        _mockPredictionService = new Mock<IPredictiveMaintenanceService>();
         serviceCollection.AddSingleton(_mockPredictionService.Object);
 
         _serviceProvider = serviceCollection.BuildServiceProvider();
@@ -155,7 +156,7 @@ public class AutomationRuleEngineTests : IDisposable
         // Arrange
         _mockPredictionService
             .Setup(s => s.PredictMaintenanceNeedAsync(42))
-            .ReturnsAsync(new NexusHome.IoT.AI.MaintenancePrediction { DeviceId = 42, FailureProbability = probability });
+            .ReturnsAsync(new MaintenancePrediction { DeviceId = 42, FailureProbability = probability });
         _dbContext.AutomationRules.Add(new IntelligentAutomationRule
         {
             Name = "Prediction rule",
