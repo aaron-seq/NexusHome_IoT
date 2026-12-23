@@ -303,6 +303,74 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
         ((decimal?)consumption["legacyConsumption"]).Should().Be(60m);
     }
 
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task Reports_LeaveOutTheReadingThatStartsAtTheEnd(string provider)
+    {
+        foreach (var minutes in new[] { 60, 1440 })
+        {
+            await using var database = await TestDatabase.CreateAsync(provider);
+            var day = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+            // Two days of 1 kW.
+            await database.AddAsync(Enumerable.Range(0, 2 * 1440 / minutes)
+                .Select(i => Measured(database.Heater, day.AddMinutes(i * minutes), minutes, minutes / 60m, 0.12m * minutes / 60))
+                .ToArray());
+
+            var consumption = Json(await database.Controller().GetConsumption(day, day.AddDays(1)));
+            var cost = Json(await database.Controller().GetCostAnalysis(day, day.AddDays(1)));
+
+            using var all = new AssertionScope($"{minutes} minutes");
+            ((decimal?)consumption["totalConsumption"]).Should().Be(24m);
+            ((decimal?)consumption["averageConsumption"]).Should().Be(1m);
+            ((decimal?)consumption["peakConsumption"]).Should().Be(1m);
+            ((decimal?)cost["totalCost"]).Should().Be(2.88m);
+            cost["dailyCosts"]!.AsArray().Should().ContainSingle();
+        }
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task AverageAndPeak_AreTheSameForAnyReadingCadence(string provider)
+    {
+        foreach (var readingsPerHour in new[] { 1, 4, 60 })
+        {
+            await using var database = await TestDatabase.CreateAsync(provider);
+            var start = new DateTime(2026, 3, 1, 10, 0, 0, DateTimeKind.Utc);
+            var minutes = 60 / readingsPerHour;
+            // The lamp uses 1 kWh in each of two hours. The heater uses 4 kWh in the second, all in its first half.
+            await database.AddAsync(Enumerable.Range(0, 2 * readingsPerHour)
+                .Select(i => Measured(database.Lamp, start.AddMinutes(i * minutes), minutes, 1m / readingsPerHour))
+                .Concat(Enumerable.Range(0, readingsPerHour).Select(i => Measured(database.Heater,
+                    start.AddMinutes(60 + i * minutes), minutes,
+                    readingsPerHour == 1 ? 4m : i < readingsPerHour / 2 ? 8m / readingsPerHour : 0m)))
+                .Append(Reading(database.Lamp, start, 60m))
+                .ToArray());
+
+            var report = Json(await database.Controller().GetConsumption(start, start.AddDays(1)));
+
+            using var all = new AssertionScope($"{readingsPerHour} readings an hour");
+            // 6 kWh in the three hours that a device was measured.
+            ((decimal?)report["averageConsumption"]).Should().BeApproximately(2m, 0.000001m);
+            ((decimal?)report["peakConsumption"]).Should().BeApproximately(4m, 0.000001m);
+            ((DateTime?)report["peakTime"]).Should().Be(start.AddHours(1));
+            ((decimal?)report["totalConsumption"]).Should().BeApproximately(66m, 0.000001m);
+        }
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task AverageAndPeak_AreUnknownWithoutMeasuredReadings(string provider)
+    {
+        await using var database = await TestDatabase.CreateAsync(provider);
+        var day = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        await database.AddAsync(Reading(database.Heater, day, 60m));
+
+        var report = Json(await database.Controller().GetConsumption(day, day.AddDays(1)));
+
+        using var all = new AssertionScope();
+        ((decimal?)report["totalConsumption"]).Should().Be(60m);
+        report["averageConsumption"].Should().BeNull();
+        report["peakConsumption"].Should().BeNull();
+        report["peakTime"].Should().BeNull();
+    }
+
     /// <summary>
     /// Records what an index that starts with the timestamp does for a short and a
     /// long period, and what it costs. Only the use of the index is asserted: times
