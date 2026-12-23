@@ -49,6 +49,18 @@ public class SmartDevicesController : ControllerBase
             return Conflict(new { error = DuplicateDeviceMessage(device.UniqueDeviceIdentifier) });
         }
 
+        // The server sets these, whatever the request says. Linked records are not
+        // part of registering a device.
+        device.Id = 0;
+        device.CreatedByUserId = User.FindFirst("id")?.Value;
+        device.ModifiedByUserId = null;
+        device.RowVersion = [];
+        device.EnergyConsumptionHistory = [];
+        device.MaintenanceHistory = [];
+        device.GeneratedAlerts = [];
+        device.AssociatedAutomationRules = [];
+        device.TelemetryReadings = [];
+
         try
         {
             var created = await _deviceManager.AddDeviceAsync(device);
@@ -58,7 +70,13 @@ public class SmartDevicesController : ControllerBase
         catch (DbUpdateException)
         {
             // Covers an inactive device with the same identifier and concurrent inserts
-            // that pass the lookup above but hit the unique index on save.
+            // that pass the lookup above but hit the unique index on save. Any other
+            // error is not a duplicate, so it goes to the error handler.
+            if (!await _deviceManager.IsIdentifierInUseAsync(device.UniqueDeviceIdentifier))
+            {
+                throw;
+            }
+
             return Conflict(new { error = DuplicateDeviceMessage(device.UniqueDeviceIdentifier) });
         }
     }

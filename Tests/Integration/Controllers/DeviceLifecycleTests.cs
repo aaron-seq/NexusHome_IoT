@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json;
 using FluentAssertions;
+using FluentAssertions.Execution;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -46,6 +47,34 @@ public sealed class DeviceLifecycleTests : IDisposable
         using var scope = host.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
         (await context.SmartDevices.CountAsync(d => d.UniqueDeviceIdentifier == DeviceId)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task RegisterDevice_RecordsTheSignedInUserAsOwner()
+    {
+        using var host = StartHost(mqttPort: UnusedPort());
+        using var client = await SignInAsync(host);
+
+        var response = await client.PostAsJsonAsync("/api/v1/SmartDevices", new
+        {
+            id = 777,
+            createdByUserId = "someone-else",
+            uniqueDeviceIdentifier = DeviceId,
+            deviceFriendlyName = "Hallway lamp",
+            manufacturerName = "Acme",
+            deviceType = (int)DeviceCategory.Lighting,
+            associatedAutomationRules = new[] { new { name = "Linked rule" } }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        using var scope = host.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
+        var owner = await context.Users.SingleAsync(u => u.Username == "owner");
+        var stored = await context.SmartDevices.SingleAsync();
+        using var all = new AssertionScope();
+        stored.Id.Should().NotBe(777);
+        stored.CreatedByUserId.Should().Be(owner.Id.ToString());
+        (await context.AutomationRules.CountAsync()).Should().Be(0);
     }
 
     [Fact]
