@@ -25,6 +25,9 @@ public sealed class WebClientFixture : IAsyncLifetime
 
     public string Address { get; } = $"http://127.0.0.1:{FreePort()}";
 
+    /// <summary>Of the demo administrator. The test that changes it also sets it here.</summary>
+    public string Password { get; set; } = "Admin123!";
+
     public async Task InitializeAsync()
     {
         await StartApiAsync();
@@ -63,6 +66,9 @@ public sealed class WebClientFixture : IAsyncLifetime
                     ["ASPNETCORE_URLS"] = Address,
                     ["Database__Provider"] = "Sqlite",
                     ["ConnectionStrings__DefaultConnection"] = $"Data Source={Path.Combine(_directory, "test.db")};Pooling=False",
+                    // Every test signs in from the same address.
+                    ["RateLimit__AttemptsPerAddress"] = "1000",
+                    ["RateLimit__AttemptsPerAccount"] = "1000",
                     // Nothing listens on this port, so the tests never reach a real broker.
                     ["MqttBroker__Host"] = "127.0.0.1",
                     ["MqttBroker__Port"] = "1"
@@ -117,7 +123,7 @@ public sealed class WebClientFixture : IAsyncLifetime
     public async Task<HttpClient> SignedInHttpClientAsync()
     {
         var client = new HttpClient { BaseAddress = new Uri(Address) };
-        var response = await client.PostAsJsonAsync("/api/v1/Auth/login", new { username = "admin", password = "Admin123!" });
+        var response = await client.PostAsJsonAsync("/api/v1/Auth/login", new { username = "admin", password = Password });
         response.EnsureSuccessStatusCode();
         var login = await response.Content.ReadFromJsonAsync<JsonElement>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.GetProperty("token").GetString());

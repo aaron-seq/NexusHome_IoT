@@ -49,19 +49,72 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     }
 
     [Fact]
-    public async Task SignIn_ReturnsToTheRequestedPageAndSignOutEndsTheSession()
+    public async Task SignIn_ReturnsToTheRequestedPageAndSurvivesAReload()
     {
         await SignInAsync("/devices");
-
         await Expect(Heading("Devices")).ToBeVisibleAsync();
         await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(await DeviceCountAsync());
+
+        await _page.ReloadAsync();
+
+        await Expect(Heading("Devices")).ToBeVisibleAsync();
+        await Expect(_page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToBeVisibleAsync();
         (await _page.EvaluateAsync<int>("() => Object.values({ ...localStorage, ...sessionStorage }).filter(v => v.includes('eyJ')).length"))
             .Should().Be(0, "the access token must not be stored where scripts can read it later");
+    }
 
+    [Fact]
+    public async Task SignOut_EndsTheSessionInEveryTab()
+    {
+        await SignInAsync("/devices");
+        var otherTab = await _context.NewPageAsync();
+        await otherTab.GotoAsync("/energy");
+        await Expect(otherTab.GetByRole(AriaRole.Heading, new() { Name = "Energy", Level = 1, Exact = true })).ToBeVisibleAsync();
+
+        await _page.GetByRole(AriaRole.Link, new() { Name = "Account" }).ClickAsync();
         await _page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
 
         await Expect(Heading("Sign in")).ToBeVisibleAsync();
-        await Expect(_page.GetByText(Lamp)).ToHaveCountAsync(0);
+        var otherSignIn = otherTab.GetByRole(AriaRole.Heading, new() { Name = "Sign in", Level = 1, Exact = true });
+        await Expect(otherSignIn).ToBeVisibleAsync();
+        await otherTab.ReloadAsync();
+        await Expect(otherSignIn).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task RejectedToken_IsRefreshedOnceAndThenEndsTheSession()
+    {
+        await SignInAsync("/");
+        var refreshes = 0;
+        _page.Request += (_, request) => refreshes += request.Url.EndsWith("/api/v1/Auth/refresh") ? 1 : 0;
+        await _page.RouteAsync("**/api/Automation/rules", route => route.FulfillAsync(new() { Status = 401 }));
+
+        await GoToAsync("Rules");
+
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Your session has ended");
+        refreshes.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Password_CanBeChanged()
+    {
+        const string changed = "a longer demo password";
+        await SignInAsync("/account");
+
+        await ChangePasswordAsync("not-the-password", changed);
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("The current password is wrong");
+        await ChangePasswordAsync(_fixture.Password, "too short");
+        await Expect(_page.GetByText("Use at least 12 characters")).ToBeVisibleAsync();
+        await ChangePasswordAsync(_fixture.Password, changed);
+        await Expect(_page.GetByText("Password changed")).ToBeVisibleAsync();
+        _fixture.Password = changed;
+        await ScreenshotAsync("account-desktop-light");
+
+        await _page.ReloadAsync();
+        await Expect(Heading("Account")).ToBeVisibleAsync();
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
+        await SubmitSignInAsync();
+        await Expect(Heading("Account")).ToBeVisibleAsync();
     }
 
     [Fact]
@@ -199,7 +252,7 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByLabel("Period").SelectOptionAsync("custom");
         await _page.GetByLabel("From").FillAsync("2024-12-25");
         await _page.GetByLabel("To", new() { Exact = true }).FillAsync("2024-12-31");
-        await _page.GetByRole(AriaRole.Button, new() { Name = "Show" }).ClickAsync();
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Show", Exact = true }).ClickAsync();
 
         // Seven demo days: 24 h * (150 + 12 + 50 + 1200 W) + 4 devices * 138 Wh = 34.44 kWh a day.
         await Expect(_page.GetByTestId("energy-total")).ToHaveTextAsync("241.08 kWh");
@@ -210,9 +263,17 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await Expect(_page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = "Main Power Monitor" })).ToContainTextAsync("84%");
         await ScreenshotAsync("energy-desktop-light");
 
+        await _page.RouteAsync("**/api/Energy/forecast*", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """{ "hasSufficientData": false, "forecast": [] }"""
+        }));
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Show", Exact = true }).ClickAsync();
+        await Expect(_page.GetByText("There is not enough history yet for a forecast")).ToBeVisibleAsync();
+
         await _page.GetByLabel("From").FillAsync("2020-01-01");
         await _page.GetByLabel("To", new() { Exact = true }).FillAsync("2020-01-02");
-        await _page.GetByRole(AriaRole.Button, new() { Name = "Show" }).ClickAsync();
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Show", Exact = true }).ClickAsync();
         await Expect(_page.GetByText("No readings in this period")).ToBeVisibleAsync();
         await Expect(_page.GetByTestId("energy-total")).ToHaveCountAsync(0);
     }
@@ -255,7 +316,7 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     }
 
     [Fact]
-    public async Task StoppedApi_IsReportedAndARejectedTokenAsksToSignInAgain()
+    public async Task StoppedApi_IsReportedAndThePageRecoversWithoutANewSignIn()
     {
         await SignInAsync("/");
         await Expect(_page.GetByTestId("power-now")).ToBeVisibleAsync();
@@ -274,13 +335,29 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
             await _fixture.StartApiAsync();
         }
 
-        // Development signs with a new random key after a restart, so the API now refuses the old
-        // token, as it refuses an expired one.
+        // Development signs with a new random key after a restart, so the API refuses the old access token.
         await _page.GetByRole(AriaRole.Button, new() { Name = "Try again" }).ClickAsync();
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Your session has ended");
-        await SubmitSignInAsync();
-        await Expect(Heading("Devices")).ToBeVisibleAsync();
         await Expect(_page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToBeVisibleAsync();
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task ExpiredSession_AsksToSignInAndReturnsToThePage()
+    {
+        await SignInAsync("/automation");
+        await Expect(_page.GetByText("Evening Lights On")).ToBeVisibleAsync();
+
+        // Without the cookie nothing can replace the access token, which the restarted API refuses.
+        await _context.ClearCookiesAsync();
+        await _fixture.StopApiAsync();
+        await _fixture.StartApiAsync();
+        await GoToAsync("Energy");
+
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Your session has ended");
+        await ScreenshotAsync("session-ended");
+        await SubmitSignInAsync();
+        await Expect(Heading("Energy")).ToBeVisibleAsync();
+        await Expect(_page.GetByTestId("energy-total")).ToBeVisibleAsync();
     }
 
     [Fact]
@@ -295,6 +372,7 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         (await ThemeAsync()).Should().Be("light");
 
         await _page.ReloadAsync();
+        await Expect(_page.GetByLabel("Theme")).ToHaveValueAsync("light");
         (await ThemeAsync()).Should().Be("light");
     }
 
@@ -336,6 +414,9 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByRole(AriaRole.Link, new() { Name = Lamp }).ClickAsync();
         await Expect(_page.GetByText("Energy in the last 24 hours")).ToBeVisibleAsync();
         await CheckPageAsync("device");
+        await _page.GetByRole(AriaRole.Link, new() { Name = "Account" }).ClickAsync();
+        await Expect(Heading("Account")).ToBeVisibleAsync();
+        await CheckPageAsync("account");
     }
 
     // A check of our own instead of the axe-core package. It covers what the design can break
@@ -431,11 +512,19 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await Expect(_page.GetByRole(AriaRole.Navigation)).ToBeVisibleAsync();
     }
 
-    private async Task SubmitSignInAsync(string password = "Admin123!")
+    private async Task SubmitSignInAsync(string? password = null)
     {
         await _page.GetByLabel("User name").FillAsync("admin");
-        await _page.GetByLabel("Password").FillAsync(password);
+        await _page.GetByLabel("Password").FillAsync(password ?? _fixture.Password);
         await _page.GetByRole(AriaRole.Button, new() { Name = "Sign in" }).ClickAsync();
+    }
+
+    private async Task ChangePasswordAsync(string current, string replacement)
+    {
+        await _page.GetByLabel("Current password").FillAsync(current);
+        await _page.GetByLabel("New password", new() { Exact = true }).FillAsync(replacement);
+        await _page.GetByLabel("New password again").FillAsync(replacement);
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Change password" }).ClickAsync();
     }
 
     // The API may refuse a command, for example without an MQTT broker. The page must agree with it either way.
