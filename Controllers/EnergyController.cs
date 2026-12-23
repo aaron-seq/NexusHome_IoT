@@ -15,10 +15,10 @@ namespace NexusHome.IoT.Controllers;
 [Produces("application/json")]
 public class EnergyController : ControllerBase
 {
-    // A forecast needs a day of hours with readings, and readings in most hours since
-    // the first. Rarer readings hold the energy of more than their own hour.
-    private const int MinimumHoursWithReadings = 24;
-    private const double MinimumHourCoverage = 0.75;
+    // A device is part of the forecast if its intervals cover a day in total, and most
+    // of the time since the first one. Otherwise too much of its use is unknown.
+    private const decimal MinimumHoursCovered = 24;
+    private const decimal MinimumCoverage = 0.75m;
 
     private readonly SmartHomeDbContext _context;
     private readonly ILogger<EnergyController> _logger;
@@ -201,10 +201,13 @@ public class EnergyController : ControllerBase
     /// Get energy usage forecast
     /// </summary>
     /// <remarks>
-    /// Each hour is predicted as the average energy used at that UTC hour of the day over the last
-    /// seven days. Hours without readings are unknown, not zero, and the hour in progress is left out.
-    /// With readings in fewer than 24 hours, or in less than 75% of the hours since the first one,
-    /// <c>hasSufficientData</c> is false and there is no prediction. All times are UTC.
+    /// Each hour is predicted from the average power of each device at that UTC hour of the day over the
+    /// last seven days, added up over the devices. The energy of an interval is spread evenly over the
+    /// time it covers. Time without intervals is unknown, not zero, and the hour in progress is left out.
+    /// A device counts if its intervals cover at least 24 hours, and at least 75% of the time since the
+    /// first one; <c>devicesLeftOut</c> is the number of other devices with intervals. If no device counts,
+    /// <c>hasSufficientData</c> is false and there is no prediction. Legacy readings, which have no
+    /// measured interval, are not used. All times are UTC.
     /// </remarks>
     /// <param name="hours">Number of hours to forecast (default: 24, max: 168)</param>
     /// <returns>Predicted energy usage</returns>
@@ -223,29 +226,57 @@ public class EnergyController : ControllerBase
             var baselineEnd = now.Date.AddHours(now.Hour);
             var baselineStart = baselineEnd.AddDays(-7);
 
-            // Adding up each hour first makes the result independent of how often devices report.
-            var hourlyTotals = await _context.EnergyConsumptions
-                .Where(e => e.MeasurementTimestamp >= baselineStart && e.MeasurementTimestamp < baselineEnd)
-                .GroupBy(e => new { e.MeasurementTimestamp.Date, e.MeasurementTimestamp.Hour })
+            // At most two rows for each device and hour: the intervals inside the hour together, and
+            // the one that runs into a later hour. Intervals of a device never overlap.
+            var usage = await _context.EnergyConsumptions
+                .Where(e => e.MeasurementTimestamp > baselineStart - TelemetryInterval.MaxLength
+                    && e.MeasurementTimestamp < baselineEnd && e.IntervalEnd > baselineStart)
+                .GroupBy(e => new
+                {
+                    e.SmartHomeDeviceId,
+                    e.MeasurementTimestamp.Date,
+                    e.MeasurementTimestamp.Hour,
+                    EndDate = e.IntervalEnd!.Value.Date,
+                    EndHour = e.IntervalEnd.Value.Hour
+                })
                 .Select(g => new
                 {
-                    g.Key.Date,
-                    g.Key.Hour,
-                    Consumption = g.Sum(e => e.PowerConsumptionKilowattHours)
+                    g.Key.SmartHomeDeviceId,
+                    Start = g.Min(e => e.MeasurementTimestamp),
+                    End = g.Max(e => e.IntervalEnd!.Value),
+                    Energy = g.Sum(e => e.PowerConsumptionKilowattHours),
+                    // Only for intervals inside one hour, where the date and hour cancel out.
+                    Seconds = g.Sum(e => (e.IntervalEnd!.Value.Minute - e.MeasurementTimestamp.Minute) * 60
+                        + e.IntervalEnd.Value.Second - e.MeasurementTimestamp.Second)
                 })
                 .ToListAsync(HttpContext.RequestAborted);
 
-            var hasSufficientData = hourlyTotals.Count >= MinimumHoursWithReadings
-                && hourlyTotals.Count >= MinimumHourCoverage
-                    * (baselineEnd - hourlyTotals.Min(h => h.Date.AddHours(h.Hour))).TotalHours;
+            var devices = usage
+                .SelectMany(u => SplitByHour(u.Start, u.End, u.Seconds, u.Energy)
+                    .Where(part => part.Hour >= baselineStart && part.Hour < baselineEnd)
+                    .Select(part => (u.SmartHomeDeviceId, Part: part)))
+                .GroupBy(u => u.SmartHomeDeviceId, u => u.Part)
+                .ToList();
+            var measuredDevices = devices
+                .Where(parts => parts.Sum(p => p.Covered) >= Math.Max(MinimumHoursCovered,
+                    MinimumCoverage * (decimal)(baselineEnd - parts.Min(p => p.Hour)).TotalHours))
+                .ToList();
+            var hasSufficientData = measuredDevices.Count > 0;
 
             var forecast = new List<ForecastDataPoint>();
             if (hasSufficientData)
             {
-                var overallAverage = hourlyTotals.Average(h => h.Consumption);
-                var averageByHour = hourlyTotals
-                    .GroupBy(h => h.Hour)
-                    .ToDictionary(g => g.Key, g => g.Average(h => h.Consumption));
+                var predictedByHour = new decimal[24];
+                foreach (var parts in measuredDevices)
+                {
+                    var average = parts.Sum(p => p.Energy) / parts.Sum(p => p.Covered);
+                    var byHour = parts.ToLookup(p => p.Hour.Hour);
+                    for (var hour = 0; hour < 24; hour++)
+                    {
+                        var covered = byHour[hour].Sum(p => p.Covered);
+                        predictedByHour[hour] += covered > 0 ? byHour[hour].Sum(p => p.Energy) / covered : average;
+                    }
+                }
 
                 for (int i = 0; i < hours; i++)
                 {
@@ -253,7 +284,7 @@ public class EnergyController : ControllerBase
                     forecast.Add(new ForecastDataPoint
                     {
                         Timestamp = timestamp,
-                        PredictedConsumption = averageByHour.GetValueOrDefault(timestamp.Hour, overallAverage)
+                        PredictedConsumption = predictedByHour[timestamp.Hour]
                     });
                 }
             }
@@ -266,7 +297,8 @@ public class EnergyController : ControllerBase
                 PredictedConsumption = hasSufficientData ? forecast.Sum(f => f.PredictedConsumption) : null,
                 Method = "average-by-utc-hour",
                 BaselinePeriod = new DatePeriod { From = baselineStart, To = baselineEnd },
-                HoursWithReadings = hourlyTotals.Count,
+                HoursWithReadings = devices.SelectMany(parts => parts).Select(p => p.Hour).Distinct().Count(),
+                DevicesLeftOut = devices.Count - measuredDevices.Count,
                 GeneratedAt = now
             };
 
@@ -282,6 +314,31 @@ public class EnergyController : ControllerBase
         {
             _logger.LogError(ex, "Error generating energy forecast");
             return StatusCode(500, new { error = "Failed to generate forecast" });
+        }
+    }
+
+    /// <summary>
+    /// Shares energy out over the UTC hours from <paramref name="start"/> to <paramref name="end"/>
+    /// </summary>
+    /// <param name="start">Start of the first interval</param>
+    /// <param name="end">End of the last interval</param>
+    /// <param name="seconds">Time covered, if all of it is inside one hour</param>
+    /// <param name="energy">Energy used, in kWh</param>
+    private static IEnumerable<(DateTime Hour, decimal Covered, decimal Energy)> SplitByHour(
+        DateTime start, DateTime end, int seconds, decimal energy)
+    {
+        var hour = start.Date.AddHours(start.Hour);
+        if (end < hour.AddHours(1))
+        {
+            yield return (hour, seconds / 3600m, energy);
+            yield break;
+        }
+
+        for (; hour < end; hour = hour.AddHours(1))
+        {
+            var from = Math.Max(start.Ticks, hour.Ticks);
+            var to = Math.Min(end.Ticks, hour.AddHours(1).Ticks);
+            yield return (hour, (decimal)(to - from) / TimeSpan.TicksPerHour, energy * (to - from) / (end - start).Ticks);
         }
     }
 }

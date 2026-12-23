@@ -126,9 +126,15 @@ public class EnergyForecastDto
     public DatePeriod BaselinePeriod { get; set; } = new();
 
     /// <summary>
-    /// How many hours of the baseline period have readings
+    /// How many hours of the baseline period any device measured, at least in part
     /// </summary>
     public int HoursWithReadings { get; set; }
+
+    /// <summary>
+    /// How many devices with measured intervals in the baseline period are not in the
+    /// prediction, because the intervals cover too little of the time
+    /// </summary>
+    public int DevicesLeftOut { get; set; }
     
     public DateTime GeneratedAt { get; set; }
 }
