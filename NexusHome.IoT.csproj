@@ -33,7 +33,6 @@
 
   <ItemGroup>
     <!-- ASP.NET Core -->
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="8.0.34" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.34" />
     <PackageReference Include="Microsoft.AspNetCore.Authorization" Version="8.0.34" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
