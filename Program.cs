@@ -76,6 +76,17 @@ builder.Services.Configure<JwtAuthenticationSettings>(builder.Configuration.GetS
 builder.Services.Configure<MqttBrokerSettings>(builder.Configuration.GetSection("MqttBroker"));
 builder.Services.Configure<WeatherApiSettings>(builder.Configuration.GetSection("WeatherApi"));
 
+const string MaxOfflineTimePath = "DeviceConfiguration:MaxOfflineTimeMinutes";
+var maxOfflineMinutes = builder.Configuration.GetValue(MaxOfflineTimePath, 5);
+if (maxOfflineMinutes < 1)
+{
+    throw new InvalidOperationException($"{MaxOfflineTimePath} must be at least 1 minute.");
+}
+
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(services => new DeviceConnectivity(
+    services.GetRequiredService<TimeProvider>(), TimeSpan.FromMinutes(maxOfflineMinutes)));
+
 // ---------------------------------------------------------------------------
 // Database
 //

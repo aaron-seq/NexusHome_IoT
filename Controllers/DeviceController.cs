@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Application.DTOs;
 
@@ -17,11 +18,13 @@ namespace NexusHome.IoT.Controllers;
 public class DeviceController : ControllerBase
 {
     private readonly SmartHomeDbContext _context;
+    private readonly DeviceConnectivity _connectivity;
     private readonly ILogger<DeviceController> _logger;
 
-    public DeviceController(SmartHomeDbContext context, ILogger<DeviceController> logger)
+    public DeviceController(SmartHomeDbContext context, DeviceConnectivity connectivity, ILogger<DeviceController> logger)
     {
         _context = context;
+        _connectivity = connectivity;
         _logger = logger;
     }
 
@@ -38,25 +41,10 @@ public class DeviceController : ControllerBase
         {
             var devices = await _context.SmartDevices
                 .AsNoTracking()
-                .Select(d => new DeviceDto
-                {
-                    Id = d.Id,
-                    DeviceId = d.UniqueDeviceIdentifier,
-                    Name = d.DeviceFriendlyName,
-                    Type = d.DeviceType.ToString(),
-                    Location = d.PhysicalLocation,
-                    IsOnline = d.IsCurrentlyOnline,
-                    IsActive = d.IsActive,
-                    PowerConsumption = d.CurrentPowerConsumption,
-                    Manufacturer = d.ManufacturerName,
-                    Model = d.ModelNumber,
-                    FirmwareVersion = d.FirmwareVersion,
-                    LastSeen = d.LastCommunicationTime
-                })
                 .ToListAsync();
 
             _logger.LogInformation("Retrieved {Count} devices", devices.Count);
-            return Ok(devices);
+            return Ok(devices.Select(ToDto));
         }
         catch (Exception ex)
         {
@@ -89,23 +77,7 @@ public class DeviceController : ControllerBase
                 return NotFound(new { error = $"Device {deviceId} not found" });
             }
 
-            var deviceDto = new DeviceDto
-            {
-                Id = device.Id,
-                DeviceId = device.UniqueDeviceIdentifier,
-                Name = device.DeviceFriendlyName,
-                Type = device.DeviceType.ToString(),
-                Location = device.PhysicalLocation,
-                IsOnline = device.IsCurrentlyOnline,
-                IsActive = device.IsActive,
-                PowerConsumption = device.CurrentPowerConsumption,
-                Manufacturer = device.ManufacturerName,
-                Model = device.ModelNumber,
-                FirmwareVersion = device.FirmwareVersion,
-                LastSeen = device.LastCommunicationTime
-            };
-
-            return Ok(deviceDto);
+            return Ok(ToDto(device));
         }
         catch (Exception ex)
         {
@@ -113,6 +85,22 @@ public class DeviceController : ControllerBase
             return StatusCode(500, new { error = "Failed to retrieve device" });
         }
     }
+
+    private DeviceDto ToDto(SmartHomeDevice device) => new()
+    {
+        Id = device.Id,
+        DeviceId = device.UniqueDeviceIdentifier,
+        Name = device.DeviceFriendlyName,
+        Type = device.DeviceType.ToString(),
+        Location = device.PhysicalLocation,
+        IsOnline = _connectivity.IsOnline(device),
+        IsActive = device.IsActive,
+        PowerConsumption = device.CurrentPowerConsumption,
+        Manufacturer = device.ManufacturerName,
+        Model = device.ModelNumber,
+        FirmwareVersion = device.FirmwareVersion,
+        LastSeen = device.LastCommunicationTime
+    };
 
     /// <summary>
     /// Toggle device state (on/off)
@@ -137,7 +125,6 @@ public class DeviceController : ControllerBase
             }
 
             device.IsActive = !device.IsActive;
-            device.LastCommunicationTime = DateTime.UtcNow;
 
             await _context.SaveChangesAsync();
 
@@ -185,8 +172,7 @@ public class DeviceController : ControllerBase
             }
 
             // Update device status
-            device.LastCommunicationTime = DateTime.UtcNow;
-            device.IsCurrentlyOnline = true;
+            _connectivity.RecordReport(device);
             device.CurrentPowerConsumption = request.PowerConsumption ?? device.CurrentPowerConsumption;
 
             // Create energy consumption record
