@@ -207,6 +207,26 @@ public sealed class RefreshTokenTests : IAsyncLifetime
         await SignInAsync();
     }
 
+    [Fact]
+    public async Task RejectedSignIn_AlwaysGetsTheSameAnswer()
+    {
+        await AddUserAsync("guest");
+        await SetOwnerActiveAsync(false);
+        var answers = new List<string>();
+
+        foreach (var (username, password) in new[]
+        {
+            ("guest", NewPassword()), ("nobody", _password), ("owner", _password), ("owner", NewPassword())
+        })
+        {
+            var response = await PostAsync("login", new { username, password });
+            answers.Add($"{(int)response.StatusCode}\n{response.Headers}{response.Content.Headers}{await response.Content.ReadAsStringAsync()}");
+        }
+
+        answers.Should().OnlyContain(answer => answer == answers[0]);
+        answers[0].Should().StartWith("401");
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("nexushome-refresh=")]
@@ -234,7 +254,9 @@ public sealed class RefreshTokenTests : IAsyncLifetime
 
         var response = await Client.SendAsync(request);
 
-        response.StatusCode.Should().Be(HttpStatusCode.UnsupportedMediaType);
+        // Routing rejects the content type before the action runs, and the fallback policy answers 401 for it.
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        response.Headers.Contains("Set-Cookie").Should().BeFalse("the action must not run");
         (await RefreshStatusAsync(signIn.Cookie)).Should().Be(HttpStatusCode.OK, "the form must not have used the token");
     }
 

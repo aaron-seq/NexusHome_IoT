@@ -24,6 +24,10 @@ public class AuthController : ControllerBase
     private const string RefreshCookie = "nexushome-refresh";
     private const string SessionClaim = "session";
 
+    // Stands in for the hash of an account that does not exist.
+    private static readonly string NoAccountHash =
+        BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString(), workFactor: 12);
+
     private readonly SmartHomeDbContext _context;
     private readonly JwtAuthenticationSettings _jwtSettings;
     private readonly PartitionedRateLimiter<string> _accountLimiter;
@@ -64,7 +68,9 @@ public class AuthController : ControllerBase
             return StatusCode(StatusCodes.Status429TooManyRequests);
         }
 
-        if (user == null || !VerifyPassword(request.Password, user.PasswordHash) || !user.IsActive)
+        // Every rejected sign-in takes the same path and gets the same answer.
+        var passwordMatches = VerifyPassword(request.Password, user?.PasswordHash ?? NoAccountHash);
+        if (user is not { IsActive: true } || !passwordMatches)
         {
             _logger.LogWarning("Failed login attempt for user {Username}", request.Username);
             return Unauthorized(new { message = "Invalid credentials" });
