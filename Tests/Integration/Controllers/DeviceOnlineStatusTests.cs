@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
@@ -171,11 +172,11 @@ public sealed class DeviceOnlineStatusTests : IDisposable
             builder.UseEnvironment(environment);
             builder.UseSetting("Security:UseHttpsRedirection", "false");
             builder.UseSetting("InitialAdmin:Password", _adminPassword);
-            // Nothing listens on this port, so the tests never reach a real broker.
-            builder.UseSetting("MqttBroker:Host", "127.0.0.1");
-            builder.UseSetting("MqttBroker:Port", "1");
             builder.UseSetting(TimeoutSetting, timeoutMinutes);
-            builder.ConfigureServices(services => services.AddSingleton<TimeProvider>(_clock));
+            builder.ConfigureServices(services => services
+                .AddSingleton<TimeProvider>(_clock)
+                // Takes every message, so the tests never reach a real broker.
+                .AddSingleton(Mock.Of<IMqttClientService>()));
         });
 
     private async Task<HttpClient> SignInAsync(WebApplicationFactory<Program> host)

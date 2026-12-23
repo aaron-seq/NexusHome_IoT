@@ -1,0 +1,137 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.Services.Interfaces;
+using NexusHome.IoT.Infrastructure.Data;
+using Xunit;
+
+namespace NexusHome.IoT.Tests.Integration.Controllers;
+
+/// <summary>
+/// Switching a device off is not deleting it, through either API family.
+/// </summary>
+[Trait("Category", "Integration")]
+[Trait("Component", "DeviceController")]
+public sealed class DeviceToggleTests : IDisposable
+{
+    private const string OldRoute = "/api/Device";
+    private const string V1Route = "/api/v1/SmartDevices";
+    private const string DeviceId = "toggle-lamp-01";
+    private readonly SignedInDevicesApiFactory _factory = new();
+    private readonly HttpClient _client;
+
+    public DeviceToggleTests() => _client = _factory.CreateSignedInClient();
+
+    [Theory]
+    [InlineData(OldRoute, HttpStatusCode.OK)]
+    [InlineData(V1Route, HttpStatusCode.Accepted)]
+    public async Task Toggle_SendsTheWantedStateAndKeepsTheDeviceInEveryList(string route, HttpStatusCode success)
+    {
+        await RegisterAsync();
+
+        var off = await ToggleAsync(route);
+        var stateAfterOff = await ReadIsOnAsync();
+        var listsAfterOff = await ListsWithTheDeviceAsync();
+        var on = await ToggleAsync(route);
+
+        off.StatusCode.Should().Be(success);
+        on.StatusCode.Should().Be(success);
+        stateAfterOff.Should().BeFalse();
+        listsAfterOff.Should().Equal(OldRoute, V1Route);
+        (await ReadIsOnAsync()).Should().BeTrue();
+        (await ListsWithTheDeviceAsync()).Should().Equal(OldRoute, V1Route);
+        SentCommands().Should().Equal("off", "on");
+    }
+
+    [Theory]
+    [InlineData(OldRoute)]
+    [InlineData(V1Route)]
+    public async Task Toggle_WhenTheCommandCannotBeSent_FailsAndChangesNothing(string route)
+    {
+        await RegisterAsync();
+        _factory.Broker
+            .Setup(broker => broker.PublishAsync($"nexushome/commands/{DeviceId}",
+                It.IsAny<string>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Not connected"));
+        var before = await ReadStoredDeviceAsync();
+
+        var response = await ToggleAsync(route);
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("MQTT broker");
+        (await ReadStoredDeviceAsync()).Should().BeEquivalentTo(before);
+    }
+
+    [Theory]
+    [InlineData(OldRoute)]
+    [InlineData(V1Route)]
+    public async Task DeletedDevice_IsInNoListAndCannotBeToggledBack(string route)
+    {
+        await RegisterAsync();
+        (await _client.DeleteAsync($"{V1Route}/{DeviceId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var toggle = await ToggleAsync(route);
+        var read = await _client.GetAsync($"{route}/{DeviceId}");
+
+        toggle.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        read.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ListsWithTheDeviceAsync()).Should().BeEmpty();
+        SentCommands().Should().BeEmpty();
+    }
+
+    private async Task RegisterAsync()
+    {
+        var response = await _client.PostAsJsonAsync(V1Route, new
+        {
+            uniqueDeviceIdentifier = DeviceId,
+            deviceFriendlyName = "Hallway lamp",
+            manufacturerName = "Acme",
+            deviceType = (int)DeviceCategory.Lighting
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    private Task<HttpResponseMessage> ToggleAsync(string route) =>
+        _client.PostAsync($"{route}/{DeviceId}/toggle", content: null);
+
+    private async Task<bool> ReadIsOnAsync() =>
+        (await _client.GetFromJsonAsync<JsonElement>($"{OldRoute}/{DeviceId}")).GetProperty("isActive").GetBoolean();
+
+    private async Task<List<string>> ListsWithTheDeviceAsync()
+    {
+        var found = new List<string>();
+        foreach (var route in new[] { OldRoute, V1Route })
+        {
+            if ((await _client.GetStringAsync(route)).Contains(DeviceId))
+            {
+                found.Add(route);
+            }
+        }
+
+        return found;
+    }
+
+    private async Task<SmartHomeDevice> ReadStoredDeviceAsync()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
+        return await context.SmartDevices.AsNoTracking().SingleAsync();
+    }
+
+    private IEnumerable<string?> SentCommands() =>
+        _factory.Broker.Invocations
+            .Where(call => call.Method.Name == nameof(IMqttClientService.PublishAsync)
+                && (string)call.Arguments[0] == $"nexushome/commands/{DeviceId}")
+            .Select(call => JsonSerializer.Deserialize<JsonElement>((string)call.Arguments[1]).GetProperty("Command").GetString());
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        _factory.Dispose();
+    }
+}

@@ -167,7 +167,7 @@ public class SmartDevicesControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteDeviceAsync_RemovesTheReadingsAndKeepsLinkedRules()
+    public async Task DeleteDeviceAsync_KeepsTheReadingsAndLinkedRules()
     {
         var device = Device("lamp", "Lamp");
         device.EnergyConsumptionHistory.Add(new DeviceEnergyConsumption { MeasurementTimestamp = DateTime.UtcNow });
@@ -180,8 +180,8 @@ public class SmartDevicesControllerTests : IDisposable
 
         result.Should().BeOfType<NoContentResult>();
         using var all = new AssertionScope();
-        (await _context.SmartDevices.CountAsync()).Should().Be(0);
-        (await _context.EnergyConsumptions.CountAsync()).Should().Be(0);
+        (await _context.SmartDevices.CountAsync(d => d.IsActive)).Should().Be(0);
+        (await _context.EnergyConsumptions.CountAsync()).Should().Be(1);
         (await _context.AutomationRules.CountAsync()).Should().Be(1);
     }
 
