@@ -76,7 +76,7 @@ docker compose logs -f nexushome-app
 docker compose down
 ```
 
-The API is available on host port 5000, with SQL Server on 1433 and Redis on 6379. These three are published only on this computer (on Linux, this needs Docker Engine 28 or later); to reach the API from other devices, put a reverse proxy with TLS in front of it. MQTT on 1883 and MQTT WebSockets on 9001 are published on all interfaces so that devices can connect. The broker mounts [Configuration/mosquitto.conf](Configuration/mosquitto.conf); it refuses clients without a [login](#mqtt-logins), and its traffic is not encrypted, so keep it on a trusted network. Docker volumes preserve database, broker, logs, uploads, and application data. Avoid `down -v` or global pruning as troubleshooting shortcuts.
+The API is available on host port 5000, with SQL Server on 1433 and Redis on 6379. These three are published only on this computer (on Linux, this needs Docker Engine 28 or later); to reach the API from other devices, put a reverse proxy with TLS in front of it. MQTT on 1883 and MQTT WebSockets on 9001 are published on all interfaces so that devices can connect. The broker mounts [Configuration/mosquitto.conf](Configuration/mosquitto.conf); it refuses clients without a [login](#mqtt-logins), and its traffic is not encrypted, so keep it on a trusted network. Docker volumes preserve database, broker, uploads, and application data. The API logs to the console only: `docker compose logs nexushome-app` shows them until the container is removed. Avoid `down -v` or global pruning as troubleshooting shortcuts.
 
 ### Upgrading and going back
 
