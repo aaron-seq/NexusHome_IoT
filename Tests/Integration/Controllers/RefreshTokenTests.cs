@@ -299,7 +299,7 @@ public sealed class RefreshTokenTests : IAsyncLifetime
 
     private async Task<HttpStatusCode> GetDevicesAsync(string? accessToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/devices");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/device");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         return (await Client.SendAsync(request)).StatusCode;
     }
