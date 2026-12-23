@@ -38,6 +38,8 @@ public sealed class DeviceDataCollectionServiceTests
         await service.StopAsync(CancellationToken.None);
 
         reading.PowerConsumptionKilowattHours.Should().BePositive();
+        // One minute at 1500 W, give or take the random half watt.
+        reading.PowerConsumptionKilowattHours.Should().BeApproximately(1.5m / 60, 0.0001m);
         reading.CostEstimate.Should().Be(reading.PowerConsumptionKilowattHours * 0.12m);
     }
 
