@@ -44,7 +44,7 @@ public class SmartDevicesControllerTests : IDisposable
             NullLogger<SmartDeviceManager>.Instance,
             mqtt.Object,
             new DeviceConnectivity(TimeProvider.System, TimeSpan.FromMinutes(5)));
-        _controller = new SmartDevicesController(manager, NullLogger<SmartDevicesController>.Instance)
+        _controller = new SmartDevicesController(manager)
         {
             ControllerContext = new ControllerContext
             {

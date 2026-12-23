@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
@@ -26,15 +27,19 @@ public class SmartDeviceManager : ISmartDeviceManager
         _connectivity = connectivity;
     }
 
-    public async Task<IEnumerable<SmartHomeDevice>> GetAllDevicesAsync()
+    public async Task<PagedResponse<SmartHomeDevice>> GetDevicesAsync(DeviceCategory? category, int pageNumber, int pageSize)
     {
-        var devices = await _context.SmartDevices
+        var matching = _context.SmartDevices
             .AsNoTracking()
-            .Where(d => d.IsActive)
+            .Where(d => d.IsActive && (category == null || d.DeviceType == category));
+        var devices = await matching
             .OrderBy(d => d.DeviceFriendlyName)
+            .ThenBy(d => d.Id) // Names repeat; without this a device could be on two pages or on none.
+            .Skip((pageNumber - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync();
         devices.ForEach(ShowCurrentStatus);
-        return devices;
+        return new(devices, await matching.CountAsync(), pageNumber, pageSize);
     }
 
     // Callers send these objects to users, so they carry the current status instead
@@ -92,12 +97,14 @@ public class SmartDeviceManager : ISmartDeviceManager
     public async Task<SmartHomeDevice> UpdateDeviceAsync(SmartHomeDevice device)
     {
         var existingDevice = await _context.SmartDevices
-            .FirstOrDefaultAsync(d => d.Id == device.Id);
+            .FirstOrDefaultAsync(d => d.Id == device.Id && d.IsActive);
         
         if (existingDevice == null)
-            throw new ArgumentException($"Device {device.Id} not found");
+            throw new KeyNotFoundException($"Device {device.Id} not found");
         
         existingDevice.DeviceFriendlyName = device.DeviceFriendlyName;
+        existingDevice.DeviceDescription = device.DeviceDescription;
+        existingDevice.MaximumPowerRating = device.MaximumPowerRating;
         existingDevice.PhysicalLocation = device.PhysicalLocation;
         existingDevice.RoomAssignment = device.RoomAssignment;
         existingDevice.DeviceConfigurationJson = device.DeviceConfigurationJson;
@@ -155,6 +162,18 @@ public class SmartDeviceManager : ISmartDeviceManager
         
         return turnOn;
     }
+
+    public Task<bool> SendCommandAsync(string deviceId, Guid executionId, DeviceCommandRequestDto command) =>
+        TryPublishAsync($"nexushome/commands/{deviceId}", new
+        {
+            ExecutionId = executionId,
+            Command = command.CommandType,
+            Parameters = command.CommandParameters,
+            Priority = command.PriorityLevel,
+            command.TimeoutSeconds,
+            command.RequireConfirmation,
+            Timestamp = DateTime.UtcNow
+        });
 
     private async Task<bool> TryPublishAsync(string topic, object payload)
     {

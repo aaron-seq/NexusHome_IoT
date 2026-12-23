@@ -4,135 +4,13 @@ using System.Text.Json.Serialization;
 namespace NexusHome.IoT.Application.DTOs;
 
 /// <summary>
-/// Data transfer object for smart device information used in API responses
-/// Provides a clean, serializable representation of device data for client applications
+/// One page of a longer list
 /// </summary>
-public class SmartDeviceResponseDto
+public record PagedResponse<T>(IReadOnlyList<T> Items, int TotalCount, int PageNumber, int PageSize)
 {
-    /// <summary>
-    /// Unique database identifier for the device
-    /// </summary>
-    public int Id { get; set; }
-
-    /// <summary>
-    /// Unique device identifier used by the physical device
-    /// </summary>
-    [Required]
-    public string DeviceIdentifier { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Human-readable display name for the device
-    /// </summary>
-    [Required]
-    public string FriendlyName { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Detailed description of the device functionality
-    /// </summary>
-    public string? Description { get; set; }
-
-    /// <summary>
-    /// Category classification of the device (lighting, climate, security, etc.)
-    /// </summary>
-    [Required]
-    public string DeviceCategory { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Device manufacturer name
-    /// </summary>
-    [Required]
-    public string ManufacturerName { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Model number or identifier from manufacturer
-    /// </summary>
-    public string? ModelNumber { get; set; }
-
-    /// <summary>
-    /// Current firmware version installed on device
-    /// </summary>
-    public string? FirmwareVersion { get; set; }
-
-    /// <summary>
-    /// Communication protocol used by device (WiFi, Zigbee, Z-Wave, etc.)
-    /// </summary>
-    public string? CommunicationProtocol { get; set; }
-
-    /// <summary>
-    /// Current operational status of the device
-    /// </summary>
-    [Required]
-    public string OperationalStatus { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Physical location description
-    /// </summary>
-    public string? PhysicalLocation { get; set; }
-
-    /// <summary>
-    /// Room assignment for organizational purposes
-    /// </summary>
-    public string? AssignedRoom { get; set; }
-
-    /// <summary>
-    /// Maximum power rating in watts
-    /// </summary>
-    public decimal MaximumPowerRatingWatts { get; set; }
-
-    /// <summary>
-    /// Current power consumption in watts
-    /// </summary>
-    public decimal CurrentPowerConsumptionWatts { get; set; }
-
-    /// <summary>
-    /// Whether the device is currently online and responding
-    /// </summary>
-    public bool IsOnlineAndReachable { get; set; }
-
-    /// <summary>
-    /// Timestamp of last successful communication with device
-    /// </summary>
-    public DateTime LastCommunicationTimestamp { get; set; }
-
-    /// <summary>
-    /// Operating temperature in Celsius (if supported by device)
-    /// </summary>
-    public decimal? OperatingTemperatureCelsius { get; set; }
-
-    /// <summary>
-    /// Battery level percentage (if device is battery-powered)
-    /// </summary>
-    public decimal? BatteryLevelPercentage { get; set; }
-
-    /// <summary>
-    /// Network signal strength indicator (0-100)
-    /// </summary>
-    public int? NetworkSignalStrength { get; set; }
-
-    /// <summary>
-    /// Current security status of the device
-    /// </summary>
-    public string SecurityStatus { get; set; } = "Unknown";
-
-    /// <summary>
-    /// When the device was first registered in the system
-    /// </summary>
-    public DateTime DeviceRegistrationDate { get; set; }
-
-    /// <summary>
-    /// Last time device information was updated
-    /// </summary>
-    public DateTime LastUpdatedTimestamp { get; set; }
-
-    /// <summary>
-    /// Next scheduled maintenance date (if applicable)
-    /// </summary>
-    public DateTime? NextScheduledMaintenanceDate { get; set; }
-
-    /// <summary>
-    /// Additional metadata about the device as key-value pairs
-    /// </summary>
-    public Dictionary<string, object>? AdditionalMetadata { get; set; }
+    public int TotalPages => (TotalCount + PageSize - 1) / PageSize;
+    public bool HasPreviousPage => PageNumber > 1;
+    public bool HasNextPage => PageNumber < TotalPages;
 }
 
 /// <summary>
@@ -374,76 +252,44 @@ public class DeviceTelemetrySubmissionDto
 }
 
 /// <summary>
-/// Data transfer object for device command requests
-/// Used to send operational commands to smart devices
+/// A command for one device, sent at once. Unknown fields are refused, so that nobody
+/// takes a schedule or an option for granted that the API would ignore.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public class DeviceCommandRequestDto
 {
     /// <summary>
-    /// Unique identifier of the target device
+    /// Optional. If given, it must be the device in the URL.
     /// </summary>
-    [Required(ErrorMessage = "Device identifier is required")]
-    [StringLength(100, MinimumLength = 1, ErrorMessage = "Device identifier must be between 1 and 100 characters")]
-    public string DeviceIdentifier { get; set; } = string.Empty;
+    public string? DeviceIdentifier { get; set; }
 
     /// <summary>
-    /// Type of command to execute (power_on, power_off, set_temperature, etc.)
+    /// Command that the device understands, for example power_on or set_temperature
     /// </summary>
-    [Required(ErrorMessage = "Command type is required")]
-    [StringLength(50, MinimumLength = 1, ErrorMessage = "Command type must be between 1 and 50 characters")]
+    [Required]
+    [StringLength(50)]
     public string CommandType { get; set; } = string.Empty;
 
     /// <summary>
-    /// Command-specific parameters as key-value pairs
+    /// Command-specific parameters
     /// </summary>
+    [MaxLength(50)]
     public Dictionary<string, object>? CommandParameters { get; set; }
 
     /// <summary>
-    /// Priority level for command execution (low, normal, high, critical)
+    /// low, normal, high or critical. Passed on to the device.
     /// </summary>
-    [StringLength(20, ErrorMessage = "Priority level cannot exceed 20 characters")]
+    [AllowedValues("low", "normal", "high", "critical")]
     public string PriorityLevel { get; set; } = "normal";
 
     /// <summary>
-    /// Maximum time in seconds to wait for command acknowledgment
+    /// How long the command stays valid. Passed on to the device; the API does not wait.
     /// </summary>
-    [Range(1, 300, ErrorMessage = "Timeout must be between 1 and 300 seconds")]
+    [Range(1, 300)]
     public int TimeoutSeconds { get; set; } = 30;
 
     /// <summary>
-    /// Whether to wait for command completion confirmation
+    /// Whether the device should confirm the command. Passed on to the device; the API does not wait.
     /// </summary>
     public bool RequireConfirmation { get; set; } = true;
-
-    /// <summary>
-    /// Optional scheduling information for delayed command execution
-    /// </summary>
-    public CommandSchedulingDto? SchedulingInfo { get; set; }
-}
-
-/// <summary>
-/// Scheduling information for delayed command execution
-/// </summary>
-public class CommandSchedulingDto
-{
-    /// <summary>
-    /// When to execute the command (if not immediate)
-    /// </summary>
-    public DateTime? ScheduledExecutionTime { get; set; }
-
-    /// <summary>
-    /// Whether this is a recurring command
-    /// </summary>
-    public bool IsRecurring { get; set; } = false;
-
-    /// <summary>
-    /// Recurrence pattern (if recurring)
-    /// </summary>
-    [StringLength(100, ErrorMessage = "Recurrence pattern cannot exceed 100 characters")]
-    public string? RecurrencePattern { get; set; }
-
-    /// <summary>
-    /// When to stop recurring executions
-    /// </summary>
-    public DateTime? RecurrenceEndDate { get; set; }
 }

@@ -1,3 +1,4 @@
+using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.DTOs;
 
@@ -5,7 +6,7 @@ namespace NexusHome.IoT.Core.Services.Interfaces;
 
 public interface ISmartDeviceManager
 {
-    Task<IEnumerable<SmartHomeDevice>> GetAllDevicesAsync();
+    Task<PagedResponse<SmartHomeDevice>> GetDevicesAsync(DeviceCategory? category, int pageNumber, int pageSize);
     Task<SmartHomeDevice?> GetDeviceByIdAsync(int deviceId);
     Task<SmartHomeDevice?> GetDeviceByIdAsync(string deviceId);
     /// <returns>True when any stored device has the identifier, inactive devices included.</returns>
@@ -20,5 +21,7 @@ public interface ISmartDeviceManager
     /// not be sent; nothing changes then.
     /// </returns>
     Task<bool?> ToggleDeviceAsync(int deviceId);
+    /// <returns>False when the command could not be sent. True says nothing about what the device did.</returns>
+    Task<bool> SendCommandAsync(string deviceId, Guid executionId, DeviceCommandRequestDto command);
     Task ProcessTelemetryDataAsync(int deviceId, object telemetryData);
 }

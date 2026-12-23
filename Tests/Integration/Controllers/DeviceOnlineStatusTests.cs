@@ -227,7 +227,7 @@ public sealed class DeviceOnlineStatusTests : IDisposable
         {
             ["GET /api/Device"] = list[0].GetProperty("isOnline").GetBoolean(),
             ["GET /api/Device/{id}"] = (await ReadDeviceAsync(client)).GetProperty("isOnline").GetBoolean(),
-            ["GET /api/v1/SmartDevices"] = smartList[0].GetProperty("isCurrentlyOnline").GetBoolean(),
+            ["GET /api/v1/SmartDevices"] = smartList.GetProperty("items")[0].GetProperty("isCurrentlyOnline").GetBoolean(),
             ["GET /api/v1/SmartDevices/{id}"] = smartDetail.GetProperty("isCurrentlyOnline").GetBoolean()
         };
     }

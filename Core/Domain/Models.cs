@@ -46,6 +46,7 @@ public class SmartHomeDevice : AuditableEntity
     public string? DeviceDescription { get; set; }
     
     [Required]
+    [EnumDataType(typeof(DeviceCategory), ErrorMessage = "The device category is not known.")]
     public DeviceCategory DeviceType { get; set; }
     
     [Required]
@@ -68,6 +69,7 @@ public class SmartHomeDevice : AuditableEntity
     [StringLength(100)]
     public string? RoomAssignment { get; set; }
     
+    [Range(0, 100_000)]
     [Column(TypeName = "decimal(10,2)")]
     public decimal MaximumPowerRating { get; set; }
     
@@ -111,6 +113,16 @@ public class SmartHomeDevice : AuditableEntity
     [NotMapped]
     [JsonIgnore]
     public bool IsSwitchedOn => CurrentStatus == DeviceOperationalStatus.ActiveAndRunning;
+
+    /// <summary>
+    /// <see cref="DeviceType"/> by name. An unknown name becomes a value that fails validation.
+    /// </summary>
+    [NotMapped]
+    public string DeviceCategory
+    {
+        get => DeviceType.ToString();
+        set => DeviceType = Enum.TryParse<DeviceCategory>(value, ignoreCase: true, out var result) ? result : (DeviceCategory)(-1);
+    }
 
     // Backward-compatible alias properties
     [NotMapped]
