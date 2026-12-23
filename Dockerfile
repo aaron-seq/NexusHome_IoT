@@ -31,9 +31,9 @@ RUN addgroup --system --gid 1001 nexusgroup \
 
 COPY --from=build /app/publish .
 
-# Writable paths must be owned by the runtime user; the application writes logs
-# and SQLite/dev data here and would otherwise fail with permission errors.
-RUN mkdir -p /app/logs /app/data /app/uploads /app/certificates \
+# Writable paths must be owned by the runtime user; the application writes
+# SQLite/dev data here and would otherwise fail with permission errors.
+RUN mkdir -p /app/data /app/uploads /app/certificates \
     && chown -R nexususer:nexusgroup /app
 
 USER nexususer

@@ -35,7 +35,6 @@ services:
       mqtt-broker:
         condition: service_healthy
     volumes:
-      - app-logs:/app/logs
       - app-data:/app/data
       - app-uploads:/app/uploads
     networks:
@@ -130,7 +129,6 @@ volumes:
   redis-data:
   mqtt-data:
   mqtt-logs:
-  app-logs:
   app-data:
   app-uploads:
 

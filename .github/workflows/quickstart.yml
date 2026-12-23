@@ -93,6 +93,3 @@ jobs:
           for port in 'nexushome-app 8080' 'sqlserver 1433' 'redis 6379'; do
             docker compose port $port | grep '^127\.0\.0\.1:'
           done
-
-      - name: Find today's log file
-        run: docker compose exec -T nexushome-app sh -c 'ls -l logs/nexushome-*.txt'
