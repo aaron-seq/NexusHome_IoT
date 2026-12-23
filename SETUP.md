@@ -50,7 +50,7 @@ The API creates one `Administrator` and never logs the password. The settings ar
 
 [Program.cs](Program.cs) initializes the database before starting the listener: SQL Server applies the checked-in [migrations](Infrastructure/Data/Migrations), while SQLite and InMemory call `EnsureCreated`. [DatabaseSeeder](Infrastructure/Data/DatabaseSeeder.cs) inserts demo entities and the demo administrator only in Development. Initialization errors are logged; check readiness as well as liveness.
 
-`EnsureCreated` does not upgrade an existing SQLite schema. Review a provider-specific upgrade/backup plan before changing persisted models ([#40](https://github.com/aaron-seq/NexusHome_IoT/issues/40)). Do not reset databases or delete `.db` files as routine cleanup.
+`EnsureCreated` does not upgrade an existing SQLite schema. The one exception is the energy table: startup adds its newer column and indexes to an older file and leaves every stored value alone, and earlier versions can still use that file. For anything else, review a provider-specific upgrade/backup plan before changing persisted models ([#40](https://github.com/aaron-seq/NexusHome_IoT/issues/40)). Do not reset databases or delete `.db` files as routine cleanup.
 
 For deliberate SQL Server schema work, install a `dotnet-ef` tool version matching the project's EF version and specify the target project:
 
@@ -60,6 +60,28 @@ dotnet ef migrations script --idempotent --project NexusHome.IoT.csproj --output
 ```
 
 Review generated SQL, back up existing data, and test migrations/rollback on a disposable database before deployment. Runtime startup currently applies SQL Server migrations automatically; account for that when coordinating production changes.
+
+## Energy readings
+
+Energy and cost are recorded from measured intervals, not from the number of reports. Send them to `POST /api/Device/telemetry`:
+
+```json
+{
+  "deviceId": "hallway-meter-01",
+  "powerConsumption": 950,
+  "interval": { "start": "2026-03-01T10:00:00Z", "end": "2026-03-01T10:15:00Z", "averageWatts": 1000 }
+}
+```
+
+- `powerConsumption` is the power in watts right now. It is optional, updates the device, and records no energy.
+- `interval` is optional and records `averageWatts` / 1000 × hours, here 0.25 kWh, at a flat 0.12 per kWh.
+- Power is 0 to 100,000 W. An interval is at most 24 hours long, ends at most 5 minutes in the future, and its times end in `Z` or a UTC offset. Anything else gets `400`.
+- Sending the same interval again gets `202` and counts once. An interval that overlaps a different one of the same device gets `409` and changes nothing. Gaps and late intervals are fine.
+- Reports count an interval on the day (UTC) when it starts. The forecast spreads it over the hours it covers.
+
+Readings stored before this contract have no interval and are called legacy. Each was counted as a full hour, so a device that reported every minute shows about 60 times its real use. Their values are kept and never recalculated, because their real length is unknown. Reports still include them and show their share as `legacyConsumption` and `legacyCost`, device history marks them `isLegacy`, and the forecast leaves them out.
+
+In Development, simulated readings cover every minute of each device that has reported, so your own intervals for the same minutes get `409`.
 
 ## Dependency services and containers
 
