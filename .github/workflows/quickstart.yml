@@ -93,3 +93,6 @@ jobs:
           for port in 'nexushome-app 8080' 'sqlserver 1433' 'redis 6379'; do
             docker compose port $port | grep '^127\.0\.0\.1:'
           done
+
+      - name: Check that requests are not logged one by one
+        run: "! docker compose logs nexushome-app | grep -m1 'Request starting'"
