@@ -466,6 +466,8 @@ static async Task AddMissingEnergySchemaAsync(SmartHomeDbContext context)
         $"""
         CREATE UNIQUE INDEX IF NOT EXISTS IX_EnergyConsumptions_MeasuredInterval
             ON EnergyConsumptions (SmartHomeDeviceId, MeasurementTimestamp) WHERE IntervalEnd IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS IX_EnergyConsumptions_MeasurementTimestamp
+            ON EnergyConsumptions (MeasurementTimestamp);
         """);
 }
 

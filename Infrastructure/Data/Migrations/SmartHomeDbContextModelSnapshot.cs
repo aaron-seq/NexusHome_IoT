@@ -174,6 +174,10 @@ namespace NexusHome.IoT.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("MeasurementTimestamp");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("MeasurementTimestamp"), new[] { "SmartHomeDeviceId", "PowerConsumptionKilowattHours", "CalculatedCostAmount", "IntervalEnd" });
+
                     b.HasIndex("SmartHomeDeviceId", "MeasurementTimestamp");
 
                     b.HasIndex(new[] { "SmartHomeDeviceId", "MeasurementTimestamp" }, "IX_EnergyConsumptions_MeasuredInterval")

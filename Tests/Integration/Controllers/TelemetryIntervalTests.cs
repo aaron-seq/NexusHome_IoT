@@ -326,7 +326,22 @@ public sealed class TelemetryIntervalTests
             (await context.Database.SqlQuery<decimal>($"SELECT PowerConsumptionKilowattHours AS Value FROM EnergyConsumptions")
                 .ToListAsync()).Should().BeEquivalentTo([99999999.9999m, 99999999.9999m, 1m]);
         }
+        else
+        {
+            await using var upgraded = app.CreateContext();
+            await using var other = new TestApp(provider);
+            await using var created = other.CreateContext();
+            await created.Database.EnsureCreatedAsync();
+
+            (await ReadEnergySchemaAsync(upgraded)).Should().BeEquivalentTo(await ReadEnergySchemaAsync(created));
+        }
     }
+
+    private static Task<List<string>> ReadEnergySchemaAsync(SmartHomeDbContext context) => context.Database.SqlQuery<string>(
+        $"""
+        SELECT name AS Value FROM pragma_table_info('EnergyConsumptions')
+        UNION ALL SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'EnergyConsumptions'
+        """).ToListAsync();
 
     /// <summary>The check that <c>dotnet ef migrations has-pending-model-changes</c> makes.</summary>
     [Fact]

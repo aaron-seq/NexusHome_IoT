@@ -320,12 +320,6 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
         {
             ("the application's schema", null), ("no timestamp index", string.Empty), ("timestamp only", create)
         };
-        if (provider == "SqlServer")
-        {
-            designs.Add(("timestamp with included columns",
-                $"{create} INCLUDE (PowerConsumptionKilowattHours, CalculatedCostAmount)"));
-        }
-
         var plans = new List<string>();
         var reports = new List<string>();
         foreach (var (name, sql) in designs)
@@ -337,21 +331,31 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
                     : $"DROP INDEX IF EXISTS {index}; {sql}");
             }
 
+            await database.ResetAsync();
             foreach (var hours in new[] { 1, 240 })
             {
                 var from = start.AddHours(48);
-                await database.ForgetPlansAsync();
-                reports.Add(Json(await database.Controller().GetCostAnalysis(from, from.AddHours(hours)))["dailyCosts"]!.ToJsonString());
+                // SQL Server keeps the plan that it made for the first period.
+                await database.ResetAsync();
+                var fastest = double.MaxValue;
+                for (var run = 0; run < 5; run++)
+                {
+                    var controller = database.Controller();
+                    var elapsed = Stopwatch.StartNew();
+                    var report = await controller.GetCostAnalysis(from, from.AddHours(hours));
+                    fastest = Math.Min(fastest, elapsed.Elapsed.TotalMilliseconds);
+                    reports.Add($"{hours}: {Json(report)["dailyCosts"]!.ToJsonString()}");
+                }
+
                 plans.Add(await database.LastPlanAsync());
-                output.WriteLine($"Timestamp index on {provider}, {name}, {hours} of 301 hours: {plans[^1]}");
+                output.WriteLine($"Timestamp index on {provider}, {name}, {hours} of 301 hours: {fastest:N1} ms; {plans[^1]}");
             }
 
             output.WriteLine($"Timestamp index on {provider}, {name}, writes: {await database.MeasureWritesAsync()}");
         }
 
         plans[0].Should().Contain(index);
-        reports.Where((_, i) => i % 2 == 0).Distinct().Should().ContainSingle("an index does not change the result");
-        reports.Where((_, i) => i % 2 == 1).Distinct().Should().ContainSingle("an index does not change the result");
+        reports.Distinct().Should().HaveCount(2, "an index does not change the result for either period");
     }
 
     /// <summary>A reading that knows how many minutes it covers.</summary>
@@ -502,9 +506,9 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
 
         public Task ExecuteAsync(string sql) => Context.Database.ExecuteSqlRawAsync(sql);
 
-        /// <summary>A stored plan is made for the period that was asked for first.</summary>
-        public Task ForgetPlansAsync() => _provider == "SqlServer"
-            ? ExecuteAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE")
+        /// <summary>Removes stored plans and the empty pages of earlier writes, so that designs compare.</summary>
+        public Task ResetAsync() => _provider == "SqlServer"
+            ? ExecuteAsync("ALTER INDEX ALL ON EnergyConsumptions REBUILD; ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE")
             : Task.CompletedTask;
 
         /// <summary>How the database answered the last report.</summary>
