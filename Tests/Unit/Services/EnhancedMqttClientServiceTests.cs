@@ -113,7 +113,7 @@ public class EnhancedMqttClientServiceTests : IDisposable
         names.AddIpAddress(IPAddress.Loopback);
         request.CertificateExtensions.Add(names.Build());
         using var selfSigned = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
-        using var certificate = new X509Certificate2(selfSigned.Export(X509ContentType.Pfx)); // Windows cannot serve the in-memory key
+        using var certificate = X509CertificateLoader.LoadPkcs12(selfSigned.Export(X509ContentType.Pfx), null); // Windows cannot serve the in-memory key
 
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();

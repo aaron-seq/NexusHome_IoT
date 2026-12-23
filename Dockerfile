@@ -26,8 +26,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
-RUN addgroup --system --gid 1001 nexusgroup \
-    && adduser --system --uid 1001 --ingroup nexusgroup nexususer
+RUN groupadd --system --gid 1001 nexusgroup \
+    && useradd --system --uid 1001 --gid nexusgroup nexususer
 
 COPY --from=build /app/publish .
 
