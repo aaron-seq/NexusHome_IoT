@@ -45,7 +45,9 @@ Outside Development no account and no demo data are created for you. On the firs
 | `InitialAdmin__Username` | `admin` |
 | `InitialAdmin__Email` | `admin@nexushome.local` |
 
-The API creates one `Administrator` and never logs the password. The settings are read only while the `Users` table is empty, so later restarts ignore them; remove `InitialAdmin__Password` once you have signed in. There is no endpoint yet for changing a password or adding more users.
+The API creates one `Administrator` and never logs the password. The settings are read only while the `Users` table is empty, so later restarts ignore them; remove `InitialAdmin__Password` once you have signed in. There is no endpoint yet for adding more users.
+
+To change your own password, send `currentPassword` and `newPassword` to `POST /api/v1/Auth/change-password` with your token. The new password needs at least 12 characters and at most 72 bytes. Tokens issued before the change keep working until they expire ([#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37)).
 
 ## Database provisioning
 
