@@ -483,29 +483,17 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
         _testOutputHelper.WriteLine($"Correctly rejected command for offline device: {testDevice.DeviceFriendlyName}");
     }
 
-    [Fact(Skip = "POST {id}/telemetry has to save through TelemetryWriter, which arrives with #44.")]
+    [Fact]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task SubmitDeviceTelemetry_WithValidData_ShouldReturnAccepted()
     {
         // Arrange
         var testDevice = await SeedSingleTestDevice();
-        var telemetryData = new DeviceTelemetrySubmissionDto
+        var telemetryData = new DeviceTelemetryRequest
         {
-            DeviceIdentifier = testDevice.UniqueDeviceIdentifier,
-            TelemetryTimestamp = DateTime.UtcNow.AddMinutes(-1),
-            SensorReadings = new Dictionary<string, object>
-            {
-                { "temperature", 22.5 },
-                { "humidity", 45.2 },
-                { "light_level", 750 },
-                { "motion_detected", false }
-            },
-            CurrentPowerConsumptionWatts = 25.75m,
-            OperatingTemperatureCelsius = 35.2m,
-            NetworkSignalStrength = 87,
-            DeviceStatus = "normal_operation",
-            DataQualityIndicator = "Good"
+            DeviceId = testDevice.UniqueDeviceIdentifier,
+            PowerConsumption = 25.75m
         };
 
         var requestUri = $"/api/v1/smartdevices/{testDevice.UniqueDeviceIdentifier}/telemetry";
@@ -531,19 +519,17 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
         _testOutputHelper.WriteLine($"Successfully processed telemetry for device {testDevice.DeviceFriendlyName}");
     }
 
-    [Fact(Skip = "POST {id}/telemetry has to save through TelemetryWriter, which arrives with #44.")]
+    [Fact]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task SubmitDeviceTelemetry_WithNonExistentDevice_ShouldReturnNotFound()
     {
         // Arrange
         var nonExistentDeviceId = "non-existent-telemetry-device";
-        var telemetryData = new DeviceTelemetrySubmissionDto
+        var telemetryData = new DeviceTelemetryRequest
         {
-            DeviceIdentifier = nonExistentDeviceId,
-            TelemetryTimestamp = DateTime.UtcNow.AddMinutes(-1),
-            SensorReadings = new Dictionary<string, object> { { "test_sensor", 42.0 } },
-            DataQualityIndicator = "Good"
+            DeviceId = nonExistentDeviceId,
+            PowerConsumption = 42m
         };
 
         var requestUri = $"/api/v1/smartdevices/{nonExistentDeviceId}/telemetry";
@@ -560,6 +546,39 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
         responseContent.Should().Contain(nonExistentDeviceId);
 
         _testOutputHelper.WriteLine($"Correctly rejected telemetry for non-existent device: {nonExistentDeviceId}");
+    }
+
+    // /api/Device/telemetry follows the same rules; TelemetryIntervalTests covers them in full.
+    [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("Component", "SmartDevicesController")]
+    public async Task SubmitDeviceTelemetry_RecordsEnergyOnlyForAMeasuredInterval()
+    {
+        var id = (await SeedSingleTestDevice()).UniqueDeviceIdentifier;
+        var start = DateTime.UtcNow.AddHours(-3);
+        Task<HttpResponseMessage> Send(object telemetry) =>
+            _httpClient.PostAsJsonAsync($"/api/v1/smartdevices/{id}/telemetry", telemetry);
+        object Interval(double hours, int averageWatts) =>
+            new { deviceId = id, interval = new { start, end = start.AddHours(hours), averageWatts } };
+        async Task<int> CountReadings() =>
+            (await _httpClient.GetFromJsonAsync<JsonElement>($"/api/Device/{id}/energy")).GetArrayLength();
+
+        var powerOnly = await Send(new { deviceId = id, powerConsumption = 40 });
+        var readingsAfterPower = await CountReadings();
+        var interval = await Send(Interval(hours: 1, averageWatts: 500));
+        var sameAgain = await Send(Interval(hours: 1, averageWatts: 500));
+        var overlapping = await Send(Interval(hours: 2, averageWatts: 500));
+        var endsBeforeItStarts = await Send(Interval(hours: -1, averageWatts: 500));
+        var otherDevice = await Send(new { deviceId = "another-device", powerConsumption = 99 });
+
+        new[] { powerOnly, interval, sameAgain, overlapping, endsBeforeItStarts, otherDevice }
+            .Select(response => response.StatusCode)
+            .Should().Equal(HttpStatusCode.Accepted, HttpStatusCode.Accepted, HttpStatusCode.Accepted,
+                HttpStatusCode.Conflict, HttpStatusCode.BadRequest, HttpStatusCode.BadRequest);
+        readingsAfterPower.Should().Be(0);
+        (await CountReadings()).Should().Be(1);
+        var device = await _httpClient.GetFromJsonAsync<JsonElement>($"/api/v1/smartdevices/{id}");
+        device.GetProperty("currentPowerConsumption").GetDecimal().Should().Be(40);
     }
 
     [Fact]
