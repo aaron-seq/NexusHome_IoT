@@ -84,6 +84,18 @@ public sealed class DeviceToggleTests : IDisposable
         SentCommands().Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task DeletedDevice_CannotReportTelemetry()
+    {
+        await RegisterAsync();
+        await _client.DeleteAsync($"{V1Route}/{DeviceId}");
+
+        var response = await _client.PostAsJsonAsync($"{OldRoute}/telemetry", new { deviceId = DeviceId, powerConsumption = 40 });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ReadStoredDeviceAsync()).CurrentPowerConsumption.Should().Be(0);
+    }
+
     private async Task RegisterAsync()
     {
         var response = await _client.PostAsJsonAsync(V1Route, new
