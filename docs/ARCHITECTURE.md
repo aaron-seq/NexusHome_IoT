@@ -7,13 +7,11 @@
 | Area | Responsibility and entry points |
 | --- | --- |
 | API | [Program.cs](../Program.cs) wires DI, JWT policies, CORS, middleware, controllers, hubs, and hosted services. Controllers exist in both `API/Controllers/` and `Controllers/`. |
-| Application | [DTOs](../Application/DTOs), [validators](../Application/Validators), and [device status hub](../Application/Hubs/SmartDeviceStatusHub.cs). |
+| Application | [DTOs](../Application/DTOs) and [device status hub](../Application/Hubs/SmartDeviceStatusHub.cs). |
 | Core | [Domain entities](../Core/Domain), [services and interfaces](../Core/Services) for automation, energy, shadows, security, and maintenance. |
 | Infrastructure | [SmartHomeDbContext](../Infrastructure/Data/SmartHomeDbContext.cs), MQTT/weather/utility services, Matter clusters, and device adapters. |
-| Client | [NexusHome.Web](../NexusHome.Web/NexusHome.Web.csproj) is a separate Blazor WebAssembly app, outside the API/test solution and CI. |
+| Client | [NexusHome.Web](../NexusHome.Web/NexusHome.Web.csproj) is a separate Blazor WebAssembly app. CI builds it, but no test covers it. |
 | Tests | [Tests](../Tests/NexusHome.IoT.Tests.csproj) contains unit tests and HTTP integration fixtures. |
-
-`NexusHome.WebApp` and `NexusHome.DeviceSimulator` contain source fragments without project files and are excluded from the API project. Preserve them until their owners decide whether to integrate or retire them ([#39](https://github.com/aaron-seq/NexusHome_IoT/issues/39)).
 
 ## HTTP and real-time contracts
 
@@ -50,7 +48,7 @@ sequenceDiagram
     end
 ```
 
-[SmartDeviceManager](../Infrastructure/Services/SmartDeviceManager.cs) uses the EF context and the MQTT client directly; it does not go through the protocol bridges. [UnifiedProtocolBridge](../Infrastructure/Services/UnifiedProtocolBridge.cs) selects adapters using protocol/device mappings; [UniversalDeviceBridge](../Core/Services/UniversalDeviceBridge.cs) separately updates desired shadow state and uses device-ID prefixes to choose an adapter. Both are registered, but no controller or worker calls either. Their overlapping responsibilities need consumer/behavior evidence before consolidation.
+[SmartDeviceManager](../Infrastructure/Services/SmartDeviceManager.cs) uses the EF context and the MQTT client directly.
 
 [ADR-002](adr/ADR-002-mqtt-protocol.md) records the MQTT choice and trade-offs. [EnhancedMqttClientService](../Infrastructure/Services/EnhancedMqttClientService.cs) implements the client, [MqttConnectionService](../Infrastructure/Services/MqttConnectionService.cs) owns startup connection work, and [MqttBrokerSettings](../Infrastructure/Configuration/MqttBrokerSettings.cs) defines topic defaults. Matter handlers and adapters are implementation scaffolding, not certification or evidence of hardware interoperability.
 
@@ -60,4 +58,4 @@ Hosted services cover data collection, energy monitoring/optimization, automatio
 
 [UtilityPriceProvider](../Infrastructure/Services/UtilityPriceProvider.cs) supplies mock time-of-day prices, and [OpenWeatherMapProvider](../Infrastructure/Services/OpenWeatherMapProvider.cs) returns fixed sample weather. Predictive/UI paths include simulations and fallbacks. No checked-in reproducible benchmark supports historical claims about response latency, throughput, energy savings, predictive accuracy, or coverage percentages. Package references for Azure, schedulers, logging, or rate limiting do not establish active integrations; verify runtime calls in the host and services.
 
-See [SETUP.md](../SETUP.md#containers-and-hosting) for container configuration and additional cloud-manifest gaps, [SECURITY.md](../SECURITY.md) for reporting/operational guidance, and [CHANGELOG.md](../CHANGELOG.md) for historical release notes. The changelog and ADRs retain their historical claims and decisions; this guide describes the current checkout.
+See [SETUP.md](../SETUP.md#containers-and-hosting) for container configuration, [SECURITY.md](../SECURITY.md) for reporting/operational guidance, and [CHANGELOG.md](../CHANGELOG.md) for historical release notes. The changelog and ADRs retain their historical claims and decisions; this guide describes the current checkout.

@@ -112,7 +112,7 @@ Dotted lines are optional or planned. The [architecture guide](docs/ARCHITECTURE
 | --- | --- |
 | [Program.cs](Program.cs) | Startup: services, authentication, middleware and routes |
 | [API/](API), [Controllers/](Controllers) | HTTP controllers and middleware |
-| [Application/](Application) | DTOs, validators and SignalR hubs |
+| [Application/](Application) | DTOs and SignalR hubs |
 | [Core/](Core) | Domain models and services |
 | [Infrastructure/](Infrastructure) | Database, MQTT, Matter and background workers |
 | [Tests/](Tests) | xUnit unit and HTTP integration tests |

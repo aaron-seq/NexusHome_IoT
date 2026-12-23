@@ -12,8 +12,6 @@
 
 Tests/
 NexusHome.Web/
-NexusHome.WebApp/
-NexusHome.DeviceSimulator/
 
 **/*.user
 **/*.db

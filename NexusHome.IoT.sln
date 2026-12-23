@@ -7,6 +7,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NexusHome.IoT", "NexusHome.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NexusHome.IoT.Tests", "Tests\NexusHome.IoT.Tests.csproj", "{9C2F1575-F05B-48E1-8986-75F4B28E07AC}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NexusHome.Web", "NexusHome.Web\NexusHome.Web.csproj", "{6A6A0F91-57F3-4D33-8E8D-3D942CC0BBBB}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -24,5 +26,9 @@ Global
 		{9C2F1575-F05B-48E1-8986-75F4B28E07AC}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9C2F1575-F05B-48E1-8986-75F4B28E07AC}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{9C2F1575-F05B-48E1-8986-75F4B28E07AC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6A6A0F91-57F3-4D33-8E8D-3D942CC0BBBB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6A6A0F91-57F3-4D33-8E8D-3D942CC0BBBB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6A6A0F91-57F3-4D33-8E8D-3D942CC0BBBB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6A6A0F91-57F3-4D33-8E8D-3D942CC0BBBB}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

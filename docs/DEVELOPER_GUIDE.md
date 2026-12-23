@@ -13,9 +13,7 @@ dotnet test NexusHome.IoT.sln --configuration Release --no-build
 dotnet format NexusHome.IoT.sln --verify-no-changes --no-restore
 ```
 
-The [quickstart workflow](../.github/workflows/quickstart.yml) runs the README quickstart on Linux and Windows, so change both together. It also starts the Compose stack in Production and signs in as the first administrator. The [.github/workflows/ci.yml](../.github/workflows/ci.yml) workflow builds the API/test solution, runs tests with coverage, audits dependencies, builds and probes the API image, and scans the repository. Formatting is a local check; CI does not currently run it or enforce a coverage threshold. Report existing warnings and documented skips separately from regressions.
-
-The Blazor client is outside the solution/CI; build it separately with `dotnet build NexusHome.Web/NexusHome.Web.csproj --configuration Release` when changing client files ([#39](https://github.com/aaron-seq/NexusHome_IoT/issues/39)).
+The [quickstart workflow](../.github/workflows/quickstart.yml) runs the README quickstart on Linux and Windows, so change both together. It also starts the Compose stack in Production and signs in as the first administrator. The [.github/workflows/ci.yml](../.github/workflows/ci.yml) workflow builds the solution (API, tests and Blazor client), runs tests with coverage, audits dependencies, builds and probes the API image, and scans the repository. Formatting is a local check; CI does not currently run it or enforce a coverage threshold. Report existing warnings and documented skips separately from regressions.
 
 Tests have no `Category` traits. Use their namespaces to select a subset:
 
@@ -32,7 +30,7 @@ Coverage output is reproducible and ignored. The integration fixture replaces da
 ## Common tasks
 
 - **Device type:** update `DeviceCategory` in [Models.cs](../Core/Domain/Models.cs), relevant manager/adapter mappings, DTOs, and meaningful service tests.
-- **HTTP endpoint:** extend the appropriate controller under `Controllers/` or `API/Controllers/`, keep its route/authentication contract explicit (without an attribute it needs a signed-in user), and add DTO/validator and HTTP tests where needed. Validator classes alone do not establish runtime validation; check registration in [Program.cs](../Program.cs).
+- **HTTP endpoint:** extend the appropriate controller under `Controllers/` or `API/Controllers/`, keep its route/authentication contract explicit (without an attribute it needs a signed-in user), and add HTTP tests. Validate requests with data annotations on the DTO; `[ApiController]` returns `400` for them.
 - **Dependency:** inspect source, DI, scripts, runtime assets, and packaging before removal. Use the package manager, preserve required transitive behavior, and verify restore/build/test/publish.
 - **Schema:** follow [database provisioning](../SETUP.md#database-provisioning); review migrations and backup/recovery before touching existing data.
 

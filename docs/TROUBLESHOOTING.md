@@ -31,7 +31,7 @@ For a Redis connection failure, check the password in `ConnectionStrings:Redis`.
 
 ## Containers
 
-If Docker cannot connect to its named pipe/socket, start the daemon before retrying. For container failures, inspect `docker compose logs nexushome-app` and dependency logs. The canonical image includes `curl` and probes `/health/live`; `/health/ready` additionally checks the database. A live process can have an unavailable database, so inspect both responses and initialization logs. Additional cloud templates still need validation; see [hosting limitations](../SETUP.md#containers-and-hosting).
+If Docker cannot connect to its named pipe/socket, start the daemon before retrying. For container failures, inspect `docker compose logs nexushome-app` and dependency logs. The canonical image includes `curl` and probes `/health/live`; `/health/ready` additionally checks the database. A live process can have an unavailable database, so inspect both responses and initialization logs. See [hosting](../SETUP.md#containers-and-hosting).
 
 For a port conflict on Windows, inspect `netstat -ano | findstr :5000` and select an available application port or resolve the identified conflict. Stop only services you own and intend to stop. Keep database/data volumes; avoid `down -v` and global pruning as troubleshooting shortcuts.
 

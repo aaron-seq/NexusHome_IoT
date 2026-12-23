@@ -107,6 +107,6 @@ The client calls `/api/devices`, while the legacy controller uses `/api/Device`,
 
 ## Containers and hosting
 
-The additional [Render](render.yaml), [Railway](railway.json), [Vercel](vercel.json), and [production Compose](docker-compose.prod.yml) files remain pending a supported-hosting decision ([#43](https://github.com/aaron-seq/NexusHome_IoT/issues/43)). They differ from the canonical Dockerfile/Compose configuration in provider, process, paths, ports, or probes. Their existence does not establish a validated production deployment.
+Docker Compose is the supported way to host the API. CI starts it in Production with the [production overlay](docker-compose.prod.yml). There are no templates for cloud platforms; on one, run the [Dockerfile](Dockerfile) image with an external SQL Server, probe `/health/ready`, and set secrets in the platform's own settings.
 
 See [troubleshooting](docs/TROUBLESHOOTING.md) for failed probes, credentials, and connection diagnostics; preserve data volumes while investigating.
