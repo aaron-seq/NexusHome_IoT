@@ -3,7 +3,7 @@
 # ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 # Restore first against the project file alone so the layer is reused whenever
@@ -17,7 +17,7 @@ RUN dotnet publish "NexusHome.IoT.csproj" -c Release -o /app/publish --no-restor
 # ---------------------------------------------------------------------------
 # Runtime
 # ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
 # curl is not present in the aspnet runtime image but the container health
@@ -26,8 +26,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
-RUN addgroup --system --gid 1001 nexusgroup \
-    && adduser --system --uid 1001 --ingroup nexusgroup nexususer
+RUN groupadd --system --gid 1001 nexusgroup \
+    && useradd --system --uid 1001 --gid nexusgroup nexususer
 
 COPY --from=build /app/publish .
 

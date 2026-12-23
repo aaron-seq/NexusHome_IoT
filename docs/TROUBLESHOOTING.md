@@ -4,7 +4,7 @@ Use [SETUP.md](../SETUP.md) for configuration and dependency commands. Capture s
 
 ## Build and startup
 
-- **SDK missing:** check `dotnet --list-sdks` and install the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
+- **SDK missing:** check `dotnet --list-sdks` and install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
 - **Project/solution selection error:** name `NexusHome.IoT.sln` for restore/build/test/format, or `NexusHome.IoT.csproj` for running/publishing the API.
 - **Missing browser runtime pack (`NETSDK1112`):** run `dotnet restore NexusHome.IoT.sln`, then rebuild; an old `obj` directory may have incomplete restore assets.
 - **Publish runtime target missing (`NETSDK1047`):** allow publish to restore for the selected runtime, for example `dotnet publish NexusHome.IoT.csproj -c Release -r win-x64 --self-contained false`. Do not reuse `--no-restore` after a restore that omitted that runtime.

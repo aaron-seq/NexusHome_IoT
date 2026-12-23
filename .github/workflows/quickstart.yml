@@ -14,7 +14,7 @@ jobs:
   dev-container:
     name: Linux, in the dev container image
     runs-on: ubuntu-latest
-    container: mcr.microsoft.com/devcontainers/dotnet:2-8.0
+    container: mcr.microsoft.com/devcontainers/dotnet:2-10.0
     timeout-minutes: 10
     defaults:
       run:
@@ -47,7 +47,7 @@ jobs:
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
       - name: Build
         run: |
