@@ -45,6 +45,9 @@ public class SmartDevicesController : ControllerBase
         return Ok(device);
     }
 
+    /// <summary>
+    /// Register a device. The identifier of a deleted device brings it back with its history and the new details
+    /// </summary>
     [HttpPost]
     public async Task<ActionResult<SmartHomeDevice>> RegisterDeviceAsync([FromBody] SmartHomeDevice device)
     {
@@ -82,10 +85,10 @@ public class SmartDevicesController : ControllerBase
         }
         catch (DbUpdateException)
         {
-            // Covers an inactive device with the same identifier and concurrent inserts
-            // that pass the lookup above but hit the unique index on save. Any other
-            // error is not a duplicate, so it goes to the error handler.
-            if (!await _deviceManager.IsIdentifierInUseAsync(device.UniqueDeviceIdentifier))
+            // Covers another request that registered the identifier, or brought it back,
+            // after the lookup above. Any other error is not a duplicate, so it goes to
+            // the error handler.
+            if (await _deviceManager.GetDeviceByIdAsync(device.UniqueDeviceIdentifier) == null)
             {
                 throw;
             }
@@ -113,7 +116,7 @@ public class SmartDevicesController : ControllerBase
     }
 
     /// <summary>
-    /// Delete a device. Its readings are kept, and its identifier cannot be used again
+    /// Delete a device. Its readings are kept; registering its identifier again brings it back
     /// </summary>
     /// <param name="deviceId">Unique device identifier</param>
     /// <param name="forceDelete">Delete the device even if it is online</param>

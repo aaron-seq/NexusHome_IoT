@@ -66,11 +66,6 @@ public class SmartDeviceManager : ISmartDeviceManager
         return device;
     }
     
-    public async Task<bool> IsIdentifierInUseAsync(string deviceId)
-    {
-        return await _context.SmartDevices.AnyAsync(d => d.UniqueDeviceIdentifier == deviceId);
-    }
-
     // Overload for string identifier if needed, or stick to Int ID for internal, String for external
     // Interface defines Int currently.
 
@@ -82,7 +77,19 @@ public class SmartDeviceManager : ISmartDeviceManager
         // Registering a device is not a report from it, whatever the request says.
         device.IsCurrentlyOnline = false;
         
-        _context.SmartDevices.Add(device);
+        var deleted = await _context.SmartDevices
+            .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == device.UniqueDeviceIdentifier && !d.IsActive);
+        if (deleted == null)
+        {
+            _context.SmartDevices.Add(device);
+        }
+        else
+        {
+            device.Id = deleted.Id;
+            _context.Entry(deleted).CurrentValues.SetValues(device);
+            device = deleted;
+        }
+
         await _context.SaveChangesAsync();
         
         _logger.LogInformation("Device {DeviceId} ({Name}) added successfully", device.UniqueDeviceIdentifier, device.DeviceFriendlyName);

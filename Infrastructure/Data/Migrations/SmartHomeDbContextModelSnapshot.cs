@@ -438,6 +438,7 @@ namespace NexusHome.IoT.Infrastructure.Data.Migrations
                         .HasColumnType("nvarchar(50)");
 
                     b.Property<bool>("IsActive")
+                        .IsConcurrencyToken()
                         .HasColumnType("bit");
 
                     b.Property<bool>("IsCurrentlyOnline")

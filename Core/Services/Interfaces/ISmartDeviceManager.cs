@@ -9,8 +9,7 @@ public interface ISmartDeviceManager
     Task<PagedResponse<SmartHomeDevice>> GetDevicesAsync(DeviceCategory? category, int pageNumber, int pageSize);
     Task<SmartHomeDevice?> GetDeviceByIdAsync(int deviceId);
     Task<SmartHomeDevice?> GetDeviceByIdAsync(string deviceId);
-    /// <returns>True when any stored device has the identifier, inactive devices included.</returns>
-    Task<bool> IsIdentifierInUseAsync(string deviceId);
+    /// <summary>Stores a new device, or brings back the deleted one with this identifier and its history.</summary>
     Task<SmartHomeDevice> AddDeviceAsync(SmartHomeDevice device);
     Task<SmartHomeDevice> UpdateDeviceAsync(SmartHomeDevice device);
     Task<bool> DeleteDeviceAsync(int deviceId);

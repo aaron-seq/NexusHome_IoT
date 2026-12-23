@@ -175,7 +175,7 @@ public class DeviceController : ControllerBase
         try
         {
             var device = await _context.SmartDevices
-                .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == request.DeviceId);
+                .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == request.DeviceId && d.IsActive);
 
             if (device == null)
             {
