@@ -27,6 +27,9 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="8.0.34" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="8.0.34" />
 
+    <!-- Drives the installed Chrome in Tests/Browser. Replaces a hand-written DevTools client. -->
+    <PackageReference Include="Microsoft.Playwright" Version="1.66.1" />
+
     <!-- Coverage -->
     <PackageReference Include="coverlet.collector" Version="6.0.4">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

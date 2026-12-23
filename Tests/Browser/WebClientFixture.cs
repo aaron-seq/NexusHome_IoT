@@ -1,0 +1,141 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Playwright;
+using Xunit;
+
+namespace NexusHome.IoT.Tests.Browser;
+
+/// <summary>
+/// Runs the built API as its own process, with the Development demo data in a new SQLite
+/// file, and one installed Chrome. A process of its own can be stopped and started again.
+/// </summary>
+public sealed class WebClientFixture : IAsyncLifetime
+{
+    private readonly string _directory = Directory.CreateTempSubdirectory("nexushome-browser-").FullName;
+    private readonly StringBuilder _apiOutput = new();
+    private IPlaywright? _playwright;
+    private Process? _api;
+
+    public IBrowser Browser { get; private set; } = null!;
+
+    public string Address { get; } = $"http://127.0.0.1:{FreePort()}";
+
+    public async Task InitializeAsync()
+    {
+        await StartApiAsync();
+        _playwright = await Playwright.CreateAsync();
+        Browser = await _playwright.Chromium.LaunchAsync(new() { Channel = "chrome" });
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (Browser != null)
+        {
+            await Browser.DisposeAsync();
+        }
+
+        _playwright?.Dispose();
+        await StopApiAsync();
+        Directory.Delete(_directory, recursive: true);
+    }
+
+    public async Task StartApiAsync()
+    {
+        // Tests/bin/<configuration>/<framework>/ and bin/<configuration>/<framework>/ have the same shape.
+        var output = new DirectoryInfo(AppContext.BaseDirectory);
+        var repository = output.Parent!.Parent!.Parent!.Parent!.FullName;
+        var assembly = Path.Combine(repository, "bin", output.Parent.Name, output.Name, "NexusHome.IoT.dll");
+
+        _api = new Process
+        {
+            StartInfo = new ProcessStartInfo("dotnet", [assembly, "--contentRoot", repository])
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                Environment =
+                {
+                    ["ASPNETCORE_ENVIRONMENT"] = "Development",
+                    ["ASPNETCORE_URLS"] = Address,
+                    ["Database__Provider"] = "Sqlite",
+                    ["ConnectionStrings__DefaultConnection"] = $"Data Source={Path.Combine(_directory, "test.db")};Pooling=False",
+                    // Nothing listens on this port, so the tests never reach a real broker.
+                    ["MqttBroker__Host"] = "127.0.0.1",
+                    ["MqttBroker__Port"] = "1"
+                }
+            }
+        };
+        _api.OutputDataReceived += (_, line) => Keep(line.Data);
+        _api.ErrorDataReceived += (_, line) => Keep(line.Data);
+        _api.Start();
+        _api.BeginOutputReadLine();
+        _api.BeginErrorReadLine();
+
+        using var client = new HttpClient();
+        for (var attempt = 0; attempt < 120 && !_api.HasExited; attempt++)
+        {
+            try
+            {
+                if ((await client.GetAsync($"{Address}/health/ready")).IsSuccessStatusCode)
+                {
+                    return;
+                }
+            }
+            catch (HttpRequestException)
+            {
+                // Not listening yet.
+            }
+
+            await Task.Delay(250);
+        }
+
+        throw new InvalidOperationException($"The API did not start:\n{_apiOutput}");
+    }
+
+    public async Task StopApiAsync()
+    {
+        if (_api == null)
+        {
+            return;
+        }
+
+        if (!_api.HasExited)
+        {
+            _api.Kill();
+        }
+
+        await _api.WaitForExitAsync();
+        _api.Dispose();
+        _api = null;
+    }
+
+    /// <summary>Calls the API without the web client, to compare what the client shows.</summary>
+    public async Task<HttpClient> SignedInHttpClientAsync()
+    {
+        var client = new HttpClient { BaseAddress = new Uri(Address) };
+        var response = await client.PostAsJsonAsync("/api/v1/Auth/login", new { username = "admin", password = "Admin123!" });
+        response.EnsureSuccessStatusCode();
+        var login = await response.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.GetProperty("token").GetString());
+        return client;
+    }
+
+    private void Keep(string? line)
+    {
+        lock (_apiOutput)
+        {
+            _apiOutput.AppendLine(line);
+        }
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+}

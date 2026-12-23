@@ -44,7 +44,11 @@ jobs:
       - name: Build
         run: dotnet build NexusHome.IoT.sln --configuration Release --no-restore
 
+      # Tests/Browser drives the Chrome of this runner against the API. Its
+      # screenshots are uploaded with the test results.
       - name: Test
+        env:
+          SCREENSHOT_DIRECTORY: ${{ github.workspace }}/coverage/screenshots
         run: >
           dotnet test NexusHome.IoT.sln
           --configuration Release

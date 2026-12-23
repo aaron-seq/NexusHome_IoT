@@ -1,0 +1,490 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using FluentAssertions;
+using Microsoft.Playwright;
+using Xunit;
+using static Microsoft.Playwright.Assertions;
+
+namespace NexusHome.IoT.Tests.Browser;
+
+[Trait("Category", "Browser")]
+[Trait("Component", "WebClient")]
+public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLifetime
+{
+    private const string Lamp = "Kitchen Smart Light";
+    private readonly WebClientFixture _fixture;
+    private IBrowserContext _context = null!;
+    private IPage _page = null!;
+
+    public WebClientTests(WebClientFixture fixture) => _fixture = fixture;
+
+    public Task InitializeAsync() => OpenBrowserAsync(1280, 800, ColorScheme.Light);
+
+    public async Task DisposeAsync() => await _context.DisposeAsync();
+
+    [Fact]
+    public async Task ClientRoutes_ServeTheClientAndServerRoutesKeepTheirAnswers()
+    {
+        using var anonymous = new HttpClient { BaseAddress = new Uri(_fixture.Address) };
+        foreach (var path in new[] { "/", "/devices", "/devices/1", "/energy", "/automation" })
+        {
+            var response = await anonymous.GetAsync(path);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, "{0} is a page of the web client", path);
+            (await response.Content.ReadAsStringAsync()).Should().Contain("blazor.webassembly.js");
+        }
+
+        foreach (var path in new[] { "/api/nothing", "/hubs/nothing", "/health/nothing", "/swagger/nothing/here", "/missing.js" })
+        {
+            (await anonymous.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Unauthorized, "{0} is not a page", path);
+        }
+
+        (await anonymous.GetAsync("/api/v1/Auth/login")).StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
+        (await anonymous.GetStringAsync("/health/live")).Should().Be("Healthy");
+        (await anonymous.GetStringAsync("/swagger/index.html")).Should().Contain("swagger-ui");
+
+        using var signedIn = await _fixture.SignedInHttpClientAsync();
+        (await signedIn.GetAsync("/api/nothing")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task SignIn_ReturnsToTheRequestedPageAndSignOutEndsTheSession()
+    {
+        await SignInAsync("/devices");
+
+        await Expect(Heading("Devices")).ToBeVisibleAsync();
+        await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(await DeviceCountAsync());
+        (await _page.EvaluateAsync<int>("() => Object.values({ ...localStorage, ...sessionStorage }).filter(v => v.includes('eyJ')).length"))
+            .Should().Be(0, "the access token must not be stored where scripts can read it later");
+
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
+
+        await Expect(Heading("Sign in")).ToBeVisibleAsync();
+        await Expect(_page.GetByText(Lamp)).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task WrongPassword_IsExplainedAndSignsNobodyIn()
+    {
+        await OpenAsync("/");
+
+        await SubmitSignInAsync("not-the-password");
+
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Wrong user name or password");
+        await Expect(Heading("Sign in")).ToBeVisibleAsync();
+        await ScreenshotAsync("sign-in-wrong-password");
+    }
+
+    [Fact]
+    public async Task Home_ShowsWhatTheApiReports()
+    {
+        await SignInAsync("/");
+
+        // The simulation adds readings once a minute, so ask the API again if one arrived in between.
+        await EventuallyAsync(async () =>
+        {
+            await GoToAsync("Energy");
+            await GoToAsync("Home");
+            using var client = await _fixture.SignedInHttpClientAsync();
+            var devices = await client.GetFromJsonAsync<JsonElement[]>("/api/Device");
+            var today = DateTime.UtcNow.Date;
+            var cost = await client.GetFromJsonAsync<JsonElement>($"/api/Energy/cost?from={today:yyyy-MM-dd}T00:00:00Z");
+            var online = devices!.Where(d => d.GetProperty("isOnline").GetBoolean()).ToList();
+            var watts = online.Sum(d => d.GetProperty("powerConsumption").GetDecimal());
+
+            await Expect(_page.GetByTestId("power-now")).ToHaveTextAsync($"{watts / 1000m:0.00} kW", new() { Timeout = 3000 });
+            await Expect(_page.GetByTestId("energy-today"))
+                .ToHaveTextAsync($"{cost.GetProperty("dailyCosts")[0].GetProperty("consumption").GetDecimal():0.00} kWh", new() { Timeout = 3000 });
+        });
+
+        await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Kitchen" })).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Totals include Main Power Monitor")).ToBeVisibleAsync();
+        await ScreenshotAsync("home-desktop-light");
+    }
+
+    [Fact]
+    public async Task Devices_CanBeFoundSwitchedAndOpened()
+    {
+        await SignInAsync("/devices");
+
+        await _page.GetByLabel("Search").FillAsync("kitchen");
+        await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(1);
+        await _page.GetByLabel("Search").FillAsync("nothing like this");
+        await Expect(_page.GetByText("No device matches")).ToBeVisibleAsync();
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Clear filters" }).ClickAsync();
+        await _page.GetByLabel("Room").SelectOptionAsync("Kitchen");
+        await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(1);
+
+        var lampSwitch = _page.GetByRole(AriaRole.Switch, new() { Name = Lamp });
+        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "true");
+        await lampSwitch.PressAsync("Space");
+        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "false");
+        (await LampIsActiveAsync()).Should().BeFalse("the API stores the new state");
+
+        await _page.GetByLabel("Room").SelectOptionAsync("");
+        await _page.GetByLabel("State").SelectOptionAsync("Off");
+        await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(1);
+
+        await _page.GetByRole(AriaRole.Link, new() { Name = Lamp }).ClickAsync();
+        await Expect(Heading(Lamp)).ToBeVisibleAsync();
+        await Expect(_page.GetByText("LumiTech")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Energy in the last 24 hours")).ToBeVisibleAsync();
+        await lampSwitch.ClickAsync();
+        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "true");
+        (await LampIsActiveAsync()).Should().BeTrue();
+        await ScreenshotAsync("device-desktop-light");
+    }
+
+    [Fact]
+    public async Task FailedSwitch_GoesBackAndSaysSo()
+    {
+        await SignInAsync("/devices");
+        var lampSwitch = _page.GetByRole(AriaRole.Switch, new() { Name = Lamp });
+        await _page.RouteAsync("**/toggle", route => route.AbortAsync());
+
+        await lampSwitch.ClickAsync();
+
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync($"{Lamp} was not switched");
+        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "true");
+        await Expect(lampSwitch).ToBeEnabledAsync();
+        (await LampIsActiveAsync()).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AddedDevice_IsStoredOfflineAndCannotBeAddedTwice()
+    {
+        var id = $"hall-lamp-{Guid.NewGuid():N}";
+        await SignInAsync("/devices");
+
+        await _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" }).ClickAsync();
+        await Expect(Heading("Add a device")).ToBeVisibleAsync();
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
+        await Expect(_page.GetByText("Enter a name")).ToBeVisibleAsync();
+        await FillDeviceAsync("Hall lamp", id);
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
+
+        await Expect(Heading("Hall lamp")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("No readings in the last 24 hours")).ToBeVisibleAsync();
+
+        await GoToAsync("Home");
+        await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Hall lamp" }).First).ToBeVisibleAsync();
+        await Expect(_page.GetByRole(AriaRole.Heading, new() { Name = "Needs attention" })).ToBeVisibleAsync();
+
+        await GoToAsync("Devices");
+        await _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" }).ClickAsync();
+        await FillDeviceAsync("Second lamp", id);
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("already exists");
+        await Expect(_page.GetByLabel("Name", new() { Exact = true })).ToHaveValueAsync("Second lamp");
+    }
+
+    [Fact]
+    public async Task Energy_ShowsTotalsForTheChosenDays()
+    {
+        await SignInAsync("/energy");
+
+        await _page.GetByLabel("Period").SelectOptionAsync("custom");
+        await _page.GetByLabel("From").FillAsync("2024-12-25");
+        await _page.GetByLabel("To", new() { Exact = true }).FillAsync("2024-12-31");
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Show" }).ClickAsync();
+
+        // Seven demo days: 24 h * (150 + 12 + 50 + 1200 W) + 4 devices * 138 Wh = 34.44 kWh a day.
+        await Expect(_page.GetByTestId("energy-total")).ToHaveTextAsync("241.08 kWh");
+        await Expect(_page.GetByTestId("energy-cost")).ToHaveTextAsync("28.93");
+        await Expect(_page.GetByRole(AriaRole.Img, new() { Name = "Energy per day" })).ToBeVisibleAsync();
+        await _page.GetByText("Show as a table").ClickAsync();
+        await Expect(_page.GetByRole(AriaRole.Table).GetByRole(AriaRole.Row)).ToHaveCountAsync(8);
+        await Expect(_page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = "Main Power Monitor" })).ToContainTextAsync("84%");
+        await ScreenshotAsync("energy-desktop-light");
+
+        await _page.GetByLabel("From").FillAsync("2020-01-01");
+        await _page.GetByLabel("To", new() { Exact = true }).FillAsync("2020-01-02");
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Show" }).ClickAsync();
+        await Expect(_page.GetByText("No readings in this period")).ToBeVisibleAsync();
+        await Expect(_page.GetByTestId("energy-total")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task Rules_CanBeCreatedChangedAndDeleted()
+    {
+        var name = $"Bedtime {Guid.NewGuid():N}"[..20];
+        await SignInAsync("/automation");
+        await Expect(_page.GetByText("Rules are saved, but NexusHome does not run them yet")).ToBeVisibleAsync();
+
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add a rule" }).ClickAsync();
+        await _page.GetByLabel("Name", new() { Exact = true }).FillAsync(name);
+        await _page.GetByLabel("When").FillAsync("Time == 22:30");
+        await _page.GetByLabel("Do this").FillAsync("TurnOff Lights");
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Save rule" }).ClickAsync();
+
+        var rule = _page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = name });
+        await Expect(rule).ToContainTextAsync("When Time is 22:30, TurnOff Lights");
+        var ruleSwitch = rule.GetByRole(AriaRole.Switch);
+        await Expect(ruleSwitch).ToHaveAttributeAsync("aria-checked", "true");
+        await ruleSwitch.ClickAsync();
+        await Expect(ruleSwitch).ToHaveAttributeAsync("aria-checked", "false");
+        (await RuleAsync(name))!.Value.GetProperty("isEnabled").GetBoolean().Should().BeFalse();
+        await ruleSwitch.ClickAsync();
+        await Expect(ruleSwitch).ToHaveAttributeAsync("aria-checked", "true");
+        (await RuleAsync(name))!.Value.GetProperty("isEnabled").GetBoolean().Should().BeTrue();
+
+        await rule.GetByRole(AriaRole.Button, new() { Name = "Edit" }).ClickAsync();
+        await _page.GetByLabel("When").FillAsync("Time == 23:00");
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Save rule" }).ClickAsync();
+        await Expect(rule).ToContainTextAsync("When Time is 23:00");
+        (await RuleAsync(name))!.Value.GetProperty("triggerCondition").GetString().Should().Be("Time == 23:00");
+        await ScreenshotAsync("rules-desktop-light");
+
+        await rule.GetByRole(AriaRole.Button, new() { Name = "Delete" }).ClickAsync();
+        await rule.GetByRole(AriaRole.Button, new() { Name = "Delete rule" }).ClickAsync();
+        await Expect(rule).ToHaveCountAsync(0);
+        (await RuleAsync(name)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task StoppedApi_IsReportedAndARejectedTokenAsksToSignInAgain()
+    {
+        await SignInAsync("/");
+        await Expect(_page.GetByTestId("power-now")).ToBeVisibleAsync();
+
+        await _fixture.StopApiAsync();
+        try
+        {
+            await GoToAsync("Devices");
+            await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("NexusHome cannot be reached");
+            await Expect(_page.GetByText("No devices yet")).ToHaveCountAsync(0);
+            await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(0);
+            await ScreenshotAsync("devices-api-stopped");
+        }
+        finally
+        {
+            await _fixture.StartApiAsync();
+        }
+
+        // Development signs with a new random key after a restart, so the API now refuses the old
+        // token, as it refuses an expired one.
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Try again" }).ClickAsync();
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Your session has ended");
+        await SubmitSignInAsync();
+        await Expect(Heading("Devices")).ToBeVisibleAsync();
+        await Expect(_page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task Theme_FollowsTheSystemUntilOneIsChosenAndIsRemembered()
+    {
+        await _context.DisposeAsync();
+        await OpenBrowserAsync(1280, 800, ColorScheme.Dark);
+        await SignInAsync("/");
+        (await ThemeAsync()).Should().Be("dark");
+
+        await _page.GetByLabel("Theme").SelectOptionAsync("light");
+        (await ThemeAsync()).Should().Be("light");
+
+        await _page.ReloadAsync();
+        (await ThemeAsync()).Should().Be("light");
+    }
+
+    [Theory]
+    [InlineData(320, ColorScheme.Light)]
+    [InlineData(375, ColorScheme.Dark)]
+    [InlineData(1280, ColorScheme.Dark)]
+    public async Task EveryPage_FitsTheScreenAndIsAccessible(int width, ColorScheme colors)
+    {
+        await _context.DisposeAsync();
+        await OpenBrowserAsync(width, 800, colors);
+        var name = $"{width}-{colors}".ToLowerInvariant();
+        await OpenAsync("/");
+        await Expect(Heading("Sign in")).ToBeVisibleAsync();
+        await CheckPageAsync("sign-in");
+        await SubmitSignInAsync();
+
+        foreach (var (link, ready) in new[]
+        {
+            ("Home", _page.GetByTestId("energy-today")),
+            ("Devices", _page.GetByRole(AriaRole.Switch, new() { Name = Lamp })),
+            ("Energy", _page.GetByTestId("energy-total")),
+            ("Rules", _page.GetByText("Evening Lights On"))
+        })
+        {
+            await GoToAsync(link);
+            await Expect(ready).ToBeVisibleAsync();
+            await CheckPageAsync(link);
+            await ScreenshotAsync($"{link}-{name}".ToLowerInvariant());
+        }
+
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add a rule" }).ClickAsync();
+        await CheckPageAsync("rule form");
+        await GoToAsync("Devices");
+        await _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" }).ClickAsync();
+        await Expect(Heading("Add a device")).ToBeVisibleAsync();
+        await CheckPageAsync("add a device");
+        await GoToAsync("Devices");
+        await _page.GetByRole(AriaRole.Link, new() { Name = Lamp }).ClickAsync();
+        await Expect(_page.GetByText("Energy in the last 24 hours")).ToBeVisibleAsync();
+        await CheckPageAsync("device");
+    }
+
+    // A check of our own instead of the axe-core package. It covers what the design can break
+    // unnoticed: contrast in both themes, names, touch targets, headings, landmarks and overflow.
+    private async Task CheckPageAsync(string page)
+    {
+        var problems = await _page.EvaluateAsync<string[]>(
+            """
+            () => {
+              const problems = [];
+              const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
+              const context = canvas.getContext('2d', { willReadFrequently: true });
+              const rgba = color => {
+                context.clearRect(0, 0, 1, 1);
+                context.fillStyle = color;
+                context.fillRect(0, 0, 1, 1);
+                return [...context.getImageData(0, 0, 1, 1).data];
+              };
+              const luminance = ([r, g, b]) => [r, g, b]
+                .map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+                .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+              const contrast = (a, b) => {
+                const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+                return (light + 0.05) / (dark + 0.05);
+              };
+              const background = element => {
+                for (let e = element; e; e = e.parentElement) {
+                  const color = rgba(getComputedStyle(e).backgroundColor);
+                  if (color[3] === 255) return color;
+                  if (color[3] > 0) problems.push(`see-through background on ${label(e)}`);
+                }
+                return [255, 255, 255, 255];
+              };
+              const label = e => `${e.tagName.toLowerCase()}.${e.getAttribute('class') ?? ''} "${(e.innerText ?? e.id ?? '').trim().slice(0, 30)}"`;
+              const shown = e => e.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) && e.getClientRects().length > 0;
+
+              const texts = document.createTreeWalker(document.getElementById('app'), NodeFilter.SHOW_TEXT);
+              for (let node; node = texts.nextNode();) {
+                const element = node.parentElement;
+                if (!node.data.trim() || !shown(element) || element.closest('[aria-hidden=true], option, title, :disabled')) continue;
+                const style = getComputedStyle(element);
+                const size = parseFloat(style.fontSize);
+                const needed = size >= 24 || (size >= 18.66 && style.fontWeight >= 700) ? 3 : 4.5;
+                const color = element instanceof SVGElement ? style.fill : style.color;
+                const ratio = contrast(rgba(color), background(element));
+                if (ratio < needed) problems.push(`contrast ${ratio.toFixed(2)} on ${label(element)}`);
+              }
+
+              for (const control of document.querySelectorAll('a[href], button, input, select, summary')) {
+                if (!shown(control) || control.closest('.skip')) continue;
+                const named = control.getAttribute('aria-label') || control.getAttribute('aria-labelledby')
+                  || control.innerText?.trim() && control.tagName !== 'SELECT' || control.labels?.length;
+                if (!named) problems.push(`no name on ${label(control)}`);
+                const box = control.getBoundingClientRect();
+                if (box.height < 43.5 || box.width < 43.5) problems.push(`${Math.round(box.width)}x${Math.round(box.height)} target ${label(control)}`);
+              }
+
+              if (document.querySelectorAll('h1').length !== 1) problems.push('not exactly one h1');
+              if (document.querySelectorAll('main').length !== 1) problems.push('not exactly one main');
+              const ids = [...document.querySelectorAll('[id]')].map(e => e.id);
+              ids.filter((id, i) => ids.indexOf(id) !== i).forEach(id => problems.push(`id ${id} is used twice`));
+              if (document.documentElement.scrollWidth > innerWidth) problems.push(`page is ${document.documentElement.scrollWidth}px wide on a ${innerWidth}px screen`);
+              return problems;
+            }
+            """);
+        problems.Should().BeEmpty("the {0} page must be usable by everyone", page);
+    }
+
+    private async Task OpenBrowserAsync(int width, int height, ColorScheme colors)
+    {
+        _context = await _fixture.Browser.NewContextAsync(new()
+        {
+            BaseURL = _fixture.Address,
+            ColorScheme = colors,
+            Locale = "en-GB",
+            TimezoneId = "Asia/Kolkata",
+            ViewportSize = new() { Width = width, Height = height }
+        });
+        _context.SetDefaultTimeout(15_000);
+        _page = await _context.NewPageAsync();
+    }
+
+    private async Task OpenAsync(string path)
+    {
+        var response = await _page.GotoAsync(path);
+        response!.Status.Should().Be(200, "the API serves the web client");
+    }
+
+    private async Task SignInAsync(string path)
+    {
+        await OpenAsync(path);
+        await SubmitSignInAsync();
+        await Expect(_page.GetByRole(AriaRole.Navigation)).ToBeVisibleAsync();
+    }
+
+    private async Task SubmitSignInAsync(string password = "Admin123!")
+    {
+        await _page.GetByLabel("User name").FillAsync("admin");
+        await _page.GetByLabel("Password").FillAsync(password);
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Sign in" }).ClickAsync();
+    }
+
+    private async Task FillDeviceAsync(string name, string id)
+    {
+        await _page.GetByLabel("Name", new() { Exact = true }).FillAsync(name);
+        await _page.GetByLabel("Device ID").FillAsync(id);
+        await _page.GetByLabel("Type").SelectOptionAsync(new SelectOptionValue { Label = "Light" });
+        await _page.GetByLabel("Room").FillAsync("Hall");
+        await _page.GetByLabel("Manufacturer").FillAsync("Acme");
+    }
+
+    private Task GoToAsync(string page) =>
+        _page.GetByRole(AriaRole.Navigation).GetByRole(AriaRole.Link, new() { Name = page, Exact = true }).ClickAsync();
+
+    private ILocator Heading(string name) => _page.GetByRole(AriaRole.Heading, new() { Name = name, Level = 1, Exact = true });
+
+    private Task<string> ThemeAsync() => _page.EvaluateAsync<string>("() => document.documentElement.dataset.theme");
+
+    private async Task<int> DeviceCountAsync()
+    {
+        using var client = await _fixture.SignedInHttpClientAsync();
+        return (await client.GetFromJsonAsync<JsonElement[]>("/api/Device"))!.Length;
+    }
+
+    private async Task<bool> LampIsActiveAsync()
+    {
+        using var client = await _fixture.SignedInHttpClientAsync();
+        return (await client.GetFromJsonAsync<JsonElement>("/api/Device/smart-light-01")).GetProperty("isActive").GetBoolean();
+    }
+
+    private async Task<JsonElement?> RuleAsync(string name)
+    {
+        using var client = await _fixture.SignedInHttpClientAsync();
+        var rules = await client.GetFromJsonAsync<JsonElement[]>("/api/Automation/rules");
+        return rules!.Cast<JsonElement?>().SingleOrDefault(r => r!.Value.GetProperty("name").GetString() == name);
+    }
+
+    private static async Task EventuallyAsync(Func<Task> check)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await check();
+                return;
+            }
+            catch (PlaywrightException) when (attempt < 3)
+            {
+            }
+        }
+    }
+
+    private async Task ScreenshotAsync(string name)
+    {
+        if (Environment.GetEnvironmentVariable("SCREENSHOT_DIRECTORY") is { Length: > 0 } directory)
+        {
+            await _page.ScreenshotAsync(new()
+            {
+                Path = Path.Combine(directory, Regex.Replace(name, "[^a-z0-9-]", "-") + ".png"),
+                FullPage = true
+            });
+        }
+    }
+}
