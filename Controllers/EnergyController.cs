@@ -127,26 +127,23 @@ public class EnergyController : ControllerBase
             var endDate = to ?? DateTime.UtcNow;
             var costPerKwh = 0.12m; // Default rate
 
-            var energyData = await _context.EnergyConsumptions
-                .AsNoTracking()
+            // One row per day leaves the database, however many readings there are.
+            // CostEstimate is a [NotMapped] alias of CalculatedCostAmount.
+            var dailyCosts = await _context.EnergyConsumptions
                 .Where(e => e.MeasurementTimestamp >= startDate && e.MeasurementTimestamp <= endDate)
-                .ToListAsync();
-
-            var totalCost = energyData.Sum(e => e.CostEstimate);
-            var totalConsumption = energyData.Sum(e => e.PowerConsumptionKilowattHours);
-            var avgCostPerKwh = totalConsumption != 0 ? totalCost / totalConsumption : costPerKwh;
-
-            // Daily cost breakdown
-            var dailyCosts = energyData
                 .GroupBy(e => e.MeasurementTimestamp.Date)
+                .OrderBy(g => g.Key)
                 .Select(g => new DailyCostBreakdown
                 {
                     Date = g.Key,
                     Consumption = g.Sum(e => e.PowerConsumptionKilowattHours),
-                    Cost = g.Sum(e => e.CostEstimate)
+                    Cost = g.Sum(e => e.CalculatedCostAmount)
                 })
-                .OrderBy(d => d.Date)
-                .ToList();
+                .ToListAsync(HttpContext.RequestAborted);
+
+            var totalCost = dailyCosts.Sum(d => d.Cost);
+            var totalConsumption = dailyCosts.Sum(d => d.Consumption);
+            var avgCostPerKwh = totalConsumption != 0 ? totalCost / totalConsumption : costPerKwh;
 
             // Generate optimization suggestions
             var suggestions = new List<CostOptimizationSuggestion>
@@ -177,6 +174,10 @@ public class EnergyController : ControllerBase
             _logger.LogInformation("Retrieved cost analysis for period {From} to {To}", startDate, endDate);
 
             return Ok(analysis);
+        }
+        catch (Exception) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            return StatusCode(StatusCodes.Status499ClientClosedRequest);
         }
         catch (Exception ex)
         {
