@@ -17,6 +17,7 @@ using Xunit;
 
 namespace NexusHome.IoT.Tests.Unit.Controllers;
 
+[Trait("Category", "Unit")]
 public class SmartDevicesControllerTests : IDisposable
 {
     private const string CallerId = "7";

@@ -9,6 +9,7 @@ using ISmartDeviceManager = NexusHome.IoT.Core.Services.Interfaces.ISmartDeviceM
 
 namespace NexusHome.IoT.Tests.Unit.Controllers;
 
+[Trait("Category", "Unit")]
 public class PredictionControllerTests
 {
     [Fact]
