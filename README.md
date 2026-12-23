@@ -1,9 +1,9 @@
 # NexusHome IoT
 
-A smart-home backend in .NET 8 that you can read end to end: device registry, energy reports, JWT login and MQTT commands in one ASP.NET Core project.
+A smart-home backend in .NET 10 that you can read end to end: device registry, energy reports, JWT login and MQTT commands in one ASP.NET Core project.
 
 [![CI](https://github.com/aaron-seq/NexusHome_IoT/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aaron-seq/NexusHome_IoT/actions/workflows/ci.yml)
-[![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4)](https://dotnet.microsoft.com/download/dotnet/8.0)
+[![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [Quickstart](#quickstart) · [What works today](#what-works-today) · [How it fits together](#how-it-fits-together) · [Alternatives](#alternatives) · [Roadmap](#roadmap) · [Docs](#documentation) · [Contributing](CONTRIBUTING.md)
@@ -13,7 +13,7 @@ A smart-home backend in .NET 8 that you can read end to end: device registry, en
 
 ## Quickstart
 
-You need the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). No database, broker or Docker is required. The shell version of step 3 also uses `curl` and `jq`. To skip installing anything, [open the repository in a Codespace](https://codespaces.new/aaron-seq/NexusHome_IoT).
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). No database, broker or Docker is required. The shell version of step 3 also uses `curl` and `jq`. To skip installing anything, [open the repository in a Codespace](https://codespaces.new/aaron-seq/NexusHome_IoT).
 
 **1. Build**
 
