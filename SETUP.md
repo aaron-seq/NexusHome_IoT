@@ -17,6 +17,7 @@ The API reads [appsettings.json](appsettings.json), environment-specific overrid
 | `DeviceConfiguration__MaxOfflineTimeMinutes` | Whole minutes, at least 1 (default 5). A device is online while its last report is at most this old, including one stamped slightly in the future; until its first report it is offline. Use at least twice the interval at which your devices report. Read at startup, and then applies to existing devices too. In Development, simulated readings count as reports, so a device that has reported once stays online. |
 | `Cors__AllowedOrigins` | Allowed browser origins; comma-separated values or indexed configuration entries. See [CorsOrigins](Infrastructure/Configuration/CorsOrigins.cs). |
 | `WeatherApi__ApiKey`, `BaseUrl`, `Location`, `Units` | Prefix each key with `WeatherApi__`. The current [weather provider](Infrastructure/Services/OpenWeatherMapProvider.cs) returns fixed sample data. |
+| `EnergyOptimization__EnableAutomaticOptimization`, `OptimizationIntervalMinutes` | Prefix each key with `EnergyOptimization__`. `false` stops the scheduled optimization worker, including its database queries. The interval is 1 to 1440 minutes, 5 by default; the API does not start with another value. `EnergyManagement__OptimizationIntervalMinutes`, which earlier versions read, is no longer used. The strategies are placeholders, so the worker changes nothing yet. |
 
 For a disposable local API session with no database file:
 

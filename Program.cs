@@ -331,6 +331,11 @@ builder.Services.AddHostedService<DeviceDataCollectionService>();
 builder.Services.AddHostedService<EnergyMonitoringBackgroundService>();
 builder.Services.AddHostedService<MaintenanceSchedulingService>();
 builder.Services.AddHostedService<AutomationRuleProcessorService>();
+builder.Services.AddOptions<EnergyOptimizationSettings>()
+    .BindConfiguration("EnergyOptimization")
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHostedService<EnergyOptimizationBackgroundService>();
 builder.Services.AddHostedService<PredictiveMaintenanceBackgroundService>();
 builder.Services.AddHostedService<MqttConnectionService>();
