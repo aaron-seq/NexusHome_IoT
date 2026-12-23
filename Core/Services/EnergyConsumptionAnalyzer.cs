@@ -82,7 +82,7 @@ public class EnergyConsumptionAnalyzer : IEnergyConsumptionAnalyzer
                 {
                     Timestamp = g.Key,
                     EnergyConsumedKwh = g.Sum(e => e.PowerConsumptionKilowattHours),
-                    AveragePowerWatts = g.Average(e => e.PowerConsumptionKilowattHours) * 1000
+                    AveragePowerWatts = AverageWatts(g)
                 }).ToList(),
             EnergyAggregationInterval.Daily => consumptionData
                 .GroupBy(e => e.MeasurementTimestamp.Date)
@@ -90,7 +90,7 @@ public class EnergyConsumptionAnalyzer : IEnergyConsumptionAnalyzer
                 {
                     Timestamp = g.Key,
                     EnergyConsumedKwh = g.Sum(e => e.PowerConsumptionKilowattHours),
-                    AveragePowerWatts = g.Average(e => e.PowerConsumptionKilowattHours) * 1000
+                    AveragePowerWatts = AverageWatts(g)
                 }).ToList(),
             _ => new List<TimeSeriesEnergyData>()
         };
@@ -101,9 +101,19 @@ public class EnergyConsumptionAnalyzer : IEnergyConsumptionAnalyzer
             AnalysisEndDate = endDateAnalysis,
             TotalEnergyConsumedKwh = totalEnergy,
             AverageDailyConsumptionKwh = totalDays > 0 ? totalEnergy / (decimal)totalDays : 0,
-            PeakPowerConsumptionWatts = consumptionData.Any() ? consumptionData.Max(e => e.PowerConsumptionKilowattHours) * 1000 : 0,
+            PeakPowerConsumptionWatts = consumptionData.Select(e => AverageWatts([e])).DefaultIfEmpty().Max(),
             TimeSeriesData = timeSeriesData
         };
+    }
+
+    /// <summary>
+    /// Energy divided by time. Legacy readings have no measured period, so their power is unknown.
+    /// </summary>
+    private static decimal AverageWatts(IEnumerable<DeviceEnergyConsumption> readings)
+    {
+        var measured = readings.Where(e => e.IntervalEnd != null).ToList();
+        var hours = (decimal)measured.Sum(e => (e.IntervalEnd!.Value - e.MeasurementTimestamp).TotalHours);
+        return hours > 0 ? measured.Sum(e => e.PowerConsumptionKilowattHours) * 1000 / hours : 0;
     }
 
     public async Task<EnergyCostAnalysis> CalculateEnergyCostsAsync(
@@ -163,9 +173,9 @@ public class EnergyConsumptionAnalyzer : IEnergyConsumptionAnalyzer
         {
             if (!device.EnergyConsumptionHistory.Any()) continue;
 
-            var avgConsumption = device.EnergyConsumptionHistory.Average(e => e.PowerConsumptionKilowattHours);
+            var averageWatts = AverageWatts(device.EnergyConsumptionHistory);
             var currentConsumption = device.CurrentPowerConsumption;
-            var deviation = avgConsumption > 0 ? Math.Abs((double)(currentConsumption - avgConsumption * 1000) / (double)(avgConsumption * 1000)) : 0;
+            var deviation = averageWatts > 0 ? Math.Abs((double)(currentConsumption - averageWatts) / (double)averageWatts) : 0;
 
             if (deviation > (1 - sensitivityThreshold))
             {
@@ -173,7 +183,7 @@ public class EnergyConsumptionAnalyzer : IEnergyConsumptionAnalyzer
                 {
                     DeviceIdentifier = device.UniqueDeviceIdentifier,
                     DetectionTimestamp = DateTime.UtcNow,
-                    ExpectedConsumptionWatts = avgConsumption * 1000,
+                    ExpectedConsumptionWatts = averageWatts,
                     ActualConsumptionWatts = currentConsumption,
                     DeviationPercentage = deviation * 100,
                     AnomalyDescription = $"Device {device.DeviceFriendlyName} shows {deviation * 100:F1}% deviation from normal consumption"
@@ -236,11 +246,11 @@ public class EnergyConsumptionAnalyzer : IEnergyConsumptionAnalyzer
         // Get historical data for prediction basis
         var historicalData = await context.EnergyConsumptions
             .AsNoTracking()
-            .Where(e => e.MeasurementTimestamp >= DateTime.UtcNow.AddDays(-30))
+            .Where(e => e.MeasurementTimestamp >= DateTime.UtcNow.AddDays(-30) && e.IntervalEnd != null)
             .ToListAsync(cancellationToken);
 
         var avgHourlyConsumption = historicalData.Any() 
-            ? historicalData.Average(e => e.PowerConsumptionKilowattHours) 
+            ? AverageWatts(historicalData) / 1000
             : 2.5m;
 
         var forecastData = new List<ForecastDataPoint>();

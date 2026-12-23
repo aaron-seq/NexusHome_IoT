@@ -5,6 +5,7 @@ using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
+using NexusHome.IoT.Infrastructure.Services;
 using NexusHome.IoT.Application.DTOs;
 
 namespace NexusHome.IoT.Controllers;
@@ -158,13 +159,20 @@ public class DeviceController : ControllerBase
     /// <summary>
     /// Submit device telemetry data
     /// </summary>
+    /// <remarks>
+    /// <c>powerConsumption</c> only updates the current power. Energy and cost are recorded from
+    /// <c>interval</c>: average watts from a start to an end. Sending the same interval again is safe,
+    /// and intervals may arrive late or leave gaps.
+    /// </remarks>
     /// <param name="request">Telemetry data</param>
     /// <returns>Acceptance confirmation</returns>
-    /// <response code="202">Telemetry accepted for processing</response>
+    /// <response code="202">Telemetry stored, now or by an earlier identical request</response>
     /// <response code="400">Invalid telemetry data</response>
+    /// <response code="409">The interval overlaps a different one of this device; nothing was changed</response>
     [HttpPost("telemetry")]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> SubmitTelemetry([FromBody] DeviceTelemetryRequest request)
     {
         if (!ModelState.IsValid)
@@ -182,25 +190,11 @@ public class DeviceController : ControllerBase
                 return BadRequest(new { error = $"Device {request.DeviceId} not found" });
             }
 
-            // Update device status
             _connectivity.RecordReport(device);
-            device.CurrentPowerConsumption = request.PowerConsumption ?? device.CurrentPowerConsumption;
-
-            // Create energy consumption record
-            var energyRecord = new DeviceEnergyConsumption
+            if (!await _context.SaveTelemetryAsync(device, request))
             {
-                SmartHomeDeviceId = device.Id,
-                PowerConsumptionKilowattHours = (request.PowerConsumption ?? 0) / 1000m,
-                VoltageReading = request.Voltage ?? 220m,
-                CurrentReading = request.Current ?? 0m,
-                FrequencyReading = request.Frequency ?? 50m,
-                PowerFactorReading = request.PowerFactor ?? 0.95m,
-                MeasurementTimestamp = DateTime.UtcNow,
-                CostEstimate = ((request.PowerConsumption ?? 0) / 1000m) * 0.12m
-            };
-
-            _context.EnergyConsumptions.Add(energyRecord);
-            await _context.SaveChangesAsync();
+                return Conflict(new { error = "The interval overlaps a different one of this device" });
+            }
 
             _logger.LogInformation("Telemetry received from device {DeviceId}", request.DeviceId);
 
@@ -253,6 +247,8 @@ public class DeviceController : ControllerBase
                 .Select(e => new EnergyConsumptionDto
                 {
                     Timestamp = e.MeasurementTimestamp,
+                    IntervalEnd = e.IntervalEnd,
+                    IsLegacy = e.IntervalEnd == null,
                     PowerConsumptionKwh = e.PowerConsumptionKilowattHours,
                     Voltage = e.VoltageReading,
                     Current = e.CurrentReading,

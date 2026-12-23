@@ -21,6 +21,23 @@ jobs:
     name: Build and test
     runs-on: ubuntu-latest
 
+    # The energy report tests also run on the production database engine.
+    # It lives only as long as this job, so the password protects nothing.
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: Ci-only-${{ github.run_id }}
+        ports:
+          - 127.0.0.1:1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P Ci-only-${{ github.run_id }} -C -Q 'SELECT 1' -b"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 24
+
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,6 +62,8 @@ jobs:
         run: dotnet build NexusHome.IoT.sln --configuration Release --no-restore
 
       - name: Test
+        env:
+          TEST_SQLSERVER_CONNECTION: Server=127.0.0.1;User=sa;Password=Ci-only-${{ github.run_id }};TrustServerCertificate=true
         run: >
           dotnet test NexusHome.IoT.sln
           --configuration Release
@@ -53,6 +72,9 @@ jobs:
           --logger "trx;LogFileName=test-results.trx"
           --collect:"XPlat Code Coverage"
           --results-directory ./coverage
+
+      - name: Show the energy report measurements
+        run: grep -hE "Cost report over|Timestamp index on" coverage/*.trx
 
       - name: Upload test results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

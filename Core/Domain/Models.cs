@@ -226,7 +226,7 @@ public class DeviceEnergyConsumption : BaseEntity
 {
     public int SmartHomeDeviceId { get; set; }
     
-    [Column(TypeName = "decimal(12,4)")]
+    [Column(TypeName = "decimal(18,10)")]
     public decimal PowerConsumptionKilowattHours { get; set; }
     
     [Column(TypeName = "decimal(10,4)")]
@@ -241,10 +241,19 @@ public class DeviceEnergyConsumption : BaseEntity
     [Column(TypeName = "decimal(8,2)")]
     public decimal FrequencyReading { get; set; }
     
-    [Column(TypeName = "decimal(12,2)")]
+    [Column(TypeName = "decimal(18,8)")]
     public decimal CalculatedCostAmount { get; set; }
     
+    /// <summary>
+    /// UTC start of the measured interval. For a legacy reading, when it arrived.
+    /// </summary>
     public DateTime MeasurementTimestamp { get; set; }
+    
+    /// <summary>
+    /// UTC end of the measured interval. Null marks a legacy reading: its energy was
+    /// stored as if its power had lasted an hour, however often the device reported.
+    /// </summary>
+    public DateTime? IntervalEnd { get; set; }
     
     public EnergySourceType EnergySource { get; set; }
     

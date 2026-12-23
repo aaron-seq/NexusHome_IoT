@@ -4,12 +4,15 @@ using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 
 namespace NexusHome.IoT.Infrastructure.Services;
 
 public class SmartDeviceManager : ISmartDeviceManager
 {
+    private static readonly JsonSerializerOptions TelemetryJson = new(JsonSerializerDefaults.Web);
+
     private readonly SmartHomeDbContext _context;
     private readonly ILogger<SmartDeviceManager> _logger;
     private readonly IMqttClientService _mqttService;
@@ -205,31 +208,28 @@ public class SmartDeviceManager : ISmartDeviceManager
             return;
         }
         
-        _connectivity.RecordReport(device);
-        
-        // Handle telemetry data (assuming dictionary or json element)
+        var telemetry = new DeviceTelemetryRequest { DeviceId = device.UniqueDeviceIdentifier };
         if (telemetryData is JsonElement json)
         {
-             // Try to extract power
-             if (json.TryGetProperty("power", out var powerProp))
-             {
-                 decimal power = powerProp.GetDecimal();
-                 device.CurrentPowerConsumption = power;
-                 
-                 _context.EnergyConsumptions.Add(new DeviceEnergyConsumption
-                 {
-                     SmartHomeDeviceId = device.Id,
-                     PowerConsumptionKilowattHours = power / 1000m,
-                     MeasurementTimestamp = DateTime.UtcNow,
-                     VoltageReading = 220, // Default or extract
-                     CurrentReading = power / 220,
-                     EnergySource = EnergySourceType.ElectricGrid,
-                     CalculatedCostAmount = (power / 1000m) * 0.15m 
-                 });
-             }
+            telemetry.PowerConsumption = json.TryGetProperty("power", out var power) ? power.GetDecimal() : null;
+            telemetry.Interval = json.TryGetProperty("interval", out var interval)
+                ? interval.Deserialize<TelemetryInterval>(TelemetryJson)
+                : null;
+            // The limits that the API applies to the same telemetry.
+            Validator.ValidateObject(telemetry, new ValidationContext(telemetry), validateAllProperties: true);
+            if (telemetry.Interval != null)
+            {
+                Validator.ValidateObject(telemetry.Interval, new ValidationContext(telemetry.Interval), validateAllProperties: true);
+            }
         }
         
-        await _context.SaveChangesAsync();
+        _connectivity.RecordReport(device);
+        if (!await _context.SaveTelemetryAsync(device, telemetry))
+        {
+            _logger.LogWarning("Telemetry of device {DeviceId} was not saved: its interval overlaps a different one", device.UniqueDeviceIdentifier);
+            return;
+        }
+
         _logger.LogDebug("Telemetry processed for device {DeviceId}", device.UniqueDeviceIdentifier);
     }
 }

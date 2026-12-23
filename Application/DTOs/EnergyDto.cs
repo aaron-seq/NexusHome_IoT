@@ -7,6 +7,12 @@ public class EnergyConsumptionSummaryDto
 {
     public decimal TotalConsumption { get; set; }
     
+    /// <summary>
+    /// The part of the total from legacy readings, which have no measured period. It is
+    /// usually too high, because each was counted as an hour.
+    /// </summary>
+    public decimal LegacyConsumption { get; set; }
+    
     public decimal AverageConsumption { get; set; }
     
     public decimal PeakConsumption { get; set; }
@@ -47,6 +53,12 @@ public class EnergyCostAnalysisDto
 {
     public decimal TotalCost { get; set; }
     
+    /// <summary>
+    /// The part of the total from legacy readings, which have no measured period. It is
+    /// usually too high, because each was counted as an hour.
+    /// </summary>
+    public decimal LegacyCost { get; set; }
+    
     public decimal AverageCostPerKwh { get; set; }
     
     public List<DailyCostBreakdown> DailyCosts { get; set; } = new();
@@ -64,6 +76,11 @@ public class DailyCostBreakdown
     public DateTime Date { get; set; }
     public decimal Consumption { get; set; }
     public decimal Cost { get; set; }
+
+    /// <summary>
+    /// The part of the cost from legacy readings, which have no measured period
+    /// </summary>
+    public decimal LegacyCost { get; set; }
 }
 
 /// <summary>
@@ -81,13 +98,43 @@ public class CostOptimizationSuggestion
 /// </summary>
 public class EnergyForecastDto
 {
+    /// <summary>
+    /// False when there is too little recent history to predict from
+    /// </summary>
+    public bool HasSufficientData { get; set; }
+
+    /// <summary>
+    /// Empty without sufficient data
+    /// </summary>
     public List<ForecastDataPoint> Forecast { get; set; } = new();
     
     public int HoursAhead { get; set; }
     
-    public decimal PredictedConsumption { get; set; }
+    /// <summary>
+    /// Total for all hours, or null without sufficient data
+    /// </summary>
+    public decimal? PredictedConsumption { get; set; }
     
-    public decimal ConfidenceLevel { get; set; }
+    /// <summary>
+    /// How the prediction is made
+    /// </summary>
+    public string Method { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Whole UTC hours that the prediction is based on
+    /// </summary>
+    public DatePeriod BaselinePeriod { get; set; } = new();
+
+    /// <summary>
+    /// How many hours of the baseline period any device measured, at least in part
+    /// </summary>
+    public int HoursWithReadings { get; set; }
+
+    /// <summary>
+    /// How many devices with measured intervals in the baseline period are not in the
+    /// prediction, because the intervals cover too little of the time
+    /// </summary>
+    public int DevicesLeftOut { get; set; }
     
     public DateTime GeneratedAt { get; set; }
 }
@@ -99,6 +146,4 @@ public class ForecastDataPoint
 {
     public DateTime Timestamp { get; set; }
     public decimal PredictedConsumption { get; set; }
-    public decimal LowerBound { get; set; }
-    public decimal UpperBound { get; set; }
 }
