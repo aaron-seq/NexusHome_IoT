@@ -21,7 +21,7 @@ public sealed class SecurityDefaultsTests : IClassFixture<SmartDeviceWebApplicat
         _factory = factory.WithWebHostBuilder(builder => builder.UseSetting("Security:UseHttpsRedirection", "false"));
 
     [Fact]
-    public async Task EveryEndpointExceptLoginAndHealth_RejectsAnonymousRequests()
+    public async Task EveryEndpointExceptSignInSignOutAndHealth_RejectsAnonymousRequests()
     {
         using var client = _factory.CreateClient();
         var open = new List<string>();
@@ -38,7 +38,8 @@ public sealed class SecurityDefaultsTests : IClassFixture<SmartDeviceWebApplicat
             }
         }
 
-        open.Should().BeEquivalentTo("POST /api/v1/Auth/login", "GET /health/live", "GET /health/ready");
+        // Refreshing answers a missing cookie with 401 as well.
+        open.Should().BeEquivalentTo("POST /api/v1/Auth/login", "POST /api/v1/Auth/logout", "GET /health/live", "GET /health/ready");
     }
 
     [Fact]

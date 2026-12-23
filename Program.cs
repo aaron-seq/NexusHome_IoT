@@ -1,7 +1,10 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.StaticFiles;
@@ -119,6 +122,7 @@ builder.Services.AddDbContext<SmartHomeDbContext>(options =>
 var jwtSettings = builder.Configuration.GetSection("JwtAuthentication").Get<JwtAuthenticationSettings>()
     ?? new JwtAuthenticationSettings();
 
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -269,7 +273,27 @@ builder.Services.AddRateLimiter(options =>
         limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
         limiterOptions.QueueLimit = 100;
     });
+
+    // For signing in, refreshing and changing a password. Each client address has
+    // its own allowance for each of them, so nobody can use up someone else's.
+    options.AddPolicy("AttemptLimiter", http => RateLimitPartition.GetFixedWindowLimiter(
+        (ClientNetwork(http.Connection.RemoteIpAddress), http.GetEndpoint()?.DisplayName),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("RateLimit:AttemptsPerAddress", 10),
+            Window = TimeSpan.FromMinutes(1)
+        }));
 });
+
+// The same attempts per account, whatever the address. AuthController uses it
+// once it knows the account. Higher than the limit per address, so that one
+// client alone cannot lock a user out.
+builder.Services.AddSingleton(_ => PartitionedRateLimiter.Create<string, string>(account =>
+    RateLimitPartition.GetFixedWindowLimiter(account, _ => new FixedWindowRateLimiterOptions
+    {
+        PermitLimit = builder.Configuration.GetValue("RateLimit:AttemptsPerAccount", 30),
+        Window = TimeSpan.FromMinutes(1)
+    })));
 
 // ---------------------------------------------------------------------------
 // Health checks
@@ -393,12 +417,21 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapControllers().RequireRateLimiting("StandardApiLimiter");
+app.MapControllers().Add(endpoint =>
+{
+    // RequireRateLimiting would override the attribute of an action that has its own limit.
+    if (!endpoint.Metadata.OfType<EnableRateLimitingAttribute>().Any())
+    {
+        endpoint.Metadata.Add(new EnableRateLimitingAttribute("StandardApiLimiter"));
+    }
+});
 
-app.MapHub<SmartDeviceStatusHub>("/hubs/deviceStatus");
-app.MapHub<EnergyMonitoringHub>("/hubs/energy");
-app.MapHub<SystemNotificationHub>("/hubs/notifications");
-app.MapHub<MaintenanceAlertHub>("/hubs/maintenance");
+// Otherwise a connection stays open after the sign-in behind it has ended.
+Action<HttpConnectionDispatcherOptions> closeWithToken = options => options.CloseOnAuthenticationExpiration = true;
+app.MapHub<SmartDeviceStatusHub>("/hubs/deviceStatus", closeWithToken);
+app.MapHub<EnergyMonitoringHub>("/hubs/energy", closeWithToken);
+app.MapHub<SystemNotificationHub>("/hubs/notifications", closeWithToken);
+app.MapHub<MaintenanceAlertHub>("/hubs/maintenance", closeWithToken);
 
 // Liveness must not depend on external systems, otherwise a transient database
 // outage causes the orchestrator to kill an otherwise healthy container.
@@ -411,6 +444,17 @@ app.MapHealthChecks("/health/ready").AllowAnonymous();
 await InitializeDatabaseAsync(app);
 
 await app.RunAsync();
+
+// An IPv6 client usually owns a whole /64 network, so its addresses count as one.
+static string ClientNetwork(IPAddress? address)
+{
+    if (address is { AddressFamily: AddressFamily.InterNetworkV6, IsIPv4MappedToIPv6: false })
+    {
+        return Convert.ToHexString(address.GetAddressBytes(), 0, 8);
+    }
+
+    return address?.MapToIPv4().ToString() ?? "unknown";
+}
 
 static async Task InitializeDatabaseAsync(WebApplication app)
 {

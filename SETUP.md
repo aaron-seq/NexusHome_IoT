@@ -11,7 +11,8 @@ The API reads [appsettings.json](appsettings.json), environment-specific overrid
 | `Database__Provider` | `SqlServer`, `Sqlite`, or `InMemory`; Development selects SQLite. |
 | `ConnectionStrings__DefaultConnection` | Provider-specific database connection string. Use `localhost` for host SQL Server and `sqlserver` inside Compose. |
 | `ConnectionStrings__Redis` | Optional Redis connection for device shadows and the SignalR backplane. Empty means local SignalR and disabled shadow persistence. |
-| `JwtAuthentication__SecretKey`, `Issuer`, `Audience`, `ExpirationMinutes` | Prefix each key with `JwtAuthentication__`. Supply a private signing key of at least 32 characters outside Development; examples from this repository are refused. Without one, Development uses a random key, so sign in again after a restart. |
+| `JwtAuthentication__SecretKey`, `Issuer`, `Audience`, `ExpirationMinutes`, `RefreshTokenExpirationDays` | Prefix each key with `JwtAuthentication__`. Supply a private signing key of at least 32 characters outside Development; examples from this repository are refused. Without one, Development uses a random key, so sign in or refresh again after a restart. Access tokens last 15 minutes, or 60 in Development. A sign-in ends after 7 days without a refresh. |
+| `RateLimit__AttemptsPerAddress`, `AttemptsPerAccount` | Prefix each key with `RateLimit__`. How often per minute one client address (10) and all clients together for one account (30) may each sign in, refresh and change a password. The API reads `X-Forwarded-For` only from a proxy on the same machine; clients behind any other proxy count as one address. |
 | `InitialAdmin__Password`, `Username`, `Email` | Prefix each key with `InitialAdmin__`. Creates the [first administrator](#first-administrator) while no user accounts exist. |
 | `MqttBroker__Host`, `Port`, `Username`, `Password`, `UseTls` | Prefix each key with `MqttBroker__`; match the broker's authentication and transport. With `UseTls`, the computer or container that runs the API must trust the broker's certificate, which is not checked for revocation; TLS brokers usually listen on 8883. |
 | `Cors__AllowedOrigins` | Allowed browser origins; comma-separated values or indexed configuration entries. See [CorsOrigins](Infrastructure/Configuration/CorsOrigins.cs). |
@@ -31,7 +32,9 @@ For persistent local development, use the README command, which loads the SQLite
 
 Open [Swagger](http://localhost:5000/swagger), [liveness](http://localhost:5000/health/live), and [readiness](http://localhost:5000/health/ready). Development seeding creates `admin` / `Admin123!` if no users exist. These are public demo credentials: use them only in an isolated development environment and never expose that account publicly.
 
-Login with `POST /api/v1/Auth/login` and a JSON body containing `username` and `password`. Add the returned token to Swagger's authorization field or send `Authorization: Bearer <token>`. The [login handler](API/Controllers/AuthController.cs) verifies BCrypt hashes. Token refresh/session limitations remain ([#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37)). See the [route table](docs/ARCHITECTURE.md#http-and-real-time-contracts) for the two API route families.
+Login with `POST /api/v1/Auth/login` and a JSON body containing `username` and `password`. Add the returned token to Swagger's authorization field or send `Authorization: Bearer <token>`. The [login handler](API/Controllers/AuthController.cs) verifies BCrypt hashes. See the [route table](docs/ARCHITECTURE.md#http-and-real-time-contracts) for the two API route families.
+
+Login also sets the cookie `nexushome-refresh`, which scripts cannot read. Before the access token expires, send `POST /api/v1/Auth/refresh` without a body to get a new access token and a new cookie; `POST /api/v1/Auth/logout` ends the sign-in. Each cookie works once, and using an old one ends the sign-in, so browser tabs must take turns. The cookie is sent only to paths spelled exactly `/api/v1/Auth`. Only a client served from the API's own origin is supported for refreshing. With curl, use the same file for `--cookie` and `--cookie-jar`.
 
 ### First administrator
 
@@ -43,13 +46,15 @@ Outside Development no account and no demo data are created for you. On the firs
 | `InitialAdmin__Username` | `admin` |
 | `InitialAdmin__Email` | `admin@nexushome.local` |
 
-The API creates one `Administrator` and never logs the password. The settings are read only while the `Users` table is empty, so later restarts ignore them; remove `InitialAdmin__Password` once you have signed in. There is no endpoint yet for changing a password or adding more users.
+The API creates one `Administrator` and never logs the password. The settings are read only while the `Users` table is empty, so later restarts ignore them; remove `InitialAdmin__Password` once you have signed in. There is no endpoint yet for adding more users.
+
+To change your own password, send `currentPassword` and `newPassword` to `POST /api/v1/Auth/change-password` with your token. The new password needs at least 12 characters and at most 72 bytes. The change ends your other sign-ins: they cannot refresh, and an access token they already hold stops working within 15 minutes (60 in Development).
 
 ## Database provisioning
 
 [Program.cs](Program.cs) initializes the database before starting the listener: SQL Server applies the checked-in [migrations](Infrastructure/Data/Migrations), while SQLite and InMemory call `EnsureCreated`. [DatabaseSeeder](Infrastructure/Data/DatabaseSeeder.cs) inserts demo entities and the demo administrator only in Development. Initialization errors are logged; check readiness as well as liveness.
 
-`EnsureCreated` does not upgrade an existing SQLite schema. Review a provider-specific upgrade/backup plan before changing persisted models ([#40](https://github.com/aaron-seq/NexusHome_IoT/issues/40)). Do not reset databases or delete `.db` files as routine cleanup.
+`EnsureCreated` does not upgrade an existing SQLite schema. Review a provider-specific upgrade/backup plan before changing persisted models ([#40](https://github.com/aaron-seq/NexusHome_IoT/issues/40)). Do not reset databases or delete `.db` files as routine cleanup. A SQLite file from before refresh tokens has no `UserSessions` table, so signing in fails; start with a new file name in `ConnectionStrings__DefaultConnection` and keep the old file.
 
 For deliberate SQL Server schema work, install a `dotnet-ef` tool version matching the project's EF version and specify the target project:
 
