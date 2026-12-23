@@ -94,13 +94,12 @@ public class SmartDevicesControllerTests : IDisposable
     [Fact]
     public async Task RegisterDeviceAsync_IgnoresServerManagedFieldsInTheRequest()
     {
-        var sentUpdatedAt = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var device = Device("new-device", "New Name");
         device.Id = 777;
         device.CreatedByUserId = "someone-else";
         device.ModifiedByUserId = "someone-else";
         device.RowVersion = [1, 2, 3];
-        device.UpdatedAt = sentUpdatedAt;
+        device.UpdatedAt = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         device.EnergyConsumptionHistory.Add(new DeviceEnergyConsumption());
         device.MaintenanceHistory.Add(new DeviceMaintenanceRecord());
         device.GeneratedAlerts.Add(new DeviceAlert());
@@ -116,7 +115,7 @@ public class SmartDevicesControllerTests : IDisposable
         stored.CreatedByUserId.Should().Be(CallerId);
         stored.ModifiedByUserId.Should().BeNull();
         stored.RowVersion.Should().BeEmpty();
-        stored.UpdatedAt.Should().BeAfter(sentUpdatedAt);
+        stored.UpdatedAt.Should().Be(stored.CreatedAt);
         (await _context.EnergyConsumptions.CountAsync()).Should().Be(0);
         (await _context.MaintenanceRecords.CountAsync()).Should().Be(0);
         (await _context.DeviceAlerts.CountAsync()).Should().Be(0);

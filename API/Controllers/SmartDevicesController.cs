@@ -55,7 +55,6 @@ public class SmartDevicesController : ControllerBase
         device.CreatedByUserId = User.FindFirst("id")?.Value;
         device.ModifiedByUserId = null;
         device.RowVersion = [];
-        device.UpdatedAt = DateTime.UtcNow;
         device.EnergyConsumptionHistory = [];
         device.MaintenanceHistory = [];
         device.GeneratedAlerts = [];

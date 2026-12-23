@@ -53,6 +53,7 @@ public class SmartDeviceManager : ISmartDeviceManager
     public async Task<SmartHomeDevice> AddDeviceAsync(SmartHomeDevice device)
     {
         device.CreatedAt = DateTime.UtcNow;
+        device.UpdatedAt = device.CreatedAt;
         device.IsActive = true;
         
         _context.SmartDevices.Add(device);
