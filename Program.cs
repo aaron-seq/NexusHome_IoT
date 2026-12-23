@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -402,11 +401,10 @@ app.Use((context, next) =>
     return next(context);
 });
 // ponytail: files are sent uncompressed, MapStaticAssets sends the smaller copies from .NET 9 on
-var clientFileTypes = new FileExtensionContentTypeProvider();
-clientFileTypes.Mappings[".dat"] = "application/octet-stream";
 app.UseStaticFiles(new StaticFileOptions
 {
-    ContentTypeProvider = clientFileTypes,
+    // The client cannot start without its .dat and, after a plain build, .pdb files.
+    ServeUnknownFileTypes = true,
     // Browsers ask whether a file changed, so an update never mixes old and new ones.
     OnPrepareResponse = file => file.Context.Response.Headers.CacheControl = "no-cache"
 });

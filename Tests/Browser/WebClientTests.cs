@@ -40,12 +40,12 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
             (await anonymous.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Unauthorized, "{0} is not a page", path);
         }
 
-        (await anonymous.GetAsync("/api/v1/Auth/login")).StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
         (await anonymous.GetStringAsync("/health/live")).Should().Be("Healthy");
         (await anonymous.GetStringAsync("/swagger/index.html")).Should().Contain("swagger-ui");
 
         using var signedIn = await _fixture.SignedInHttpClientAsync();
         (await signedIn.GetAsync("/api/nothing")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await signedIn.GetAsync("/api/v1/Auth/login")).StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
     }
 
     [Fact]
