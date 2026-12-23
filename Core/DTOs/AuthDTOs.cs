@@ -5,6 +5,7 @@ namespace NexusHome.IoT.Core.DTOs;
 
 public class LoginRequestDto
 {
+    [StringLength(100)]
     public string Username { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
 }
