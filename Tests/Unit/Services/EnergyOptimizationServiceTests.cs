@@ -65,7 +65,7 @@ public class EnergyOptimizationServiceTests : IDisposable
             .WithParameterName("serviceProvider");
     }
 
-    [Fact(Skip = "Asserts behaviour the service under test does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Asserts behaviour the service under test does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Unit")]
     [Trait("Component", "EnergyOptimization")]
     public void Constructor_WithNullLogger_ShouldThrowArgumentNullException()

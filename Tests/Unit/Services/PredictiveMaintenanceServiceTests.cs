@@ -47,7 +47,7 @@ public class PredictiveMaintenanceServiceTests : IDisposable
 
     #region PredictMaintenanceNeedsAsync Tests
 
-    [Fact(Skip = "Asserts behaviour the service under test does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Asserts behaviour the service under test does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Unit")]
     [Trait("Component", "PredictiveMaintenance")]
     public async Task PredictMaintenanceNeedsAsync_WithValidDevice_ShouldReturnPrediction()
@@ -85,7 +85,7 @@ public class PredictiveMaintenanceServiceTests : IDisposable
             .WithMessage($"*{nonExistentDeviceId}*not found*");
     }
 
-    [Fact(Skip = "Asserts behaviour the service under test does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Asserts behaviour the service under test does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Unit")]
     [Trait("Component", "PredictiveMaintenance")]
     public async Task PredictMaintenanceNeedsAsync_WhenErrorOccurs_ShouldLogAndRethrow()

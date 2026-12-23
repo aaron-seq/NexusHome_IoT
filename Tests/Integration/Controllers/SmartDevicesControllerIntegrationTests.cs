@@ -43,7 +43,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         SeedTestDatabase().GetAwaiter().GetResult();
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task GetAllDevices_WithNoFilters_ShouldReturnPaginatedDeviceList()
@@ -76,7 +76,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Retrieved {paginatedResult.Items.Count} devices out of {paginatedResult.TotalCount} total");
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task GetAllDevices_WithCategoryFilter_ShouldReturnFilteredDevices()
@@ -99,7 +99,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Filtered results: {paginatedResult.Items.Count} lighting devices found");
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task GetDeviceById_WithValidId_ShouldReturnDeviceDetails()
@@ -126,7 +126,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Retrieved device: {deviceResponse.FriendlyName} ({deviceResponse.DeviceIdentifier})");
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task GetDeviceById_WithInvalidId_ShouldReturnNotFound()
@@ -147,7 +147,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Correctly returned 404 for non-existent device: {nonExistentDeviceId}");
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task RegisterDevice_WithValidData_ShouldCreateDeviceAndReturnCreated()
@@ -186,7 +186,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Successfully created device: {createdDevice.FriendlyName} with ID {createdDevice.Id}");
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task RegisterDevice_WithDuplicateId_ShouldReturnConflict()
@@ -210,7 +210,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Correctly rejected duplicate device ID: {existingDevice.UniqueDeviceIdentifier}");
     }
 
-    [Theory(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Theory(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [InlineData("", "Device identifier is required")]
     [InlineData("ab", "Device identifier must be between 3 and 100 characters")]
     [InlineData("device with spaces", "Device identifier must start and end with alphanumeric characters")]
@@ -236,7 +236,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Validation correctly rejected invalid device ID '{invalidDeviceId}': {expectedErrorMessage}");
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task UpdateDevice_WithValidData_ShouldUpdateDeviceAndReturnOk()
@@ -277,7 +277,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Successfully updated device: {updatedDevice.FriendlyName}");
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task UpdateDevice_WithNonExistentId_ShouldReturnNotFound()
@@ -301,7 +301,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Correctly returned 404 for non-existent device update: {nonExistentDeviceId}");
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task DeleteDevice_WithOfflineDevice_ShouldDeleteAndReturnNoContent()
@@ -329,7 +329,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Successfully deleted offline device: {testDevice.DeviceFriendlyName}");
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task DeleteDevice_WithOnlineDeviceWithoutForce_ShouldReturnConflict()
@@ -360,7 +360,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Correctly prevented deletion of online device: {testDevice.DeviceFriendlyName}");
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task DeleteDevice_WithOnlineDeviceWithForce_ShouldDeleteAndReturnNoContent()
@@ -388,7 +388,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Successfully force-deleted online device: {testDevice.DeviceFriendlyName}");
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task SendDeviceCommand_WithValidCommand_ShouldReturnAccepted()
@@ -438,7 +438,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Successfully queued command {commandRequest.CommandType} for device {testDevice.DeviceFriendlyName}");
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task SendDeviceCommand_WithOfflineDevice_ShouldReturnServiceUnavailable()
@@ -473,7 +473,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Correctly rejected command for offline device: {testDevice.DeviceFriendlyName}");
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task SubmitDeviceTelemetry_WithValidData_ShouldReturnAccepted()
@@ -521,7 +521,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SmartDeviceW
         _testOutputHelper.WriteLine($"Successfully processed telemetry for device {testDevice.DeviceFriendlyName}");
     }
 
-    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Specifies SmartDevices API behaviour (pagination, filtering, conflict handling, telemetry and command endpoints) that SmartDevicesController does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task SubmitDeviceTelemetry_WithNonExistentDevice_ShouldReturnNotFound()

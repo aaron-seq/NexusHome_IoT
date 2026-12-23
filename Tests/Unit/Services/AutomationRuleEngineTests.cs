@@ -179,7 +179,7 @@ public class AutomationRuleEngineTests : IDisposable
 
     #region ExecuteRuleAsync Tests
 
-    [Fact(Skip = "Asserts behaviour the service under test does not implement yet. See AUDIT.md 'Known limitations'.")]
+    [Fact(Skip = "Asserts behaviour the service under test does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
     [Trait("Category", "Unit")]
     [Trait("Component", "AutomationRuleEngine")]
     public async Task ExecuteRuleAsync_WithValidRuleId_ShouldExecuteRule()
