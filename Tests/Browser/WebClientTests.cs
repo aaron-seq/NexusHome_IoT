@@ -95,6 +95,103 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         refreshes.Should().Be(1);
     }
 
+    // Browsers have no locks on a plain HTTP address, so the sign-out cannot wait for the refresh there.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task SignOut_IsNotUndoneByARefreshInFlight(bool browserHasLocks, bool inAnotherTab)
+    {
+        if (!browserHasLocks)
+        {
+            await _context.AddInitScriptAsync("Object.defineProperty(navigator, 'locks', { value: undefined })");
+        }
+
+        await SignInAsync("/");
+        var signOutTab = _page;
+        if (inAnotherTab)
+        {
+            signOutTab = await _context.NewPageAsync();
+            await signOutTab.GotoAsync("/account");
+            await Expect(signOutTab.GetByRole(AriaRole.Button, new() { Name = "Sign out" })).ToBeVisibleAsync();
+        }
+
+        // The server has already renewed the session, but its answer is still on the way.
+        var renewed = new TaskCompletionSource();
+        var deliver = new TaskCompletionSource();
+        var delivered = new TaskCompletionSource();
+        await _page.RouteAsync("**/api/v1/Auth/refresh", async route =>
+        {
+            var answer = await route.FetchAsync();
+            renewed.TrySetResult();
+            await deliver.Task;
+            await route.FulfillAsync(new() { Response = answer });
+            delivered.TrySetResult();
+        });
+        await _page.RouteAsync("**/api/Automation/rules", route => route.FulfillAsync(new() { Status = 401 }));
+        await GoToAsync("Rules");
+        await renewed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        if (!inAnotherTab)
+        {
+            await _page.GetByRole(AriaRole.Link, new() { Name = "Account" }).ClickAsync();
+        }
+
+        await signOutTab.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
+        if (!browserHasLocks)
+        {
+            await Expect(Heading("Sign in")).ToBeVisibleAsync();
+        }
+
+        deliver.SetResult();
+        await delivered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await Expect(Heading("Sign in")).ToBeVisibleAsync();
+        await _page.WaitForTimeoutAsync(500);
+        await Expect(Heading("Sign in")).ToBeVisibleAsync();
+        await _page.UnrouteAllAsync();
+        await _page.ReloadAsync();
+        await Expect(Heading("Sign in")).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task Refresh_ForAnotherUserEndsTheSessionAndSendsNothingInTheirName()
+    {
+        await SignInAsync("/devices");
+        await Expect(_page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToBeVisibleAsync();
+        await _page.RouteAsync("**/api/v1/Auth/refresh", AnswerAsSomeoneElseAsync);
+        var commands = 0;
+        await _page.RouteAsync("**/toggle", route =>
+        {
+            commands++;
+            return route.FulfillAsync(new() { Status = 401 });
+        });
+
+        await _page.GetByRole(AriaRole.Switch, new() { Name = Lamp }).ClickAsync();
+
+        await Expect(Heading("Sign in")).ToBeVisibleAsync();
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Someone else signed in");
+        await Expect(_page.GetByText(Lamp)).ToHaveCountAsync(0);
+        commands.Should().Be(1, "the command belongs to the first user");
+    }
+
+    [Fact]
+    public async Task SignIn_AsAnotherUserEndsTheSessionInOtherTabs()
+    {
+        await SignInAsync("/devices");
+        await Expect(_page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToBeVisibleAsync();
+        var firstTab = _page;
+        _page = await _context.NewPageAsync();
+        await _page.RouteAsync("**/api/v1/Auth/refresh", route => route.FulfillAsync(new() { Status = 401 }));
+        await _page.RouteAsync("**/api/v1/Auth/login", AnswerAsSomeoneElseAsync);
+
+        await SignInAsync("/account");
+
+        await Expect(_page.GetByText("Signed in as someone-else")).ToBeVisibleAsync();
+        await Expect(firstTab.GetByRole(AriaRole.Alert)).ToContainTextAsync("Someone else signed in");
+        await Expect(firstTab.GetByText(Lamp)).ToHaveCountAsync(0);
+    }
+
     [Fact]
     public async Task Password_CanBeChanged()
     {
@@ -550,6 +647,17 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByLabel("Type").SelectOptionAsync(new SelectOptionValue { Label = "Light" });
         await _page.GetByLabel("Room").FillAsync("Hall");
         await _page.GetByLabel("Manufacturer").FillAsync("Acme");
+    }
+
+    // Development has only one account, so the real answer gets another name.
+    private static async Task AnswerAsSomeoneElseAsync(IRoute route)
+    {
+        var answer = await route.FetchAsync();
+        await route.FulfillAsync(new()
+        {
+            Response = answer,
+            Body = Regex.Replace(await answer.TextAsync(), "\"username\":\"[^\"]*\"", "\"username\":\"someone-else\"")
+        });
     }
 
     private Task GoToAsync(string page) =>
