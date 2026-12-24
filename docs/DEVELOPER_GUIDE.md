@@ -13,7 +13,7 @@ dotnet test NexusHome.IoT.sln --configuration Release --no-build
 dotnet format NexusHome.IoT.sln --verify-no-changes --no-restore
 ```
 
-The [quickstart workflow](../.github/workflows/quickstart.yml) runs the README quickstart on Linux and Windows, so change both together. It also starts the Compose stack in Production and signs in as the first administrator. The [.github/workflows/ci.yml](../.github/workflows/ci.yml) workflow builds the solution (API, tests and Blazor client), runs tests with coverage, audits dependencies, builds and probes the API image, and scans the repository. Formatting is a local check; CI does not currently run it or enforce a coverage threshold. Report existing warnings and documented skips separately from regressions.
+The [quickstart workflow](../.github/workflows/quickstart.yml) runs the README quickstart on Linux and Windows, so change both together. It also starts the Compose stack in Production and signs in as the first administrator. The [.github/workflows/ci.yml](../.github/workflows/ci.yml) workflow builds the solution (API, tests and Blazor client), runs tests with coverage, checks the format, audits dependencies, builds and probes the API image, and scans the repository. There is no coverage threshold.
 
 Tests have no `Category` traits. Use their namespaces to select a subset:
 

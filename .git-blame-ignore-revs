@@ -1,0 +1,3 @@
+# Only the output of dotnet format (#72). To leave it out of a local git blame:
+# git config blame.ignoreRevsFile .git-blame-ignore-revs
+687dfe4d06f775c059e382b1195b8d5d8ad93cab

@@ -86,6 +86,23 @@ jobs:
           name: test-results
           path: ./coverage
 
+  formatting:
+    name: Formatting
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Restore
+        run: dotnet restore NexusHome.IoT.sln
+      # To fix a failure, run the command without --verify-no-changes.
+      - name: Check the format
+        run: dotnet format NexusHome.IoT.sln --verify-no-changes --no-restore
+
   dependency-audit:
     name: Dependency vulnerability audit
     runs-on: ubuntu-latest
