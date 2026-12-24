@@ -175,6 +175,27 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task DatabaseThatIsNotUpgraded_IsLeftAlone(string provider)
+    {
+        await using var database = new Database(provider);
+        await using (await database.StartAsync())
+        {
+            await database.AddAsync(Meter, Hours(1));
+        }
+
+        // The next start runs this migration again, which fails because its table exists.
+        await database.ExecuteAsync("DELETE FROM __EFMigrationsHistory WHERE MigrationId LIKE '%AddUserSessions'");
+        await using var app = await database.StartAsync(days: 30, dryRun: false, signIn: false);
+        using var client = app.CreateClient();
+        (await client.GetAsync("/health/ready")).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        await Task.Delay(TimeSpan.FromSeconds(3));
+
+        using var all = new AssertionScope();
+        (await database.ReadAsync(Meter)).Should().HaveCount(60);
+        app.Log.Lines.Should().NotContain(line => line.StartsWith("Energy retention"));
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
     public async Task DryRun_IsTheDefaultAndOnlyReports(string provider)
     {
         await using var database = new Database(provider);
@@ -440,7 +461,7 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
             : $"Data Source={_file}";
 
         public async Task<App> StartAsync(int? days = null, bool? dryRun = null, Action<IServiceCollection>? configure = null,
-            Dictionary<string, string>? settings = null)
+            Dictionary<string, string>? settings = null, bool signIn = true)
         {
             settings ??= [];
             settings["Database:Provider"] = provider;
@@ -457,7 +478,11 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
             }
 
             var app = new App(settings, configure);
-            await app.SignInAsync(_adminPassword);
+            if (signIn)
+            {
+                await app.SignInAsync(_adminPassword);
+            }
+
             return app;
         }
 
@@ -497,6 +522,12 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
                 $"230, 4, 0.95, 50, 0, 0, 0, {{0}}, {{0}}, 1 FROM SmartDevices devices CROSS JOIN {minutes} minutes " +
                 "WHERE devices.UniqueDeviceIdentifier LIKE 'meter-%' ORDER BY minutes.i, devices.Id";
             await context.Database.ExecuteSqlRawAsync(sql, start);
+        }
+
+        public async Task ExecuteAsync(string sql)
+        {
+            await using var context = CreateContext();
+            await context.Database.ExecuteSqlRawAsync(sql);
         }
 
         public async Task<List<DeviceEnergyConsumption>> ReadAsync(string deviceId)
@@ -584,6 +615,11 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
             SqliteConnection.ClearAllPools();
             await using var context = CreateContext();
             await context.Database.EnsureDeletedAsync();
+            // The API copies a SQLite file before it upgrades it.
+            foreach (var copy in Directory.GetFiles(Path.GetTempPath(), $"{Path.GetFileNameWithoutExtension(_file)}.before-*"))
+            {
+                File.Delete(copy);
+            }
         }
     }
 
