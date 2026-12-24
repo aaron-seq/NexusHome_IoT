@@ -7,7 +7,7 @@
 | Area | Responsibility and entry points |
 | --- | --- |
 | API | [Program.cs](../Program.cs) wires DI, JWT policies, CORS, middleware, controllers, hubs, and hosted services. Controllers exist in both `API/Controllers/` and `Controllers/`. |
-| Application | [DTOs](../Application/DTOs), [validators](../Application/Validators), and [device status hub](../Application/Hubs/SmartDeviceStatusHub.cs). |
+| Application | [DTOs](../Application/DTOs) and [device status hub](../Application/Hubs/SmartDeviceStatusHub.cs). |
 | Core | [Domain entities](../Core/Domain), [services and interfaces](../Core/Services) for automation, energy, shadows, security, and maintenance. |
 | Infrastructure | [SmartHomeDbContext](../Infrastructure/Data/SmartHomeDbContext.cs), MQTT/weather/utility services, Matter clusters, and device adapters. |
 | Client | [NexusHome.Web](../NexusHome.Web/NexusHome.Web.csproj) is a separate Blazor WebAssembly app, outside the API/test solution and CI. |
