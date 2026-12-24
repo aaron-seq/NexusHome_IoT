@@ -20,7 +20,7 @@ public interface IEnergyConsumptionAnalyzer
     /// Analyzes historical energy consumption patterns for specified time period
     /// </summary>
     /// <param name="startDateAnalysis">Analysis period start date</param>
-    /// <param name="endDateAnalysis">Analysis period end date</param>
+    /// <param name="endDateAnalysis">Analysis period end date, exclusive: a reading that starts then is left out</param>
     /// <param name="aggregationInterval">Data aggregation interval (hourly, daily, weekly)</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Historical consumption trends and statistical analysis</returns>
@@ -32,7 +32,7 @@ public interface IEnergyConsumptionAnalyzer
     /// Calculates energy costs based on consumption data and utility rate schedules
     /// </summary>
     /// <param name="consumptionStartDate">Cost calculation period start</param>
-    /// <param name="consumptionEndDate">Cost calculation period end</param>
+    /// <param name="consumptionEndDate">Cost calculation period end, exclusive: a reading that starts then is left out</param>
     /// <param name="utilityRateSchedule">Utility pricing structure</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Detailed cost breakdown including peak/off-peak charges</returns>
@@ -61,18 +61,6 @@ public interface IEnergyConsumptionAnalyzer
     Task<IEnumerable<EnergyOptimizationRecommendation>> GenerateOptimizationRecommendationsAsync(
         OptimizationGoal optimizationGoal, int analysisDepthDays = 30,
         CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Predicts future energy consumption based on historical patterns and external factors
-    /// </summary>
-    /// <param name="predictionStartDate">Prediction period start date</param>
-    /// <param name="predictionEndDate">Prediction period end date</param>
-    /// <param name="includeBehavioralFactors">Whether to include user behavior patterns in prediction</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Forecasted energy consumption with confidence intervals</returns>
-    Task<EnergyConsumptionForecast> PredictFutureConsumptionAsync(DateTime predictionStartDate, DateTime predictionEndDate,
-                                                                bool includeBehavioralFactors = true,
-                                                                CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Generates comprehensive energy usage report with analytics and insights
@@ -175,21 +163,6 @@ public class EnergyOptimizationRecommendation
     public decimal EstimatedSavingsPerMonth { get; set; }
     public double ImplementationDifficulty { get; set; }
     public int PriorityRanking { get; set; }
-}
-
-public class EnergyConsumptionForecast
-{
-    public List<ForecastDataPoint> ForecastData { get; set; } = new();
-    public double ConfidenceLevel { get; set; }
-    public string ForecastingMethod { get; set; } = string.Empty;
-}
-
-public class ForecastDataPoint
-{
-    public DateTime Timestamp { get; set; }
-    public decimal PredictedConsumptionKwh { get; set; }
-    public decimal LowerConfidenceBound { get; set; }
-    public decimal UpperConfidenceBound { get; set; }
 }
 
 public class ComprehensiveEnergyReport

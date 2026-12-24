@@ -68,7 +68,7 @@ public class EnergyConsumptionAnalyzer : IEnergyConsumptionAnalyzer
 
         var consumptionData = await context.EnergyConsumptions
             .AsNoTracking()
-            .Where(e => e.MeasurementTimestamp >= startDateAnalysis && e.MeasurementTimestamp <= endDateAnalysis)
+            .Where(e => e.MeasurementTimestamp >= startDateAnalysis && e.MeasurementTimestamp < endDateAnalysis)
             .ToListAsync(cancellationToken);
 
         var totalDays = (endDateAnalysis - startDateAnalysis).TotalDays;
@@ -128,7 +128,7 @@ public class EnergyConsumptionAnalyzer : IEnergyConsumptionAnalyzer
 
         var consumptionData = await context.EnergyConsumptions
             .AsNoTracking()
-            .Where(e => e.MeasurementTimestamp >= consumptionStartDate && e.MeasurementTimestamp <= consumptionEndDate)
+            .Where(e => e.MeasurementTimestamp >= consumptionStartDate && e.MeasurementTimestamp < consumptionEndDate)
             .ToListAsync(cancellationToken);
 
         var totalEnergy = consumptionData.Sum(e => e.PowerConsumptionKilowattHours);
@@ -231,55 +231,6 @@ public class EnergyConsumptionAnalyzer : IEnergyConsumptionAnalyzer
         };
 
         return recommendations;
-    }
-
-    public async Task<EnergyConsumptionForecast> PredictFutureConsumptionAsync(
-        DateTime predictionStartDate, 
-        DateTime predictionEndDate,
-        bool includeBehavioralFactors = true,
-        CancellationToken cancellationToken = default)
-    {
-        _logger.LogInformation("Predicting consumption from {Start} to {End}", predictionStartDate, predictionEndDate);
-        using var scope = _serviceProvider.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
-
-        // Get historical data for prediction basis
-        var historicalData = await context.EnergyConsumptions
-            .AsNoTracking()
-            .Where(e => e.MeasurementTimestamp >= DateTime.UtcNow.AddDays(-30) && e.IntervalEnd != null)
-            .ToListAsync(cancellationToken);
-
-        var avgHourlyConsumption = historicalData.Any() 
-            ? AverageWatts(historicalData) / 1000
-            : 2.5m;
-
-        var forecastData = new List<ForecastDataPoint>();
-        var currentTime = predictionStartDate;
-
-        while (currentTime <= predictionEndDate)
-        {
-            var hourOfDay = currentTime.Hour;
-            var timeFactor = hourOfDay >= 8 && hourOfDay <= 22 ? 1.3m : 0.7m;
-            var predicted = avgHourlyConsumption * timeFactor;
-            var variance = predicted * 0.15m;
-
-            forecastData.Add(new ForecastDataPoint
-            {
-                Timestamp = currentTime,
-                PredictedConsumptionKwh = predicted,
-                LowerConfidenceBound = predicted - variance,
-                UpperConfidenceBound = predicted + variance
-            });
-
-            currentTime = currentTime.AddHours(1);
-        }
-
-        return new EnergyConsumptionForecast
-        {
-            ForecastData = forecastData,
-            ConfidenceLevel = includeBehavioralFactors ? 0.85 : 0.75,
-            ForecastingMethod = includeBehavioralFactors ? "ARIMA with Behavioral Factors" : "ARIMA"
-        };
     }
 
     public async Task<ComprehensiveEnergyReport> GenerateEnergyUsageReportAsync(

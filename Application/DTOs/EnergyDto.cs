@@ -13,11 +13,22 @@ public class EnergyConsumptionSummaryDto
     /// </summary>
     public decimal LegacyConsumption { get; set; }
     
-    public decimal AverageConsumption { get; set; }
+    /// <summary>
+    /// What a device used per hour, in kWh, on average over the time that was measured.
+    /// Missing if the period has no measured readings.
+    /// </summary>
+    public decimal? AverageConsumption { get; set; }
     
-    public decimal PeakConsumption { get; set; }
+    /// <summary>
+    /// The most that one device used per measured hour, in kWh, within a UTC hour.
+    /// Missing if the period has no measured readings.
+    /// </summary>
+    public decimal? PeakConsumption { get; set; }
     
-    public DateTime PeakTime { get; set; }
+    /// <summary>
+    /// UTC start of the hour with the peak
+    /// </summary>
+    public DateTime? PeakTime { get; set; }
     
     public DatePeriod Period { get; set; } = new();
     
