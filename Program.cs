@@ -323,6 +323,7 @@ builder.Services.AddScoped<IPredictiveMaintenanceService, PredictiveMaintenanceS
 builder.Services.AddScoped<IEnergyOptimizationService, EnergyOptimizationService>();
 builder.Services.AddScoped<IMatterService, MatterService>();
 builder.Services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
+builder.Services.AddScoped<DeviceAlerts>();
 
 builder.Services.AddSingleton<IMqttClientService, EnhancedMqttClientService>();
 builder.Services.AddHttpClient<IWeatherDataProvider, OpenWeatherMapProvider>(client =>
@@ -350,6 +351,7 @@ if (builder.Environment.IsDevelopment())
 }
 
 builder.Services.AddHostedService<EnergyMonitoringBackgroundService>();
+builder.Services.AddHostedService<OfflineAlertService>();
 builder.Services.AddHostedService<MaintenanceSchedulingService>();
 builder.Services.AddHostedService<AutomationRuleProcessorService>();
 builder.Services.AddOptions<EnergyOptimizationSettings>()
