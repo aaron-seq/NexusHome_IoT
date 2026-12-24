@@ -324,7 +324,7 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
             sizes += $"; after: {await MeasureAsync(database, app, start)}";
         }
 
-        output.WriteLine($"Energy retention on {provider}: {rows:N0} readings, {sizes}");
+        output.WriteLine($"Energy retention on {provider}: {rows:N0} readings, {sizes}; {await database.CompactAsync()}");
         output.WriteLine($"Energy retention on {provider}: {requests} requests meanwhile, slowest " +
             string.Join(", ", slowest.Select(s => $"{s.Key} {s.Value:N0} ms")));
         (await database.ReadAsync("meter-3")).Should().HaveCount(combinedRows / 10);
@@ -558,6 +558,17 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
             }
 
             return $"backup {kilobytes:N0} KB in {elapsed.ElapsedMilliseconds:N0} ms";
+        }
+
+        /// <summary>Gives back the space of deleted readings as SETUP.md says.</summary>
+        public async Task<string> CompactAsync()
+        {
+            await using var context = CreateContext();
+            var sql = provider == "SqlServer" ? "ALTER INDEX ALL ON EnergyConsumptions REBUILD" : "VACUUM";
+            var elapsed = Stopwatch.StartNew();
+            await context.Database.ExecuteSqlRawAsync(sql);
+            elapsed.Stop();
+            return $"{sql} in {elapsed.ElapsedMilliseconds:N0} ms leaves {await UsedKilobytesAsync():N0} KB used, {await BackUpAsync()}";
         }
 
         private SmartHomeDbContext CreateContext()

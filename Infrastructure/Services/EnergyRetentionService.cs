@@ -20,8 +20,9 @@ public sealed class EnergyRetentionService(
     TimeProvider clock,
     ILogger<EnergyRetentionService> logger) : BackgroundService
 {
-    // While SQLite is locked, a request looks again every 150 ms. Without a pause it could wait for long.
-    private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(100);
+    // While SQLite is locked, a request that wants to write looks again every 150 ms. The pause
+    // is longer, so that it always finds one.
+    private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(200);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -55,9 +56,10 @@ public sealed class EnergyRetentionService(
     {
         using var scope = scopes.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
-        if (!context.Database.IsRelational())
+        // The in-memory provider has no transactions, and loses its readings anyway. A database
+        // that is not upgraded is read-only on SQLite, and shows in the readiness check.
+        if (!context.Database.IsRelational() || (await context.Database.GetPendingMigrationsAsync(cancellationToken)).Any())
         {
-            // The in-memory provider has no transactions, and loses its readings anyway.
             return;
         }
 
