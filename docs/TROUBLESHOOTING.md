@@ -8,7 +8,7 @@ Use [SETUP.md](../SETUP.md) for configuration and dependency commands. Capture s
 - **Project/solution selection error:** name `NexusHome.IoT.sln` for restore/build/test/format, or `NexusHome.IoT.csproj` for running/publishing the API.
 - **Missing browser runtime pack (`NETSDK1112`):** run `dotnet restore NexusHome.IoT.sln`, then rebuild; an old `obj` directory may have incomplete restore assets.
 - **Publish runtime target missing (`NETSDK1047`):** allow publish to restore for the selected runtime, for example `dotnet publish NexusHome.IoT.csproj -c Release -r win-x64 --self-contained false`. Do not reuse `--no-restore` after a restore that omitted that runtime.
-- **Missing writable directories:** confirm the host's configured log/data paths and create only the required directories. In a container, check the mounted directory's ownership and the non-root process user.
+- **Missing writable directories:** check that the API may write to the folder of its SQLite file. In a container, check the mounted directory's ownership and the non-root process user.
 
 ## Database, Redis, and MQTT
 
@@ -22,11 +22,11 @@ For a Redis connection failure, check the password in `ConnectionStrings:Redis`.
 
 ## API and browser
 
-- **401:** send `Authorization: Bearer <token>` and verify issuer, audience, signing key, expiry, and server clock. Login is `POST /api/v1/Auth/login`; the handler verifies BCrypt hashes; demo account seeding is Development-only ([AuthController.cs](../API/Controllers/AuthController.cs)). If no account exists elsewhere, create the [first administrator](../SETUP.md#first-administrator). Without a token, unknown paths also return 401. In Development without a signing key, tokens stop working when the API restarts.
-- **403:** inspect controller policies and role claims in [Program.cs](../Program.cs).
+- **401:** send `Authorization: Bearer <token>` and verify issuer, audience, signing key, expiry, and server clock. Login is `POST /api/v1/Auth/login`; the handler verifies BCrypt hashes; demo account seeding is Development-only ([AuthController.cs](../API/Controllers/AuthController.cs)). If no account exists elsewhere, create the [first administrator](../SETUP.md#first-administrator). Without a token, unknown paths below `/api` also return 401. In Development without a signing key, tokens stop working when the API restarts.
+- **403:** read `detail` in the answer. The account may not do this, or it must first replace its temporary password.
 - **404:** verify routes in Swagger or the [route table](ARCHITECTURE.md#http-and-real-time-contracts); `/api/devices` and `/api/Device` are different paths.
-- **503 when toggling a device:** the API has no connection to the MQTT broker, so nothing was sent. Check the broker, then retry; the command is not queued.
-- **WebSocket/CORS:** inspect failed requests in browser DevTools. The API origin allowlist and hub paths are in `Program.cs`. A reverse proxy must forward to the API and support WebSocket upgrades. The client also needs a matching `ApiBaseUrl` and authenticated session ([#42](https://github.com/aaron-seq/NexusHome_IoT/issues/42)).
+- **503 when toggling a device:** the broker did not confirm the command within 5 seconds. The stored state is unchanged, but the device may have received the command. Check the broker, then retry; the command is not queued.
+- **WebSocket/CORS:** inspect failed requests in browser DevTools. The API origin allowlist and hub paths are in `Program.cs`. A reverse proxy must forward to the API and support WebSocket upgrades. Only the client's own server on port 5179 needs an `ApiBaseUrl`.
 
 ## Containers
 

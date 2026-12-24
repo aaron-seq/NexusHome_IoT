@@ -167,7 +167,7 @@ public class DeviceController : ControllerBase
     /// <param name="request">Telemetry data</param>
     /// <returns>Acceptance confirmation</returns>
     /// <response code="202">Telemetry stored, now or by an earlier identical request</response>
-    /// <response code="400">Invalid telemetry data</response>
+    /// <response code="400">Invalid telemetry data, or an unknown device</response>
     /// <response code="409">The interval overlaps a different one of this device, or is part of a combined one; nothing was changed</response>
     [HttpPost("telemetry")]
     [ProducesResponseType(StatusCodes.Status202Accepted)]

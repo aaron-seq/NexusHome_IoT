@@ -12,7 +12,7 @@ The API reads [appsettings.json](appsettings.json), environment-specific overrid
 | `ConnectionStrings__DefaultConnection` | Provider-specific database connection string. Use `localhost` for host SQL Server and `sqlserver` inside Compose. |
 | `ConnectionStrings__Redis` | Optional Redis connection for device shadows and the SignalR backplane. Empty means local SignalR and disabled shadow persistence. |
 | `JwtAuthentication__SecretKey`, `Issuer`, `Audience`, `ExpirationMinutes`, `RefreshTokenExpirationDays` | Prefix each key with `JwtAuthentication__`. Supply a private signing key of at least 32 characters outside Development; examples from this repository are refused. Without one, Development uses a random key, so sign in or refresh again after a restart. Access tokens last 15 minutes, or 60 in Development; the API does not start with less than 1. A sign-in ends after 7 days without a refresh; each refresh starts the 7 days again, and there is no other limit. |
-| `RateLimit__AttemptsPerAddress`, `AttemptsPerAccount` | Prefix each key with `RateLimit__`. How often per minute one client address (10) and all clients together for one account (30) may each sign in, refresh and change a password. Clients behind a proxy that is not trusted (see `ForwardedHeaders__TrustedProxies`) count as one address. |
+| `RateLimit__AttemptsPerAddress`, `AttemptsPerAccount` | Prefix each key with `RateLimit__`. How often per minute one client address (10) and all clients together for one account (30) may each sign in, refresh and change a password. Adding an account has the same limit per address. Clients behind a proxy that is not trusted (see `ForwardedHeaders__TrustedProxies`) count as one address. |
 | `RateLimit__PermitLimit`, `WindowSeconds` | All other API requests: 1,000 per 60 seconds for each client address. |
 | `ForwardedHeaders__TrustedProxies` | Comma-separated IP addresses or networks (`10.0.0.0/24`) of the reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` headers the API believes. Empty means only a proxy on the same machine; Compose also trusts its [network gateway](#dependency-services-and-containers). List only proxies, because whoever is listed can claim any client address. |
 | `Security__UseHttpsRedirection` | Redirects plain HTTP to HTTPS, for an API with its own certificate. On by default, except in Development. Set it to `false` behind a reverse proxy that handles TLS, as Compose does. |
@@ -66,7 +66,7 @@ Administrators manage accounts at `/api/v1/Accounts`:
 | `POST` | `{"username": "anna", "temporaryPassword": "...", "role": "User"}` | Adds an account. Without `role` it is a `User` |
 | `PATCH /{id}` | `{"isActive": false}`, `{"role": "Administrator"}` or both | Disables or enables an account, or changes its role |
 
-- A user name has 1 to 50 letters (a to z), digits or `.` `_` `-`. Names that differ only in case count as the same, also when signing in.
+- A user name has 1 to 50 letters (a to z), digits or `.` `_` `-`, and starts with a letter or digit. Names that differ only in case count as the same, also when signing in.
 - Whoever signs in with the temporary password, which follows the same rules as any other, gets `"mustChangePassword": true`. Until they choose their own with `change-password`, every other request gets 403.
 - A `User` sees everything, switches devices with `toggle`, acknowledges alerts and may send telemetry. Adding, editing and deleting devices, sending other commands, changing rules and managing accounts need an `Administrator`.
 - Disabling an account ends its sign-ins and live connections at once. A new role counts from the next request.
@@ -173,6 +173,7 @@ A rule creates an alert when a device was measured below or above a limit for so
 ```
 
 - `comparison` is `below` or `above`, `watts` is 0 to 100,000 and `minutes` is 1 to 1440. Anything else gets `400`, and so does an unknown field.
+- The device must be one that you registered; the demo devices of Development get `400`, because their readings are simulated.
 - Only [measured intervals](#energy-readings) count. `powerConsumption` alone does not say how long the power lasted.
 - The intervals must follow each other, with at most 5 seconds between them, and cover all the minutes. After a longer gap the minutes start again.
 - An interval counts until 5 minutes after its end, so send it right away. A device that reports every minute gets its alert within about 30 seconds of the last minute; one that reports every 15 minutes gets it after its next report. A device that reports only changes must also send an interval while nothing changes.
@@ -193,7 +194,7 @@ docker compose logs -f nexushome-app
 docker compose down
 ```
 
-The API is available on host port 5000, with SQL Server on 1433 and Redis on 6379. These three are published only on this computer (on Linux, this needs Docker Engine 28 or later); to reach the API from other devices, put a reverse proxy with TLS in front of it. MQTT on 1883 and MQTT WebSockets on 9001 are published on all interfaces so that devices can connect. The broker mounts [Configuration/mosquitto.conf](Configuration/mosquitto.conf); it refuses clients without a [login](#mqtt-logins), and its traffic is not encrypted, so keep it on a trusted network. Docker volumes preserve database, broker, uploads, and application data. The API logs to the console only: `docker compose logs nexushome-app` shows them until the container is removed. Avoid `down -v` or global pruning as troubleshooting shortcuts.
+The API is available on host port 5000, with SQL Server on 1433 and Redis on 6379. These three are published only on this computer (on Linux, this needs Docker Engine 28 or later); to reach the API from other devices, put a reverse proxy with TLS in front of it. MQTT on 1883 and MQTT WebSockets on 9001 are published on all interfaces so that devices can connect. The broker mounts [Configuration/mosquitto.conf](Configuration/mosquitto.conf); it refuses clients without a [login](#mqtt-logins), and its traffic is not encrypted, so keep it on a trusted network. Docker volumes preserve the database, the broker's data and application data. The API logs to the console only: `docker compose logs nexushome-app` shows them until the container is removed. Avoid `down -v` or global pruning as troubleshooting shortcuts.
 
 The API sees a reverse proxy on this computer as the gateway of the Compose network, `172.30.37.1`, and trusts it. The proxy must set `X-Forwarded-For` and `X-Forwarded-Proto`; otherwise the refresh cookie is not marked `Secure` and all clients share one allowance of sign-in attempts. If the proxy runs elsewhere, for example in a container, set `ForwardedHeaders__TrustedProxies` in `.env` to its address. Do not publish port 5000 on other interfaces while the gateway is trusted, because Docker may show every client as the gateway. If the Compose network is older than this fixed address, run `docker compose down` once; it keeps the volumes.
 
@@ -269,6 +270,6 @@ dotnet test --filter Category=Browser
 
 ## Containers and hosting
 
-Docker Compose is the supported way to host the API. CI starts it in Production, takes it down, starts it again and checks that the data is still there. The [production overlay](docker-compose.prod.yml) closes the remaining ports and limits resources; CI checks its configuration but does not start it. There are no templates for cloud platforms; on one, run the [Dockerfile](Dockerfile) image with an external SQL Server, probe `/health/ready`, and set secrets in the platform's own settings.
+Docker Compose is the supported way to host the API. CI starts it in Production, takes it down, starts it again and checks that the data is still there. The [production overlay](docker-compose.prod.yml) closes the ports of SQL Server, Redis and the broker, and limits resources. It needs the image to exist, and a licence for SQL Server Standard; CI checks its configuration but does not start it. There are no templates for cloud platforms; on one, run the [Dockerfile](Dockerfile) image with an external SQL Server, probe `/health/ready`, and set secrets in the platform's own settings.
 
 See [troubleshooting](docs/TROUBLESHOOTING.md) for failed probes, credentials, and connection diagnostics; preserve data volumes while investigating.

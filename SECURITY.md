@@ -10,7 +10,7 @@ The NexusHome IoT team takes security vulnerabilities seriously. We appreciate y
 
 ### How to Report
 
-Please report security vulnerabilities by emailing **security@nexushome.tech** or directly to **aaron-seq@users.noreply.github.com**
+Please report security vulnerabilities by emailing **security@nexushome.tech**.
 
 **Do not** report security vulnerabilities through public GitHub issues, discussions, or pull requests.
 

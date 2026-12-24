@@ -24,6 +24,8 @@ We adopt **Clean Architecture** (also known as Onion Architecture or Hexagonal A
 ### Dependency Rule
 Dependencies flow inward only: API → Application → Core ← Infrastructure
 
+Note of 2026-12-24: the code is one project with these folders. It has no validators and does not use AutoMapper, and most services need a database in their tests. See the [architecture guide](../ARCHITECTURE.md).
+
 ## Rationale
 
 ### Advantages

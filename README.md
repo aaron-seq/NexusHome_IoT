@@ -96,14 +96,15 @@ energy-monitor-01   Main Power Monitor     ElectricityMeterDevice     True
 | --- | --- | --- |
 | Device registry | Real | Stores and updates devices in SQLite or SQL Server. Deleting one marks it inactive ([SmartDeviceManager](Infrastructure/Services/SmartDeviceManager.cs)) |
 | Sign-in and roles | Real | BCrypt passwords, short-lived JWTs and refresh tokens. Administrators add household accounts, which can switch devices but not change them ([AuthController](API/Controllers/AuthController.cs), [AccountsController](API/Controllers/AccountsController.cs)) |
-| Energy reports | Real, with simulated readings for the demo devices | Add up the [intervals](SETUP.md#energy-readings) that devices measured. In Development only, a worker invents a reading for each demo device every minute ([EnergyController](Controllers/EnergyController.cs), [DeviceDataCollectionService](Infrastructure/Services/DeviceDataCollectionService.cs)). Costs use [the price that you set](SETUP.md#energy-readings) |
+| Energy reports | Real, with simulated readings for the demo devices | Add up the [intervals](SETUP.md#energy-readings) that devices measured. In Development only, a worker invents a reading for each demo device every minute ([EnergyController](Controllers/EnergyController.cs), [DeviceDataCollectionService](Infrastructure/Services/DeviceDataCollectionService.cs)). Costs use [the price that you set](SETUP.md#costs-and-days) |
+| Energy forecast | Real | The average of the last seven days for each hour of the day (UTC), once there is enough history ([EnergyController](Controllers/EnergyController.cs)) |
 | MQTT | Real | Devices [report](docs/ARCHITECTURE.md#mqtt-topics) power and energy and receive commands. A command counts as sent only when the broker confirms it ([MqttIntakeService](Infrastructure/Services/MqttIntakeService.cs)) |
 | Live updates (SignalR) | Real for devices and alerts | `/hubs/deviceStatus` and `/hubs/notifications` send messages. `/hubs/energy` and `/hubs/maintenance` accept connections and send nothing ([hubs](Application/Hubs)) |
 | Alerts | Real | One when a device stops reporting, and one when a power rule matches ([OfflineAlertService](Infrastructure/Services/OfflineAlertService.cs)) |
 | Automation rules | One kind | [Power rules](SETUP.md#power-rules), such as "below 5 watts for 3 minutes", create an alert. Rules do not switch devices ([AutomationRuleEngine](Core/Services/AutomationRuleEngine.cs)) |
 | Matter and BLE | Simulated | Commissioning and device commands are stubs ([MatterService](Infrastructure/Services/MatterService.cs), [BleSimulationService](Infrastructure/Services/BleSimulationService.cs)) |
 | Maintenance predictions | Simulated | The failure probability is a random number; there is no model ([PredictiveMaintenanceService](Core/Services/PredictiveMaintenanceService.cs)) |
-| Energy optimisation | Placeholder | Returns fixed savings, and executing a plan does nothing ([EnergyOptimizationService](Core/Services/EnergyOptimizationService.cs)) |
+| Energy optimisation | Placeholder | A background worker ranks plans with fixed savings, and executing one does nothing ([EnergyOptimizationService](Core/Services/EnergyOptimizationService.cs)) |
 | Web app | Real | Shows only stored data, on phones and computers, in light and dark ([NexusHome.Web](NexusHome.Web)) |
 | Email, SMS and push | Not available | Alerts appear in the web app and the API |
 
@@ -130,7 +131,7 @@ Dotted lines are optional or live updates. The [architecture guide](docs/ARCHITE
 | [Application/](Application) | DTOs and SignalR hubs |
 | [Core/](Core) | Domain models and services |
 | [Infrastructure/](Infrastructure) | Database, MQTT, Matter and background workers |
-| [Tests/](Tests) | xUnit unit and HTTP integration tests |
+| [Tests/](Tests) | xUnit unit, HTTP and browser tests |
 | [NexusHome.Web/](NexusHome.Web) | Blazor WebAssembly client, served by the API |
 | [NexusHome.Simulator/](NexusHome.Simulator), [demo/](demo) | Simulated devices and the Compose file that starts the demo |
 

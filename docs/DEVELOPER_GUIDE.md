@@ -4,7 +4,7 @@ Use [SETUP.md](../SETUP.md) for installation and configuration, [ARCHITECTURE.md
 
 ## Checks
 
-Name the solution explicitly: the root contains both a `.sln` and `.csproj`.
+Name the solution explicitly: the root contains both a `.sln` and `.csproj`. The browser tests need Google Chrome.
 
 ```sh
 dotnet restore NexusHome.IoT.sln
@@ -23,7 +23,7 @@ dotnet test Tests/NexusHome.IoT.Tests.csproj --filter "FullyQualifiedName~NexusH
 dotnet test NexusHome.IoT.sln --collect:"XPlat Code Coverage" --results-directory ./TestResults
 ```
 
-Coverage output is reproducible and ignored. The integration fixture replaces database/services and creates its in-memory schema; it does not provision the API's SQL Server database. The SQL Server tests run only when `TEST_SQLSERVER_CONNECTION` is set, as it is in CI.
+Coverage output is reproducible and ignored. The integration tests use an in-memory database or SQLite. The SQL Server tests run only when `TEST_SQLSERVER_CONNECTION` is set, as it is in CI.
 
 `make` is optional. [Makefile](../Makefile) wraps these commands and container tools. `make smoke` uses a POSIX shell to start/probe the API; use the README commands and HTTP probes directly in PowerShell. `make clean` uses `dotnet clean` for the selected configuration and retains persistent data. For API development, use `make run` or `dotnet watch --project NexusHome.IoT.csproj run -- --environment Development`. `dotnet format` is built into the SDK.
 

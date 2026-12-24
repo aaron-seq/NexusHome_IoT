@@ -42,11 +42,11 @@ sequenceDiagram
     participant B as MQTT broker
     C->>A: POST /api/v1/SmartDevices/{id}/toggle
     A->>M: ToggleDeviceAsync
-    alt Broker connected
+    alt Broker confirms within 5 seconds
         M->>B: nexushome/devices/{id}/cmd
         A-->>C: 202 Accepted
-    else No broker
-        A-->>C: 503, nothing sent or queued
+    else No confirmation
+        A-->>C: 503, state unchanged, nothing queued
     end
 ```
 
@@ -78,6 +78,6 @@ Hosted services cover the MQTT connection and intake, offline alerts, power rule
 
 ## Evidence limits
 
-Maintenance predictions, Matter, BLE and energy optimisation are simulated. No checked-in reproducible benchmark supports historical claims about response latency, throughput, energy savings, predictive accuracy, or coverage percentages. Package references for Azure, schedulers, logging, or rate limiting do not establish active integrations; verify runtime calls in the host and services.
+Maintenance predictions, Matter, BLE and energy optimisation are simulated. No checked-in reproducible benchmark supports historical claims about response latency, throughput, energy savings, predictive accuracy, or coverage percentages.
 
-See [SETUP.md](../SETUP.md#containers-and-hosting) for container configuration, [SECURITY.md](../SECURITY.md) for reporting/operational guidance, and [CHANGELOG.md](../CHANGELOG.md) for historical release notes. The changelog and ADRs retain their historical claims and decisions; this guide describes the current checkout.
+See [SETUP.md](../SETUP.md#containers-and-hosting) for container configuration, [SECURITY.md](../SECURITY.md) for reporting/operational guidance, and [CHANGELOG.md](../CHANGELOG.md) for historical release notes.
