@@ -1,7 +1,6 @@
 @page "/alerts"
 @inject ApiClient Api
 @inject LiveUpdates Live
-@inject IJSRuntime JS
 
 <PageTitle>Alerts | NexusHome</PageTitle>
 <h1 tabindex="-1">Alerts</h1>
@@ -82,17 +81,6 @@
     private int? _failed;
     private string? _error;
     private string? _done;
-    private bool _focus;
-
-    // The pressed button is gone when the alert is, so the focus moves to the heading.
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (_focus)
-        {
-            _focus = false;
-            await JS.InvokeVoidAsync("nexusHome.focusHeading");
-        }
-    }
 
     private async Task<Inbox> LoadAsync()
     {
@@ -113,7 +101,7 @@
         try
         {
             await Api.MarkAlertAsSeenAsync(alert.Id);
-            (_done, _focus) = ($"The alert about {alert.DeviceName} is marked as seen.", true);
+            _done = $"The alert about {alert.DeviceName} is marked as seen.";
             Live.TellChanged();
         }
         catch (ApiException exception)

@@ -10,8 +10,19 @@ window.nexusHome = (() => {
   systemIsDark.addEventListener('change', apply);
   apply();
 
-  // After the current update of the page, because the target may only just be appearing.
-  const focus = selector => setTimeout(() => document.querySelector(selector)?.focus());
+  // When a control goes away after its use, browsers send the keyboard focus back to the start of
+  // the document. The heading of the page is a better place to go on from.
+  let focused = null;
+  addEventListener('focusin', event => { focused = event.target; });
+  addEventListener('focusout', event => setTimeout(() => {
+    if (event.target === focused && focused.isConnected && document.activeElement !== focused) focused = null;
+  }));
+  new MutationObserver(() => {
+    const heading = document.querySelector('h1');
+    if (focused && !focused.isConnected && heading && document.activeElement === document.body) {
+      heading.focus({ preventScroll: true });
+    }
+  }).observe(document, { childList: true, subtree: true });
 
   const tabs = new BroadcastChannel('nexushome');
 
@@ -48,9 +59,7 @@ window.nexusHome = (() => {
       } catch { /* the choice lasts until the page is closed */ }
       apply();
     },
-    focusHeading: () => focus('h1'),
-    focusForm: () => focus('main form input'),
-    focusInvalid: () => focus('[aria-invalid=true]'),
-    focusConfirm: () => focus('#confirm-delete')
+    // After the current update of the page, because the target may only just be appearing.
+    focus: selector => { setTimeout(() => document.querySelector(selector)?.focus()); }
   };
 })();

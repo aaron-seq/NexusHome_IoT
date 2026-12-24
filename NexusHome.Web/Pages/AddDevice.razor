@@ -12,7 +12,7 @@
 {
     <p class="problem" role="alert">The device was not added. @_error</p>
 }
-<EditForm Model="_new" OnValidSubmit="SaveAsync" OnInvalidSubmit="@(async () => await JS.InvokeVoidAsync("nexusHome.focusInvalid"))" class="panel form" novalidate>
+<EditForm Model="_new" OnValidSubmit="SaveAsync" OnInvalidSubmit="@(async () => await JS.InvokeVoidAsync("nexusHome.focus", "[aria-invalid=true]"))" class="panel form" novalidate>
     <DataAnnotationsValidator />
 
     <label for="name">Name</label>
@@ -98,9 +98,10 @@
         [Required(ErrorMessage = "Enter a name.")]
         public string Name { get; set; } = "";
 
-        // The API also accepts a slash, but then cannot find the device by its address.
+        // The rule of the API.
         [Required(ErrorMessage = "Enter the device ID."),
-         RegularExpression(@"[A-Za-z0-9._:\-]+", ErrorMessage = "Use only letters, digits, . : _ and -")]
+         RegularExpression(@"[A-Za-z0-9][A-Za-z0-9._:\-]{1,98}[A-Za-z0-9]",
+             ErrorMessage = "Use 3 to 100 letters, digits, . : _ and -, with a letter or digit at both ends.")]
         public string DeviceId { get; set; } = "";
 
         [Required(ErrorMessage = "Choose a type.")]

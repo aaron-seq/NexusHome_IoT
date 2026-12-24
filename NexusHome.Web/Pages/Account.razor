@@ -15,7 +15,7 @@
     <p class="problem" role="alert">You are still signed in. @_signOutError</p>
 }
 
-<EditForm Model="_change" OnValidSubmit="SaveAsync" OnInvalidSubmit="@(async () => await JS.InvokeVoidAsync("nexusHome.focusInvalid"))" class="panel form" novalidate>
+<EditForm Model="_change" OnValidSubmit="SaveAsync" OnInvalidSubmit="@(async () => await JS.InvokeVoidAsync("nexusHome.focus", "[aria-invalid=true]"))" class="panel form" novalidate>
     <DataAnnotationsValidator />
     <h2>Change password</h2>
     @if (_error is not null)

@@ -16,7 +16,7 @@
 
 @if (_draft is { } draft)
 {
-    <EditForm Model="draft" OnValidSubmit="SaveAsync" OnInvalidSubmit="@(async () => await JS.InvokeVoidAsync("nexusHome.focusInvalid"))" class="panel form" novalidate>
+    <EditForm Model="draft" OnValidSubmit="SaveAsync" OnInvalidSubmit="@(async () => await JS.InvokeVoidAsync("nexusHome.focus", "[aria-invalid=true]"))" class="panel form" novalidate>
         <DataAnnotationsValidator />
         <h2>@(draft.Id is null ? "New rule" : "Change this rule")</h2>
         @if (_error is not null)
@@ -40,7 +40,7 @@
 
         <div class="actions">
             <button type="submit" class="main" aria-disabled="@(_busy ? "true" : null)">@(_busy ? "Saving…" : "Save rule")</button>
-            <button type="button" @onclick="@(() => (_draft, _focus) = (null, "nexusHome.focusHeading"))">Cancel</button>
+            <button type="button" @onclick="() => _draft = null">Cancel</button>
         </div>
     </EditForm>
 }
@@ -69,13 +69,13 @@
                     @if (_deleting == rule.Id)
                     {
                         <button type="button" class="danger" id="confirm-delete" @onclick="() => DeleteAsync(rule)">Delete rule</button>
-                        <button type="button" @onclick="() => _deleting = null">Keep</button>
+                        <button type="button" @onclick="@(() => (_deleting, _focus) = (null, $"#delete-{rule.Id}"))">Keep</button>
                     }
                     else
                     {
                         <button type="button" class="quiet" aria-label="Edit @rule.Name"
                                 @onclick="() => Edit(new Draft { Id = rule.Id, Name = rule.Name, When = rule.TriggerCondition, Then = rule.ActionCommand })">Edit</button>
-                        <button type="button" class="quiet" aria-label="Delete @rule.Name" @onclick="() => AskToDelete(rule)">Delete</button>
+                        <button type="button" class="quiet" id="delete-@rule.Id" aria-label="Delete @rule.Name" @onclick="() => AskToDelete(rule)">Delete</button>
                     }
                 </div>
                 @if (_failed == rule.Id)
@@ -97,19 +97,19 @@
     private bool _busy;
     private string? _focus;
 
-    // The pressed button is gone after these actions, so the focus moves to what replaced it.
+    // What replaced the pressed button.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_focus is { } script)
+        if (_focus is { } selector)
         {
             _focus = null;
-            await JS.InvokeVoidAsync(script);
+            await JS.InvokeVoidAsync("nexusHome.focus", selector);
         }
     }
 
-    private void Edit(Draft draft) => (_draft, _error, _done, _failed, _focus) = (draft, null, null, null, "nexusHome.focusForm");
+    private void Edit(Draft draft) => (_draft, _error, _done, _failed, _focus) = (draft, null, null, null, "main form input");
 
-    private void AskToDelete(Rule rule) => (_deleting, _failed, _done, _focus) = (rule.Id, null, null, "nexusHome.focusConfirm");
+    private void AskToDelete(Rule rule) => (_deleting, _failed, _done, _focus) = (rule.Id, null, null, "#confirm-delete");
 
     private async Task SaveAsync()
     {
@@ -124,7 +124,7 @@
             await (draft.Id is { } id
                 ? Api.ChangeRuleAsync(id, draft.Name.Trim(), draft.When.Trim(), draft.Then.Trim())
                 : Api.AddRuleAsync(draft.Name.Trim(), draft.When.Trim(), draft.Then.Trim()));
-            (_draft, _done, _focus) = (null, $"{draft.Name.Trim()} saved.", "nexusHome.focusHeading");
+            (_draft, _done) = (null, $"{draft.Name.Trim()} saved.");
             await _rules!.ReloadAsync();
         }
         catch (ApiException exception)
@@ -146,7 +146,7 @@
         try
         {
             await Api.DeleteRuleAsync(rule.Id);
-            (_done, _focus) = ($"{rule.Name} deleted.", "nexusHome.focusHeading");
+            _done = $"{rule.Name} deleted.";
             await _rules!.ReloadAsync();
         }
         catch (ApiException exception)
