@@ -693,10 +693,10 @@ public sealed class PowerRuleTests
     {
         /// <summary>The times are for people to compare. How much a check reads is what makes it slow.</summary>
         [Theory, InlineData("Sqlite"), SqlServerData]
-        public async Task Check_With100DevicesThatReportedEveryMinuteFor30Days(string provider)
+        public async Task Check_With100DevicesThatReportEveryMinute_ReadsOnlyWhatItNeeds(string provider)
         {
             const int devices = 100;
-            const int minutes = 30 * 24 * 60;
+            const int minutes = 3 * 24 * 60; // Longer than any rule looks back.
             await using var app = await TestApp.StartAsync(provider);
             // SQLite moves the copies below by whole seconds only.
             app.Now = app.Now.Date.AddDays(1);
