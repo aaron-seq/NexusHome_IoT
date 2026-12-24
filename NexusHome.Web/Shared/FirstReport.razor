@@ -4,11 +4,21 @@
 <section class="panel" aria-labelledby="connect">
     <h2 id="connect">Waiting for the first report</h2>
     <p>Let @Device.Name send its power in watts in one of these two ways. This page changes by itself when the first report arrives.</p>
+    <p>
+        Always send the <code>interval</code> that was measured too: without it, NexusHome shows the power, but counts no energy and runs no rules.
+    </p>
 
     <h3>Over HTTP</h3>
     <p>Send it to this address:</p>
     <Copy Text="@Address("api/Device/telemetry")" What="the address" />
-    <p>For example, 40 watts from a command line:</p>
+    @if (Http.BaseAddress!.IsLoopback)
+    {
+        <p class="note">
+            <code>@Http.BaseAddress.Host</code> works only on this computer. A device needs this computer's network address instead,
+            and NexusHome must accept connections from the network.
+        </p>
+    }
+    <p>For example, a minute at 40 watts, from a command line:</p>
     <Copy Text="@Example" What="the example" />
     <p class="note">
         Replace TOKEN with an access token. The device gets one by sending a user name and password to
@@ -18,9 +28,14 @@
     <h3>Over MQTT</h3>
     <p>Publish on this topic, on the MQTT server that NexusHome uses:</p>
     <Copy Text="@($"nexushome/devices/{Device.DeviceId}/telemetry")" What="the topic" />
-    <p>For example, 40 watts:</p>
-    <Copy Text="@("{\"powerConsumption\": 40}")" What="the message" />
-    <p class="note">The device signs in there with a login of its own. Its user name is the device ID.</p>
+    <p>For example, a minute at 40 watts:</p>
+    <Copy Text="@($"{{{Reading}}}")" What="the message" />
+    <p class="note">
+        The device signs in there with a login of its own.
+        @(Device.DeviceId.Contains(':')
+            ? "A user name cannot contain a colon, so choose another name than the device ID and allow it to use this topic. SETUP.md says how, under \"MQTT logins\"."
+            : "Its user name is the device ID.")
+    </p>
 </section>
 
 @code {
@@ -28,8 +43,19 @@
 
     // These quotes work on Linux, macOS and in the Windows command prompt.
     private string Example =>
-        $"curl {Address("api/Device/telemetry")} -H \"Authorization: Bearer TOKEN\" -H \"Content-Type: application/json\" "
-        + $"-d \"{{\\\"deviceId\\\":\\\"{Device.DeviceId}\\\",\\\"powerConsumption\\\":40}}\"";
+        $"curl {Address("api/Device/telemetry")} -H \"Authorization: Bearer TOKEN\" -H \"Content-Type: application/json\" -d \""
+        + $"{{\"deviceId\": \"{Device.DeviceId}\", {Reading}}}".Replace("\"", "\\\"") + "\"";
+
+    // Of the last full minute.
+    private static string Reading
+    {
+        get
+        {
+            var now = DateTime.UtcNow;
+            var end = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMinute));
+            return $"\"powerConsumption\": 40, \"interval\": {{\"start\": \"{end.AddMinutes(-1):s}Z\", \"end\": \"{end:s}Z\", \"averageWatts\": 40}}";
+        }
+    }
 
     private string Address(string path) => new Uri(Http.BaseAddress!, path).AbsoluteUri;
 }
