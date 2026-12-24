@@ -465,15 +465,17 @@ public sealed class TelemetryIntervalTests
         element.TryGetProperty(name, out var value) ? value : null;
 
     /// <summary>The application on its own database, removed at the end of the test.</summary>
-    private sealed class TestApp : WebApplicationFactory<Program>
+    internal sealed class TestApp : WebApplicationFactory<Program>
     {
         private readonly string _adminPassword = $"test-{Guid.NewGuid():N}";
         private readonly string _file = Path.Combine(Path.GetTempPath(), $"telemetry-{Guid.NewGuid():N}.db");
         private readonly string _connection;
+        private readonly (string Key, string Value)[] _settings;
 
-        public TestApp(string provider)
+        public TestApp(string provider, params (string Key, string Value)[] settings)
         {
             Provider = provider;
+            _settings = settings;
             _connection = provider == "SqlServer"
                 ? new SqlConnectionStringBuilder(SqlServerDataAttribute.Connection)
                 {
@@ -489,9 +491,9 @@ public sealed class TelemetryIntervalTests
         /// <summary>What the application ran on the database, with the seconds that each command may take.</summary>
         public ConcurrentQueue<(string Sql, int Timeout)> Commands { get; } = new();
 
-        public static async Task<TestApp> StartAsync(string provider)
+        public static async Task<TestApp> StartAsync(string provider, params (string Key, string Value)[] settings)
         {
-            var app = new TestApp(provider);
+            var app = new TestApp(provider, settings);
             await app.SignInAsync();
             return app;
         }
@@ -509,6 +511,11 @@ public sealed class TelemetryIntervalTests
             // Nothing listens on this port, so the tests never reach a real broker.
             builder.UseSetting("MqttBroker:Host", "127.0.0.1");
             builder.UseSetting("MqttBroker:Port", "1");
+            foreach (var (key, value) in _settings)
+            {
+                builder.UseSetting(key, value);
+            }
+
             builder.ConfigureTestServices(services =>
             {
                 services.AddInterceptor(new CommandRecorder(Commands));
