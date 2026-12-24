@@ -19,7 +19,6 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using NexusHome.IoT.Core.Domain;
-using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
 using Xunit;
 
@@ -320,32 +319,6 @@ public sealed class TelemetryIntervalTests
         var readings = await context.EnergyConsumptions.AsNoTracking().OrderBy(e => e.MeasurementTimestamp).ToListAsync();
         readings.Select(e => e.PowerConsumptionKilowattHours).Should().Equal(1m, 2400m, 0m);
         readings[0].MeasurementTimestamp.Should().Be(Start.AddHours(-1), "times are stored in UTC");
-    }
-
-    [Theory, InlineData("Sqlite"), SqlServerData]
-    public async Task DeviceManager_StoresTheSameReadingAsTheApi(string provider)
-    {
-        await using var app = await TestApp.StartAsync(provider);
-        await app.RegisterAsync(Meter);
-        await app.RegisterAsync("api-meter");
-        var interval = new { start = Start, end = Start.AddMinutes(30), averageWatts = 500 };
-        using (var scope = app.Services.CreateScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
-            var id = (await context.SmartDevices.SingleAsync(d => d.UniqueDeviceIdentifier == Meter)).Id;
-            var manager = scope.ServiceProvider.GetRequiredService<ISmartDeviceManager>();
-            await manager.ProcessTelemetryDataAsync(id, JsonSerializer.SerializeToElement(new { power = 510, interval }));
-            await manager.ProcessTelemetryDataAsync(id, JsonSerializer.SerializeToElement(new { power = 520 }));
-        }
-
-        var retried = await app.SendAsync(Meter, Start, Start.AddMinutes(30), 500);
-        await app.SendAsync("api-meter", Start, Start.AddMinutes(30), 500);
-
-        retried.StatusCode.Should().Be(HttpStatusCode.Accepted);
-        var fromManager = (await app.ReadEnergyAsync(Meter)).Should().ContainSingle().Subject;
-        var fromApi = (await app.ReadEnergyAsync("api-meter")).Should().ContainSingle().Subject;
-        Kwh(fromManager).Should().Be(0.25m).And.Be(Kwh(fromApi));
-        Cost(fromManager).Should().Be(0.03m).And.Be(Cost(fromApi));
     }
 
     /// <summary>Changing a column rewrites the table, which takes longer than any request may.</summary>

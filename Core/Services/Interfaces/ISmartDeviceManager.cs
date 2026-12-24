@@ -26,7 +26,6 @@ public interface ISmartDeviceManager
     Task<bool?> ToggleDeviceAsync(int deviceId);
     /// <returns>False when the MQTT broker did not confirm the command. True says nothing about what the device did.</returns>
     Task<bool> SendCommandAsync(string deviceId, Guid executionId, DeviceCommandRequestDto command);
-    Task ProcessTelemetryDataAsync(int deviceId, object telemetryData);
     /// <returns>
     /// Null when the device is unknown. False, with nothing saved, when the interval overlaps a
     /// different one of this device.

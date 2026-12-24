@@ -115,7 +115,8 @@ switch (databaseProvider.ToLowerInvariant())
         break;
 
     case "sqlite":
-        sqlite.ConnectionString = defaultConnection ?? "Data Source=nexushome.db";
+        // appsettings.json has an empty one, which SQLite takes as a temporary database for each connection.
+        sqlite.ConnectionString = string.IsNullOrWhiteSpace(defaultConnection) ? "Data Source=nexushome.db" : defaultConnection;
         builder.Services.AddDbContext<SmartHomeDbContext, SqliteSmartHomeDbContext>(options =>
             options.UseSqlite(sqlite.ConnectionString));
         break;
@@ -140,6 +141,10 @@ switch (databaseProvider.ToLowerInvariant())
 // ---------------------------------------------------------------------------
 var jwtSettings = builder.Configuration.GetSection("JwtAuthentication").Get<JwtAuthenticationSettings>()
     ?? new JwtAuthenticationSettings();
+if (jwtSettings.ExpirationMinutes < 1)
+{
+    throw new InvalidOperationException("JwtAuthentication:ExpirationMinutes must be at least 1 minute.");
+}
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -226,10 +231,13 @@ builder.Services.AddAuthorization(options =>
 // ---------------------------------------------------------------------------
 // CORS
 // ---------------------------------------------------------------------------
+// Not in appsettings.json, where a list would win over a comma-separated environment variable.
 var allowedOrigins = CorsOrigins.Resolve(
     builder.Configuration,
     "Cors:AllowedOrigins",
-    ["http://localhost:5000", "https://localhost:5001", "http://localhost:5179"]);
+    builder.Environment.IsDevelopment()
+        ? ["http://localhost:5000", "https://localhost:5001", "http://localhost:5179"]
+        : []);
 
 builder.Services.AddCors(options =>
 {
@@ -241,7 +249,7 @@ builder.Services.AddCors(options =>
 });
 
 // ---------------------------------------------------------------------------
-// Caching, SignalR and the Redis backplane
+// SignalR and the Redis backplane
 //
 // The multiplexer is registered as a lazy factory. Connecting eagerly here
 // would take the whole process down whenever Redis is briefly unavailable.
@@ -256,8 +264,6 @@ var signalRBuilder = builder.Services.AddSignalR(options =>
     options.ClientTimeoutInterval = TimeSpan.FromSeconds(30);
 });
 
-builder.Services.AddMemoryCache();
-
 if (!string.IsNullOrWhiteSpace(redisConnectionString))
 {
     var redisOptions = ConfigurationOptions.Parse(redisConnectionString);
@@ -268,12 +274,6 @@ if (!string.IsNullOrWhiteSpace(redisConnectionString))
     {
         options.Configuration.AbortOnConnectFail = false;
         options.Configuration.ChannelPrefix = RedisChannel.Literal("NexusHome");
-    });
-
-    builder.Services.AddStackExchangeRedisCache(options =>
-    {
-        options.Configuration = redisConnectionString;
-        options.InstanceName = "NexusHomeIoT";
     });
 }
 
@@ -427,10 +427,6 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI(options => options.SwaggerEndpoint("/swagger/v1/swagger.json", "NexusHome IoT API v1"));
 }
-else
-{
-    app.UseHsts();
-}
 
 // Must run before authentication so the scheme and client IP reflect the
 // original request when running behind a reverse proxy or load balancer.
@@ -457,6 +453,12 @@ foreach (var proxy in CorsOrigins.Resolve(builder.Configuration, TrustedProxiesP
 }
 
 app.UseForwardedHeaders(forwardedHeaders);
+
+// After the headers, because it answers only requests that came over HTTPS.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+}
 
 app.UseMiddleware<ErrorHandlingMiddleware>();
 app.UseMiddleware<RequestLoggingMiddleware>();

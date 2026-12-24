@@ -11,15 +11,16 @@ The API reads [appsettings.json](appsettings.json), environment-specific overrid
 | `Database__Provider` | `SqlServer`, `Sqlite`, or `InMemory`; Development selects SQLite. |
 | `ConnectionStrings__DefaultConnection` | Provider-specific database connection string. Use `localhost` for host SQL Server and `sqlserver` inside Compose. |
 | `ConnectionStrings__Redis` | Optional Redis connection for device shadows and the SignalR backplane. Empty means local SignalR and disabled shadow persistence. |
-| `JwtAuthentication__SecretKey`, `Issuer`, `Audience`, `ExpirationMinutes`, `RefreshTokenExpirationDays` | Prefix each key with `JwtAuthentication__`. Supply a private signing key of at least 32 characters outside Development; examples from this repository are refused. Without one, Development uses a random key, so sign in or refresh again after a restart. Access tokens last 15 minutes, or 60 in Development. A sign-in ends after 7 days without a refresh; each refresh starts the 7 days again, and there is no other limit. |
-| `RateLimit__AttemptsPerAddress`, `AttemptsPerAccount` | Prefix each key with `RateLimit__`. How often per minute one client address (10) and all clients together for one account (30) may each sign in, refresh and change a password. Clients behind a proxy that is not trusted (see the next row) count as one address. |
+| `JwtAuthentication__SecretKey`, `Issuer`, `Audience`, `ExpirationMinutes`, `RefreshTokenExpirationDays` | Prefix each key with `JwtAuthentication__`. Supply a private signing key of at least 32 characters outside Development; examples from this repository are refused. Without one, Development uses a random key, so sign in or refresh again after a restart. Access tokens last 15 minutes, or 60 in Development; the API does not start with less than 1. A sign-in ends after 7 days without a refresh; each refresh starts the 7 days again, and there is no other limit. |
+| `RateLimit__AttemptsPerAddress`, `AttemptsPerAccount` | Prefix each key with `RateLimit__`. How often per minute one client address (10) and all clients together for one account (30) may each sign in, refresh and change a password. Clients behind a proxy that is not trusted (see `ForwardedHeaders__TrustedProxies`) count as one address. |
 | `RateLimit__PermitLimit`, `WindowSeconds` | All other API requests: 1,000 per 60 seconds for each client address. |
 | `ForwardedHeaders__TrustedProxies` | Comma-separated IP addresses or networks (`10.0.0.0/24`) of the reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` headers the API believes. Empty means only a proxy on the same machine; Compose also trusts its [network gateway](#dependency-services-and-containers). List only proxies, because whoever is listed can claim any client address. |
+| `Security__UseHttpsRedirection` | Redirects plain HTTP to HTTPS, for an API with its own certificate. On by default, except in Development. Set it to `false` behind a reverse proxy that handles TLS, as Compose does. |
 | `InitialAdmin__Password`, `Username`, `Email` | Prefix each key with `InitialAdmin__`. Creates the [first administrator](#first-administrator) while no user accounts exist. |
 | `MqttBroker__Host`, `Port`, `Username`, `Password`, `UseTls` | Prefix each key with `MqttBroker__`; match the broker's authentication and transport. With `UseTls`, the computer or container that runs the API must trust the broker's certificate, which is not checked for revocation; TLS brokers usually listen on 8883. |
 | `DeviceConfiguration__MaxOfflineTimeMinutes` | Whole minutes, at least 1 (default 5). A device is online while its last report is at most this old, including one stamped slightly in the future; until its first report it is offline. Use at least twice the interval at which your devices report. Read at startup, and then applies to existing devices too. In Development, simulated readings keep the demo devices online; a device that you register follows its own reports. |
 | `EnergyRetention__RawReadingDays`, `DryRun` | Prefix each key with `EnergyRetention__`. After how many days, 7 to 3650, readings are [combined into hourly ones](#keeping-the-history-small) and the originals deleted for good. Empty, the default, keeps every reading. `DryRun` is `true` until you set it to `false`: the API then only logs what it would delete. |
-| `Cors__AllowedOrigins` | Allowed browser origins; comma-separated values or indexed configuration entries. See [CorsOrigins](Infrastructure/Configuration/CorsOrigins.cs). |
+| `Cors__AllowedOrigins` | Other origins whose pages may call the API from a browser; comma-separated values or indexed configuration entries. In Development the default is `localhost` on ports 5000, 5001 and 5179, otherwise none. The [web client](#web-client) that the API serves needs no entry. See [CorsOrigins](Infrastructure/Configuration/CorsOrigins.cs). |
 | `EnergyOptimization__EnableAutomaticOptimization`, `OptimizationIntervalMinutes` | Prefix each key with `EnergyOptimization__`. `false` stops the scheduled optimization worker, including its database queries. The interval is 1 to 1440 minutes, 5 by default; the API does not start with another value. `EnergyManagement__OptimizationIntervalMinutes`, which earlier versions read, is no longer used. The strategies are placeholders, so the worker changes nothing yet. |
 
 For a disposable local API session with no database file:
@@ -52,7 +53,7 @@ Outside Development no account and no demo data are created for you. On the firs
 
 The API creates one `Administrator` and never logs the password. The settings are read only while the `Users` table is empty, so later restarts ignore them; remove `InitialAdmin__Password` once you have signed in.
 
-To change your own password, send `currentPassword` and `newPassword` to `POST /api/v1/Auth/change-password` with your token. The new password needs at least 12 characters and at most 72 bytes. The change renews your own refresh cookie and ends your other sign-ins at once.
+To change your own password, send `currentPassword` and `newPassword` to `POST /api/v1/Auth/change-password` with your token. The new password needs at least 12 characters and at most 72 bytes. The change renews your own refresh cookie and ends your other sign-ins and their live connections at once.
 
 ### Household accounts
 
@@ -76,7 +77,9 @@ Administrators manage accounts at `/api/v1/Accounts`:
 
 [Program.cs](Program.cs) brings the database up to date before starting the listener: SQL Server applies [these migrations](Infrastructure/Data/Migrations) and SQLite [its own](Infrastructure/Data/SqliteMigrations) ([why](docs/adr/ADR-003-sqlite-migrations.md)). InMemory starts empty each time. [DatabaseSeeder](Infrastructure/Data/DatabaseSeeder.cs) inserts demo entities and the demo administrator only in Development.
 
-If this fails, the reason is in the log, `/health/ready` answers 503 while migrations are missing, and `/health/live` stays healthy.
+If this fails, the reason is in the log, `/health/ready` answers 503 while migrations are missing, and `/health/live` answers 200.
+
+Until the database is up to date, or that has failed, the API answers nothing, not even `/health/live`. Upgrading a large database can take long, so Docker waits 10 minutes before it calls the container unhealthy. On a platform that restarts containers when liveness fails, add a startup probe or a longer delay, because a restart interrupts the upgrade.
 
 ### Existing SQLite files
 
@@ -246,7 +249,7 @@ To work on the client with live reload, start the API on port 5000 and then the 
 dotnet watch --project NexusHome.Web/NexusHome.Web.csproj
 ```
 
-It reads the API's address from [appsettings.DevServer.json](NexusHome.Web/wwwroot/appsettings.DevServer.json), and the API's default `Cors__AllowedOrigins` permits port 5179. There, a reload asks you to sign in again. `ApiBaseUrl` is public: never put a secret in the client's settings.
+It reads the API's address from [appsettings.DevServer.json](NexusHome.Web/wwwroot/appsettings.DevServer.json), and in Development the API permits port 5179 by default. There, a reload asks you to sign in again. `ApiBaseUrl` is public: never put a secret in the client's settings.
 
 The [browser tests](Tests/Browser/WebClientTests.cs) need Google Chrome. They start the built API themselves, with demo data in a temporary SQLite file, and CI keeps their screenshots with the test results:
 

@@ -48,7 +48,8 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 60s
+      # As in the Dockerfile, for a start that upgrades a large database.
+      start_period: 10m
 
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest

@@ -5,15 +5,12 @@ using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
 using System.Collections.Concurrent;
-using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 
 namespace NexusHome.IoT.Infrastructure.Services;
 
 public class SmartDeviceManager : ISmartDeviceManager
 {
-    private static readonly JsonSerializerOptions TelemetryJson = new(JsonSerializerDefaults.Web);
-
     // One per device. A toggle holds it from sending the command to storing the state that it
     // assumes, so what the device answers meanwhile is stored after that and wins.
     private static readonly ConcurrentDictionary<int, SemaphoreSlim> SwitchLocks = new();
@@ -262,39 +259,5 @@ public class SmartDeviceManager : ISmartDeviceManager
         {
             switchLock.Release();
         }
-    }
-
-    public async Task ProcessTelemetryDataAsync(int deviceId, object telemetryData)
-    {
-        var device = await GetDeviceByIdAsync(deviceId);
-        if (device == null)
-        {
-            _logger.LogWarning("Telemetry received for unknown device ID {DeviceId}", deviceId);
-            return;
-        }
-        
-        var telemetry = new DeviceTelemetryRequest { DeviceId = device.UniqueDeviceIdentifier };
-        if (telemetryData is JsonElement json)
-        {
-            telemetry.PowerConsumption = json.TryGetProperty("power", out var power) ? power.GetDecimal() : null;
-            telemetry.Interval = json.TryGetProperty("interval", out var interval)
-                ? interval.Deserialize<TelemetryInterval>(TelemetryJson)
-                : null;
-            // The limits that the API applies to the same telemetry.
-            Validator.ValidateObject(telemetry, new ValidationContext(telemetry), validateAllProperties: true);
-            if (telemetry.Interval != null)
-            {
-                Validator.ValidateObject(telemetry.Interval, new ValidationContext(telemetry.Interval), validateAllProperties: true);
-            }
-        }
-        
-        _connectivity.RecordReport(device);
-        if (!await _context.SaveTelemetryAsync(device, telemetry))
-        {
-            _logger.LogWarning("Telemetry of device {DeviceId} was not saved: its interval overlaps a different one", device.UniqueDeviceIdentifier);
-            return;
-        }
-
-        _logger.LogDebug("Telemetry processed for device {DeviceId}", device.UniqueDeviceIdentifier);
     }
 }

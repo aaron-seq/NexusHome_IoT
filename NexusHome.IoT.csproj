@@ -48,9 +48,8 @@
     <PackageReference Include="MQTTnet" Version="4.3.7.1207" />
     <PackageReference Include="MQTTnet.Extensions.ManagedClient" Version="4.3.7.1207" />
 
-    <!-- Real-time communication and caching -->
+    <!-- Real-time communication and device shadows -->
     <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.16" />
     <PackageReference Include="StackExchange.Redis" Version="2.13.26" />
 
     <!-- Logging -->

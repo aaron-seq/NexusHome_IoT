@@ -9,7 +9,7 @@ namespace NexusHome.IoT.Core.Services;
 /// Manages the "Shadow State" (Device Twin) for all devices.
 /// Kept in Redis so that it survives restarts, or in memory when no Redis is configured.
 /// Structure:
-/// - Desired: What the user/system wants the device to be.
+/// - Desired: What the user/system wants the device to be. Nothing sets it yet.
 /// - Reported: What the device actually is.
 /// </summary>
 public class DeviceShadowService
@@ -43,17 +43,6 @@ public class DeviceShadowService
         await WriteAsync(deviceId, "lastUpdated", DateTime.UtcNow.ToString("o"));
 
         _logger.LogDebug("Updated shadow reported state for {DeviceId}", deviceId);
-    }
-
-    /// <summary>
-    /// Updates the "Desired" state (from the UI/Automation).
-    /// </summary>
-    public async Task UpdateDesiredStateAsync(string deviceId, Dictionary<string, object> properties)
-    {
-        var json = JsonSerializer.Serialize(properties);
-        await WriteAsync(deviceId, "desired", json);
-
-        _logger.LogInformation("Updated shadow desired state for {DeviceId}: {State}", deviceId, json);
     }
 
     /// <summary>

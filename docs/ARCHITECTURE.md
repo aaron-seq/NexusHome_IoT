@@ -74,7 +74,7 @@ The API publishes and subscribes with QoS 1. Telemetry has the same shape and li
 
 After saving a message, the API updates the device's shadow and sends `ReceiveStatusUpdate(deviceId, status)` to every signed-in client on `/hubs/deviceStatus`. The status is `online` after telemetry, or the `on` or `off` that the device confirmed. No message is sent when a device goes silent; read `isOnline` from the API for that.
 
-Hosted services cover the MQTT connection and intake, offline alerts, power rules, the energy optimization placeholder and, in Development, simulated readings. Inspect registrations and implementations before changing lifetimes or removing seemingly unused types. [PredictionController](../API/Controllers/PredictionController.cs) uses a simulated [prediction service](../Core/Services/PredictiveMaintenanceService.cs).
+Hosted services cover the MQTT connection and intake, offline alerts, power rules, energy retention, the energy optimization placeholder and, in Development, simulated readings. Inspect registrations and implementations before changing lifetimes or removing seemingly unused types. [PredictionController](../API/Controllers/PredictionController.cs) uses a simulated [prediction service](../Core/Services/PredictiveMaintenanceService.cs).
 
 ## Evidence limits
 

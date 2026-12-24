@@ -74,11 +74,6 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
     public event Func<Task>? ConnectionEstablished;
 
     /// <summary>
-    /// Event triggered when MQTT broker connection is lost
-    /// </summary>
-    public event Func<Task>? ConnectionLost;
-
-    /// <summary>
     /// Establishes managed connection to MQTT broker with automatic reconnection
     /// </summary>
     /// <param name="cancellationToken">Cancellation token for connection timeout</param>
@@ -289,29 +284,6 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
         }
     }
 
-    /// <summary>
-    /// Unsubscribes from previously subscribed MQTT topic pattern
-    /// </summary>
-    /// <param name="topicPattern">Topic pattern to unsubscribe from</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    public async Task UnsubscribeAsync(string topicPattern, CancellationToken cancellationToken = default)
-    {
-        ValidateTopicName(topicPattern);
-        
-        try
-        {
-            await _managedMqttClient.UnsubscribeAsync(topicPattern);
-            _subscriptionHandlers.TryRemove(topicPattern, out _);
-            
-            _logger.LogInformation("Successfully unsubscribed from topic pattern {TopicPattern}", topicPattern);
-        }
-        catch (Exception exception)
-        {
-            _logger.LogError(exception, "Failed to unsubscribe from topic pattern {TopicPattern}", topicPattern);
-            throw;
-        }
-    }
-
     private MqttClientOptions BuildClientOptions()
     {
         var clientOptionsBuilder = new MqttClientOptionsBuilder()
@@ -364,15 +336,11 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
         }
     }
 
-    private async Task OnDisconnectedAsync(MqttClientDisconnectedEventArgs eventArgs)
+    private Task OnDisconnectedAsync(MqttClientDisconnectedEventArgs eventArgs)
     {
         _logger.LogWarning("MQTT client disconnected from broker. Reason: {Reason}, Exception: {Exception}", 
             eventArgs.Reason, eventArgs.Exception?.Message);
-        
-        if (ConnectionLost != null)
-        {
-            await ConnectionLost.Invoke();
-        }
+        return Task.CompletedTask;
     }
 
     private async Task OnMessageReceivedAsync(MqttApplicationMessageReceivedEventArgs eventArgs)

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.Extensions.Options;
+using NexusHome.IoT.Application.Hubs;
 using NexusHome.IoT.Core.DTOs; // Changed from Application.DTOs
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Infrastructure.Configuration;
@@ -31,6 +32,7 @@ public class AuthController : ControllerBase
     private readonly SmartHomeDbContext _context;
     private readonly JwtAuthenticationSettings _jwtSettings;
     private readonly PartitionedRateLimiter<string> _accountLimiter;
+    private readonly AccountConnections _connections;
     private readonly TimeProvider _clock;
     private readonly ILogger<AuthController> _logger;
 
@@ -38,12 +40,14 @@ public class AuthController : ControllerBase
         SmartHomeDbContext context,
         IOptions<JwtAuthenticationSettings> jwtSettings,
         PartitionedRateLimiter<string> accountLimiter,
+        AccountConnections connections,
         TimeProvider clock,
         ILogger<AuthController> logger)
     {
         _context = context;
         _jwtSettings = jwtSettings.Value;
         _accountLimiter = accountLimiter;
+        _connections = connections;
         _clock = clock;
         _logger = logger;
     }
@@ -171,8 +175,8 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
-    /// Changes the signed-in user's own password, renews this sign-in's refresh cookie and ends the others.
-    /// The access token stays the same.
+    /// Changes the signed-in user's own password, renews this sign-in's refresh cookie and ends the others,
+    /// with their live connections. The access token stays the same.
     /// </summary>
     // Plain [Authorize] because the fallback policy shuts out the Technician and Device roles,
     // and accounts with a temporary password, which this is for.
@@ -234,6 +238,7 @@ public class AuthController : ControllerBase
         }
         while (!await TrySaveAsync());
 
+        _connections.Close(id, exceptSession: sessionId);
         SetRefreshCookie(refreshToken);
         _logger.LogInformation("User {UserId} changed their password", id);
         return NoContent();

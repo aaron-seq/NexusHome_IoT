@@ -13,24 +13,6 @@ public class SmartDeviceStatusHub : Hub
         _logger = logger;
     }
 
-    public async Task JoinDeviceGroup(string deviceId)
-    {
-        await Groups.AddToGroupAsync(Context.ConnectionId, $"device_{deviceId}");
-        _logger.LogDebug("Client {ConnectionId} joined device group {DeviceId}", Context.ConnectionId, deviceId);
-    }
-
-    public async Task LeaveDeviceGroup(string deviceId)
-    {
-        await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"device_{deviceId}");
-        _logger.LogDebug("Client {ConnectionId} left device group {DeviceId}", Context.ConnectionId, deviceId);
-    }
-
-    public async Task JoinRoomGroup(string roomName)
-    {
-        await Groups.AddToGroupAsync(Context.ConnectionId, $"room_{roomName}");
-        _logger.LogDebug("Client {ConnectionId} joined room group {RoomName}", Context.ConnectionId, roomName);
-    }
-
     public override async Task OnConnectedAsync()
     {
         _logger.LogInformation("Client {ConnectionId} connected to device status hub", Context.ConnectionId);

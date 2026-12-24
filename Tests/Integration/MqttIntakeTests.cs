@@ -556,18 +556,15 @@ public sealed class MqttIntakeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ShadowWithoutRedis_RemembersWhatWasReportedAndWanted()
+    public async Task ShadowWithoutRedis_RemembersWhatWasReported()
     {
         var shadow = new DeviceShadowService(NullLogger<DeviceShadowService>.Instance);
 
         await shadow.UpdateReportedStateAsync(Lamp, new() { ["powerConsumption"] = 5m, ["state"] = "off" });
         await shadow.UpdateReportedStateAsync(Lamp, new() { ["state"] = "on" });
-        await shadow.UpdateDesiredStateAsync(Lamp, new() { ["state"] = "off" });
 
-        var (reported, desired) = await shadow.GetShadowAsync(Lamp);
-        reported.ToDictionary(p => p.Key, p => p.Value.ToString()).Should().Equal(
+        (await shadow.GetShadowAsync(Lamp)).Reported.ToDictionary(p => p.Key, p => p.Value.ToString()).Should().Equal(
             new Dictionary<string, string?> { ["powerConsumption"] = "5", ["state"] = "on" });
-        desired["state"].ToString().Should().Be("off");
         (await shadow.GetShadowAsync(Meter)).Reported.Should().BeEmpty();
     }
 
