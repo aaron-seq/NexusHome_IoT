@@ -117,20 +117,20 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         }
 
         // The server has already renewed the session, but its answer is still on the way.
-        var renewed = new TaskCompletionSource();
+        var renewed = new TaskCompletionSource<int>();
         var deliver = new TaskCompletionSource();
         var delivered = new TaskCompletionSource();
         await _page.RouteAsync("**/api/v1/Auth/refresh", async route =>
         {
             var answer = await route.FetchAsync();
-            renewed.TrySetResult();
+            renewed.TrySetResult(answer.Status);
             await deliver.Task;
             await route.FulfillAsync(new() { Response = answer });
             delivered.TrySetResult();
         });
-        await _page.RouteAsync("**/api/Automation/rules", route => route.FulfillAsync(new() { Status = 401 }));
+        await _page.RouteAsync("**/api/Automation/rules", route => route.FulfillAsync(new() { Status = 401 }), new() { Times = 1 });
         await GoToAsync("Rules");
-        await renewed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        (await renewed.Task.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be(200);
 
         if (!inAnotherTab)
         {
