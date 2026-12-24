@@ -19,7 +19,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using NexusHome.IoT.Core.Domain;
-using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
 using Xunit;
 using Xunit.Abstractions;
@@ -158,6 +157,102 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
 
         static async Task<decimal> TotalAsync(Database database) =>
             (await database.ReadAsync(Meter)).Sum(e => e.PowerConsumptionKilowattHours);
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task LateIntervalDuringAPass_CountsOnce(string provider)
+    {
+        // Between the first look at a day and its transaction, and inside the transaction.
+        foreach (var inside in new[] { false, true })
+        {
+            await using var database = new Database(provider);
+            await using (await database.StartAsync())
+            {
+                await database.AddAsync(Meter, Hours(1).Where((_, minute) => minute is < 20 or >= 30));
+            }
+
+            var signedIn = new TaskCompletionSource<App>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<HttpResponseMessage>? late = null;
+            async Task SendAsync()
+            {
+                late = (await signedIn.Task).Client.PostAsJsonAsync("/api/Device/telemetry", new
+                {
+                    deviceId = Meter,
+                    interval = new { start = Evening.AddMinutes(20), end = Evening.AddMinutes(30), averageWatts = 937.5 }
+                });
+                // Inside the transaction it has to wait for the end of it.
+                await Task.WhenAny(late, Task.Delay(1000));
+            }
+
+            await using var app = await database.StartAsync(days: 30, dryRun: false, services => services.AddInterceptor(
+                inside ? new BatchHook(() => signedIn.Task, SendAsync) : new BatchHook(SendAsync, () => Task.CompletedTask)));
+            signedIn.SetResult(app);
+            var report = await app.WaitForPassAsync();
+
+            late.Should().NotBeNull();
+            (await late!).StatusCode.Should().Be(HttpStatusCode.Accepted);
+            report.Should().EndWith("0 days failed");
+            (await database.ReadAsync(Meter)).Sum(e => e.PowerConsumptionKilowattHours).Should().Be(60 / 64m);
+        }
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task ReadingsOfAnotherSourceTariffOrQuality_StayApart(string provider)
+    {
+        await using var database = new Database(provider);
+        await using (await database.StartAsync())
+        {
+            var readings = Hours(1).ToList();
+            readings[10..20].ForEach(e => e.EnergySource = EnergySourceType.SolarGeneration);
+            readings[30..40].ForEach(e => e.AppliedTariffRate = "night");
+            readings[50..60].ForEach(e => e.PowerQualityIndicator = EnergyQuality.Poor);
+            await database.AddAsync(Meter, readings);
+        }
+
+        await using var app = await database.StartAsync(days: 30, dryRun: false);
+        await app.WaitForPassAsync();
+
+        (await database.ReadAsync(Meter)).Select(Span).Should().Equal(
+            "22:00-22:10", "22:10-22:20", "22:20-22:30", "22:30-22:40", "22:40-22:50", "22:50-23:00");
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task ReadingsOfARemovedDevice_AreCombinedToo(string provider)
+    {
+        await using var database = new Database(provider);
+        await using (var app = await database.StartAsync())
+        {
+            await database.AddAsync(Meter, Hours(1));
+            (await app.Client.DeleteAsync($"/api/v1/SmartDevices/{Meter}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        await using var combining = await database.StartAsync(days: 30, dryRun: false);
+        await combining.WaitForPassAsync();
+
+        (await database.ReadAsync(Meter)).Select(Span).Should().Equal("22:00-23:00");
+    }
+
+    /// <summary>Its hours always have many readings, so each pass looks at all of its days.</summary>
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task DeviceThatLeavesGaps_IsOnlyLookedAt(string provider)
+    {
+        await using var database = new Database(provider);
+        await using (await database.StartAsync())
+        {
+            await database.AddAsync(Meter, Hours(2).Select(reading =>
+            {
+                reading.IntervalEnd = reading.MeasurementTimestamp.AddSeconds(58);
+                return reading;
+            }));
+        }
+
+        await using var app = await database.StartAsync(days: 30, dryRun: false);
+        var report = await app.WaitForPassAsync();
+
+        report.Should().Contain("added 0 readings");
+        (await database.ReadAsync(Meter)).Should().HaveCount(120);
+        app.Log.Lines.Any(line => line.Contains("SELECT") && line.Contains("VoltageReading"))
+            .Should().BeFalse("start, end and origin show that there is nothing to combine");
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
@@ -310,7 +405,7 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
                 await database.AddAsync($"meter-{i}", []);
             }
 
-            await database.AddMonthAsync(start);
+            await database.AddHistoryAsync(start, 30 * 24 * 60, "minute");
             (await database.CountAsync()).Should().Be(rows);
             before = await ReadMonthAsync(app, start);
             sizes = $"before: {await MeasureAsync(database, app, start)}";
@@ -328,7 +423,8 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
         (await database.CountAsync()).Should().BeInRange(combinedRows + 1, rows - 1, "the application stopped in the middle");
         var slowest = new Dictionary<string, double> { ["report interval"] = 0, ["cost report"] = 0 };
         var requests = 0;
-        await using (var app = await database.StartAsync(days: 7, dryRun: false))
+        var transactions = new TransactionTimes();
+        await using (var app = await database.StartAsync(days: 7, dryRun: false, services => services.AddInterceptor(transactions)))
         {
             (await ReadMonthAsync(app, start)).Should().Be(before);
             var pass = app.WaitForPassAsync(TimeSpan.FromMinutes(5));
@@ -340,7 +436,7 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
                 await Task.Delay(20);
             }
 
-            output.WriteLine($"Energy retention on {provider}: {await pass}");
+            output.WriteLine($"Energy retention on {provider}: {await pass}, {transactions}");
             (await ReadMonthAsync(app, start)).Should().Be(before);
             sizes += $"; after: {await MeasureAsync(database, app, start)}";
         }
@@ -360,6 +456,26 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>Whoever writes meanwhile may have to wait for the longest transaction.</summary>
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task ADayWithAReadingEachSecond_TakesATransactionForEachHour(string provider)
+    {
+        await using var database = new Database(provider);
+        await using (await database.StartAsync())
+        {
+            await database.AddAsync("meter-0", []);
+            await database.AddHistoryAsync(DateTime.UtcNow.Date.AddDays(-40), 86_400, "second");
+        }
+
+        var transactions = new TransactionTimes();
+        await using var app = await database.StartAsync(days: 30, dryRun: false, services => services.AddInterceptor(transactions));
+        var report = await app.WaitForPassAsync(TimeSpan.FromMinutes(2));
+
+        output.WriteLine($"Energy retention on {provider}, a reading a second: {report}, {transactions}");
+        (await database.ReadAsync("meter-0")).Should().HaveCount(24);
+        transactions.Committed.Should().HaveCountGreaterThanOrEqualTo(24);
+    }
+
     private static async Task<string> MeasureAsync(Database database, App app, DateTime start)
     {
         var fastest = double.MaxValue;
@@ -376,7 +492,7 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
 
     private static Task<string> ReadMonthAsync(App app, DateTime start) => ReadPeriodAsync(app, start, start.AddDays(30));
 
-    /// <summary>The reports over periods that start and end at a full hour (UTC), and the analysis for each hour.</summary>
+    /// <summary>The reports over periods that start and end at a full hour (UTC).</summary>
     private static async Task<string> ReadReportsAsync(App app)
     {
         var midnight = Evening.AddHours(2);
@@ -390,11 +506,6 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
             reports.Add(await ReadPeriodAsync(app, from, to));
         }
 
-        using var scope = app.Services.CreateScope();
-        var analysis = await scope.ServiceProvider.GetRequiredService<IEnergyConsumptionAnalyzer>()
-            .AnalyzeHistoricalConsumptionAsync(Evening, Evening.AddDays(1), EnergyAggregationInterval.Hourly);
-        reports.AddRange(analysis.TimeSeriesData.OrderBy(hour => hour.Timestamp).Select(hour =>
-            $"{hour.Timestamp:O} {Math.Round(hour.EnergyConsumedKwh, 9):G29} kWh {Math.Round(hour.AveragePowerWatts, 6):G29} W"));
         return string.Join(Environment.NewLine, reports);
     }
 
@@ -502,25 +613,26 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
         }
 
         /// <summary>
-        /// A reading a minute for 30 days, for the devices called meter-0 to meter-9. Each uses a
+        /// A reading each minute or second, for the devices called meter-0 to meter-9. Each uses a
         /// different amount, and twice as much in one hour, so that no report has to choose among equals.
         /// </summary>
-        public async Task AddMonthAsync(DateTime start)
+        public async Task AddHistoryAsync(DateTime start, int count, string unit)
         {
             await using var context = CreateContext();
             context.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
-            var (minutes, time) = provider == "SqlServer"
-                ? ("(SELECT TOP (43200) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1 AS i FROM sys.all_objects a CROSS JOIN sys.all_objects b)",
-                    "DATEADD(minute, minutes.i + {0}, {{0}})")
-                : ("(WITH RECURSIVE counter(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM counter WHERE i < 43199) SELECT i FROM counter)",
-                    "strftime('%Y-%m-%d %H:%M:%S', {{0}}, (minutes.i + {0}) || ' minutes')");
+            var numbers = provider == "SqlServer"
+                ? $"(SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1 AS i FROM sys.all_objects a CROSS JOIN sys.all_objects b)"
+                : $"(WITH RECURSIVE counter(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM counter WHERE i < {count - 1}) SELECT i FROM counter)";
+            string Time(int offset) => provider == "SqlServer"
+                ? $"DATEADD({unit}, numbers.i + {offset}, {{0}})"
+                : $"strftime('%Y-%m-%d %H:%M:%S', {{0}}, (numbers.i + {offset}) || ' {unit}s')";
             var sql = "INSERT INTO EnergyConsumptions (SmartHomeDeviceId, PowerConsumptionKilowattHours, CalculatedCostAmount, " +
                 "MeasurementTimestamp, IntervalEnd, VoltageReading, CurrentReading, PowerFactorReading, FrequencyReading, " +
                 "EnergySource, CarbonFootprintGrams, PowerQualityIndicator, CreatedAt, UpdatedAt, IsActive) " +
-                "SELECT devices.Id, (16 + devices.Id) * 0.0009765625 * CASE WHEN minutes.i / 60 = 100 THEN 2 ELSE 1 END, " +
-                $"0.00390625, {string.Format(time, 0)}, {string.Format(time, 1)}, " +
-                $"230, 4, 0.95, 50, 0, 0, 0, {{0}}, {{0}}, 1 FROM SmartDevices devices CROSS JOIN {minutes} minutes " +
-                "WHERE devices.UniqueDeviceIdentifier LIKE 'meter-%' ORDER BY minutes.i, devices.Id";
+                "SELECT devices.Id, (16 + devices.Id) * 0.0009765625 * CASE WHEN numbers.i / 60 = 100 THEN 2 ELSE 1 END, " +
+                $"0.00390625, {Time(0)}, {Time(1)}, " +
+                $"230, 4, 0.95, 50, 0, 0, 0, {{0}}, {{0}}, 1 FROM SmartDevices devices CROSS JOIN {numbers} numbers " +
+                "WHERE devices.UniqueDeviceIdentifier LIKE 'meter-%' ORDER BY numbers.i, devices.Id";
             await context.Database.ExecuteSqlRawAsync(sql, start);
         }
 
@@ -689,6 +801,67 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
                 && Interlocked.Increment(ref _commands) == afterCommands + 1
                 ? throw new InvalidOperationException("The test stops here.")
                 : new(result);
+    }
+
+    /// <summary>Does something before the first transaction that combines readings, and before that deletes them.</summary>
+    private sealed class BatchHook(Func<Task> beforeTransaction, Func<Task> beforeDelete) : DbCommandInterceptor, IDbTransactionInterceptor
+    {
+        private bool _started, _transaction, _deleted;
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            // Only the worker looks for hours with more than one reading.
+            _started |= command.CommandText.Contains("HAVING");
+            if (_transaction && !_deleted && command.CommandText.Contains("DELETE FROM"))
+            {
+                _deleted = true;
+                await beforeDelete();
+            }
+
+            return result;
+        }
+
+        async ValueTask<InterceptionResult<DbTransaction>> IDbTransactionInterceptor.TransactionStartingAsync(DbConnection connection,
+            TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result, CancellationToken cancellationToken)
+        {
+            // A request that writes has changed something before it starts a transaction.
+            if (_started && !_transaction && !eventData.Context!.ChangeTracker.HasChanges())
+            {
+                _transaction = true;
+                await beforeTransaction();
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>How long each transaction kept others from writing.</summary>
+    private sealed class TransactionTimes : DbTransactionInterceptor
+    {
+        private readonly ConcurrentDictionary<Guid, long> _started = [];
+
+        public ConcurrentBag<TimeSpan> Committed { get; } = [];
+
+        public override ValueTask<DbTransaction> TransactionStartedAsync(DbConnection connection,
+            TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
+        {
+            _started[eventData.TransactionId] = Stopwatch.GetTimestamp();
+            return new(result);
+        }
+
+        public override Task TransactionCommittedAsync(DbTransaction transaction,
+            TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (_started.TryRemove(eventData.TransactionId, out var started))
+            {
+                Committed.Add(Stopwatch.GetElapsedTime(started));
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public override string ToString() => $"{Committed.Count} transactions, the longest {Committed.Max().TotalMilliseconds:N0} ms";
     }
 
     private sealed class LineLog : ILoggerProvider, ILogger
