@@ -25,7 +25,6 @@ public class MatterDiscoveryService : IAsyncDisposable
     private const string MatterCommissionableType = "_matterc._udp.local";
 
     public event Action<DiscoveredDevice>? OnDeviceDiscovered;
-    public event Action<string>? OnDeviceLost;
 
     public MatterDiscoveryService(ILogger<MatterDiscoveryService> logger)
     {

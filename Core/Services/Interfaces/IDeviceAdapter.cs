@@ -24,6 +24,7 @@ public interface IDeviceAdapter : IAsyncDisposable
     /// Connects to a specific device.
     /// </summary>
     /// <param name="deviceId">Unique device identifier</param>
+    /// <param name="cancellationToken">Cancels the call</param>
     /// <returns>True if connection successful</returns>
     Task<bool> ConnectAsync(string deviceId, CancellationToken cancellationToken = default);
 
