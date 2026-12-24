@@ -139,7 +139,7 @@ Work is grouped into [milestones](https://github.com/aaron-seq/NexusHome_IoT/mil
 ## Documentation
 
 - [Setup and configuration](SETUP.md)
-- [Architecture](docs/ARCHITECTURE.md) and decision records for [layering](docs/adr/ADR-001-clean-architecture.md), [MQTT](docs/adr/ADR-002-mqtt-protocol.md) and [SQLite upgrades](docs/adr/ADR-003-sqlite-migrations.md)
+- [Architecture](docs/ARCHITECTURE.md) and decision records for [layering](docs/adr/ADR-001-clean-architecture.md), [MQTT](docs/adr/ADR-002-mqtt-protocol.md), [SQLite upgrades](docs/adr/ADR-003-sqlite-migrations.md) and [energy retention](docs/adr/ADR-004-energy-retention.md)
 - [Developer guide](docs/DEVELOPER_GUIDE.md): tests, formatting and common tasks
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Security policy](SECURITY.md) and [changelog](CHANGELOG.md)

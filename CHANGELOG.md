@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/api/v1/SmartDevices` has pages, a category filter, `POST …/commands` and `POST …/telemetry`. Deleting a device that is online needs `forceDelete=true` ([#35](https://github.com/aaron-seq/NexusHome_IoT/issues/35))
 - Telemetry can carry a measured interval, and energy reports read by an index on time ([#44](https://github.com/aaron-seq/NexusHome_IoT/issues/44), [#46](https://github.com/aaron-seq/NexusHome_IoT/issues/46))
 - SQLite databases are upgraded at the start, after a copy is made. `/health/ready` answers `503` while migrations are missing ([#40](https://github.com/aaron-seq/NexusHome_IoT/issues/40))
+- Old energy readings can be combined into hourly ones to keep the database small. This is off until you set `EnergyRetention__RawReadingDays`, and then only logs what it would do. See [keeping the history small](SETUP.md#keeping-the-history-small) ([#50](https://github.com/aaron-seq/NexusHome_IoT/issues/50))
 - Dev container, and a workflow that runs the README quickstart on Linux and Windows and starts the Compose stack in Production
 - Issue forms, a pull request template and release note categories
 
