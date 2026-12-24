@@ -96,7 +96,7 @@ public sealed class DeviceOnlineStatusTests : IDisposable
     }
 
     [Fact]
-    public async Task PausingADevice_ChangesNeitherAnOnlineNorAnExpiredStatus()
+    public async Task SwitchingADevice_ChangesNeitherAnOnlineNorAnExpiredStatus()
     {
         using var host = StartHost();
         using var client = await SignInAsync(host);
@@ -109,7 +109,7 @@ public sealed class DeviceOnlineStatusTests : IDisposable
         await ToggleAsync(client);
         var afterExpiry = await ReadDeviceAsync(client);
 
-        whileReporting.GetProperty("isActive").GetBoolean().Should().BeFalse();
+        whileReporting.GetProperty("isActive").GetBoolean().Should().BeTrue();
         whileReporting.GetProperty("isOnline").GetBoolean().Should().BeTrue();
         afterExpiry.GetProperty("isOnline").GetBoolean().Should().BeFalse("a request from a user is not a report from the device");
     }

@@ -12,14 +12,14 @@ public sealed class ApiClient(Session session)
         (await session.SendAsync<Toggled>(HttpMethod.Post, $"api/Device/{Uri.EscapeDataString(deviceId)}/toggle?on={(on ? "true" : "false")}")).IsActive;
 
     /// <summary>Returns the number of the new device.</summary>
-    public async Task<int> AddDeviceAsync(string id, string name, int type, string? room, string manufacturer, string? model) =>
+    public async Task<int> AddDeviceAsync(string id, string name, int type, string? room, string? manufacturer, string? model) =>
         (await session.SendAsync<JsonElement>(HttpMethod.Post, "api/v1/SmartDevices", new
         {
             uniqueDeviceIdentifier = id,
             deviceFriendlyName = name,
             deviceType = type,
             physicalLocation = room,
-            manufacturerName = manufacturer,
+            manufacturerName = manufacturer ?? "",
             modelNumber = model ?? ""
         })).GetProperty("id").GetInt32();
 

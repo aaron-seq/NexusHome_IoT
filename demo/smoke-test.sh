@@ -29,6 +29,7 @@ sign_in() {
   token=$(jq -n --arg password "$password" '{username: "demo", $password}' \
     | curl -fsS "$url/api/v1/Auth/login" --json @- | jq -r .token)
   echo "::add-mask::$token"
+  wait_for 30 "the terminal shows the password" grep -qF "$password" "$work/demo.log"
 }
 
 # Windows line endings and a space in the path, because a clone on Windows often has both.
@@ -133,7 +134,9 @@ docker build --quiet --target build --tag demo-build . > /dev/null # It copies t
 for image in nexushome-demo-api nexushome-demo-simulator demo-build; do
   no_secret_in "the history of $image" docker image history --no-trunc "$image"
   no_secret_in "the settings of $image" docker image inspect "$image"
-  no_secret_in "the files of $image" docker export "$(docker create "$image")"
+  copy=$(docker create "$image")
+  no_secret_in "the files of $image" docker export "$copy"
+  docker rm "$copy" > /dev/null # Otherwise the image cannot be removed later.
 done
 no_secret_in "a container's settings" docker inspect $(compose ps -aq)
 no_secret_in "a log" compose logs setup broker api

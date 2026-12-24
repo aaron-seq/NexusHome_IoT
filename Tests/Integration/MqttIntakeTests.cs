@@ -354,7 +354,7 @@ public sealed class MqttIntakeTests : IAsyncLifetime
         command.StatusCode.Should().Be(HttpStatusCode.Accepted);
         await EventuallyAsync(() => _receivedByDevice.Count == 2, "both commands must reach the device");
         _receivedByDevice.Select(message => JsonSerializer.Deserialize<JsonElement>(message.Payload).GetProperty("Command").GetString())
-            .Should().Equal("off", "dim");
+            .Should().Equal("on", "dim");
         _topicsFromTheApi.Distinct().Should().Equal($"nexushome/devices/{Lamp}/cmd");
         _log.Dropped.Should().BeEmpty();
     }

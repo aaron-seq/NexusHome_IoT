@@ -8,7 +8,7 @@ A smart home in .NET 10 that you can read end to end: devices over MQTT or HTTP,
 
 [Quickstart](#quickstart) · [What works today](#what-works-today) · [How it fits together](#how-it-fits-together) · [Alternatives](#alternatives) · [Roadmap](#roadmap) · [Docs](#documentation) · [Contributing](CONTRIBUTING.md)
 
-With Docker, one command starts it with an MQTT broker and five simulated devices:
+With Docker Compose 2.20 or later, one command starts it with an MQTT broker and five simulated devices:
 
 ```sh
 git clone https://github.com/aaron-seq/NexusHome_IoT.git
@@ -16,7 +16,7 @@ cd NexusHome_IoT
 docker compose -f demo/compose.yml up --build
 ```
 
-Then open [localhost:5080](http://localhost:5080) and sign in as `demo` with the password that the terminal shows. After about three minutes the washing machine has finished and the garage freezer has gone offline, and both have raised an alert. Ctrl+C stops the demo and keeps its data; `docker compose -f demo/compose.yml down -v` deletes it.
+Then open [localhost:5080](http://localhost:5080) and sign in as `demo` with the password that the terminal shows. After about three minutes the washing machine has finished and the garage freezer has gone offline, and both have raised an alert. Ctrl+C stops the demo and keeps its data. `docker compose -f demo/compose.yml down -v --rmi local` deletes everything except `demo/secrets.env`, a copy of the password that you can delete too. On Linux, use Docker Engine 28 or later: with older ones, other computers on your network can reach the demo.
 
 ![The home page of the demo: the garage freezer is offline, a bar for the power that each room uses, and two open alerts](docs/images/demo.png)
 

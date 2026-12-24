@@ -15,6 +15,10 @@ using MQTTnet.Protocol;
 const string Topics = "nexushome/devices/";
 var reportEvery = TimeSpan.FromSeconds(5);
 
+var api = new HttpClient { BaseAddress = new Uri(Setting("API_URL")) };
+await WaitForAsync(api);
+
+// Only now, because the washing machine starts when it is created and must still run when its rule exists.
 var washer = new Device("demo-washer", "Washing machine", "LaundryWashingMachine", "Bathroom",
     seconds => seconds < 20 ? 120 : seconds < 60 ? 1950 : 380)
 {
@@ -34,9 +38,8 @@ var freezerQuietUntil = TimeSpan.FromMinutes(5);
 var freezerIsQuiet = false;
 
 string password;
-using (var api = new HttpClient { BaseAddress = new Uri(Setting("API_URL")) })
+using (api)
 {
-    await WaitForAsync(api);
     // The devices are registered since the first start, and reporting needs only the broker.
     password = await TryRegisterAsync(api) ? $"the password {Setting("InitialAdmin__Password")}" : "the password that you chose";
 }
@@ -61,7 +64,7 @@ do
         {
             await broker.ConnectAsync(options);
             await broker.SubscribeAsync(Topics + "+/cmd", MqttQualityOfServiceLevel.AtLeastOnce);
-            foreach (var device in devices)
+            foreach (var device in Reporting())
             {
                 await ConfirmStateAsync(device);
             }
@@ -87,12 +90,9 @@ do
             Say("The washing machine has finished. The rule \"Washing machine is done\" raises an alert after a minute below 5 W");
         }
 
-        foreach (var device in devices)
+        foreach (var device in Reporting())
         {
-            if (device != freezer || !freezerIsQuiet)
-            {
-                await PublishAsync(device, "telemetry", device.Measure());
-            }
+            await PublishAsync(device, "telemetry", device.Measure());
         }
     }
     catch (Exception exception) when (exception is MqttCommunicationException or MqttCommunicationTimedOutException)
@@ -102,10 +102,12 @@ do
 }
 while (await timer.WaitForNextTickAsync());
 
+IEnumerable<Device> Reporting() => devices.Where(device => device != freezer || !freezerIsQuiet);
+
 async Task ObeyAsync(MqttApplicationMessageReceivedEventArgs message)
 {
     var id = message.ApplicationMessage.Topic.Split('/')[2];
-    if (devices.FirstOrDefault(device => device.Id == id) is not { } device || (device == freezer && freezerIsQuiet))
+    if (Reporting().FirstOrDefault(device => device.Id == id) is not { } device)
     {
         return;
     }
@@ -129,7 +131,7 @@ Task PublishAsync(Device device, string topic, object payload) => broker.Publish
 
 static async Task WaitForAsync(HttpClient api)
 {
-    while (true)
+    for (var tries = 1; ; tries++)
     {
         try
         {
@@ -142,6 +144,11 @@ static async Task WaitForAsync(HttpClient api)
         catch (HttpRequestException)
         {
             // It is still starting.
+        }
+
+        if (tries == 30)
+        {
+            Say("Still waiting for the API. To see why: docker compose -f demo/compose.yml logs api");
         }
 
         await Task.Delay(TimeSpan.FromSeconds(1));

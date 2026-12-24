@@ -97,6 +97,47 @@ public abstract class WebClientTestBase : IClassFixture<WebClientFixture>, IAsyn
 
     protected ILocator Heading(string name) => _page.GetByRole(AriaRole.Heading, new() { Name = name, Level = 1, Exact = true });
 
+    /// <summary>Call this before the page connects. The connection is the real one, and the test can add messages to it.</summary>
+    protected async Task<IWebSocketRoute> ConnectionToAsync(string hub)
+    {
+        var connected = new TaskCompletionSource<IWebSocketRoute>();
+        await _page.RouteWebSocketAsync(new Regex($"/hubs/{hub}"), socket =>
+            socket.ConnectToServer().OnMessage(message =>
+            {
+                // The server's first message completes the handshake.
+                socket.Send(message.Text!);
+                connected.TrySetResult(socket);
+            }));
+        return await connected.Task.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    /// <summary>Makes the page load its values again, within about two seconds.</summary>
+    protected static void Report(IWebSocketRoute connection, string deviceId = LampId) =>
+        connection.Send($$"""{"type":1,"target":"ReceiveStatusUpdate","arguments":["{{deviceId}}","online"]}""" + "\u001e");
+
+    /// <summary>A phone shows only a part of a form, so the message must be next to the button that was pressed.</summary>
+    protected async Task ExpectProblemAboveAsync(string button, string text)
+    {
+        var alert = _page.GetByRole(AriaRole.Alert);
+        await Expect(alert).ToContainTextAsync(text);
+        var problem = await alert.BoundingBoxAsync();
+        var pressed = await _page.GetByRole(AriaRole.Button, new() { Name = button }).BoundingBoxAsync();
+        (pressed!.Y - problem!.Y - problem.Height).Should().BeInRange(0, 40, "\"{0}\" belongs directly above \"{1}\"", text, button);
+    }
+
+    /// <summary>Adds a light without the form.</summary>
+    /// <returns>The number in the address of its page.</returns>
+    protected async Task<int> AddLightAsync(string id, string name)
+    {
+        using var client = await _fixture.SignedInHttpClientAsync();
+        var response = await client.PostAsJsonAsync("/api/v1/SmartDevices", new
+        {
+            uniqueDeviceIdentifier = id, deviceFriendlyName = name, deviceType = 1, manufacturerName = "Acme", modelNumber = ""
+        });
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+    }
+
     protected async Task<bool> LampIsActiveAsync()
     {
         using var client = await _fixture.SignedInHttpClientAsync();

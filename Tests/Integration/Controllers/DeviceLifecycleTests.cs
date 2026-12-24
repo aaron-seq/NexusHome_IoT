@@ -78,6 +78,23 @@ public sealed class DeviceLifecycleTests : IDisposable
     }
 
     [Fact]
+    public async Task RegisterDevice_WithoutAManufacturer_LeavesItEmpty()
+    {
+        using var host = StartHost(mqttPort: UnusedPort());
+        using var client = await SignInAsync(host);
+
+        var response = await client.PostAsJsonAsync("/api/v1/SmartDevices", new
+        {
+            uniqueDeviceIdentifier = DeviceId,
+            deviceFriendlyName = "Hallway lamp",
+            deviceType = (int)DeviceCategory.Lighting
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await client.GetFromJsonAsync<JsonElement>($"/api/Device/{DeviceId}")).GetProperty("manufacturer").GetString().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ToggleDevice_WithoutBroker_Returns503ExplainingThatNothingWasSent()
     {
         using var host = StartHost(mqttPort: UnusedPort());
@@ -166,7 +183,7 @@ public sealed class DeviceLifecycleTests : IDisposable
         stillConnected.Should().BeTrue("a broker that lost power looks connected until the keep-alive fails");
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         toggled.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
-        stored.IsSwitchedOn.Should().BeTrue();
+        stored.IsSwitchedOn.Should().BeFalse();
     }
 
     [Theory]

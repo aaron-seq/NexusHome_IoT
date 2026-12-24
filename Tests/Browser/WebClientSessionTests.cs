@@ -50,11 +50,12 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
         await OpenAsync("/");
         await Expect(Heading("Sign in")).ToBeVisibleAsync();
 
-        await _page.EvaluateAsync(
-            "() => document.head.append(Object.assign(document.createElement('script'), { textContent: 'window.injected = true' }))");
+        await _page.RunAndWaitForConsoleMessageAsync(
+            () => _page.EvaluateAsync(
+                "() => document.head.append(Object.assign(document.createElement('script'), { textContent: 'window.injected = true' }))"),
+            new() { Predicate = message => message.Text.Contains("Content Security Policy") });
 
         (await _page.EvaluateAsync<bool>("() => window.injected === true")).Should().BeFalse();
-        await _page.WaitForTimeoutAsync(200);
         _blocked.Should().ContainSingle();
         _blocked.Clear();
 
@@ -112,6 +113,8 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
     [Fact]
     public async Task TooManyRefreshes_AreExplainedAndDoNotEndTheSession()
     {
+        var rule = $"Refreshed {Guid.NewGuid():N}";
+        await _fixture.AddTextRuleAsync(rule);
         await SignInAsync("/");
         await _page.RouteAsync("**/api/Automation/rules", route => route.FulfillAsync(new() { Status = 401 }), new() { Times = 1 });
         await _page.RouteAsync("**/api/v1/Auth/refresh", route => route.FulfillAsync(new() { Status = 429 }), new() { Times = 1 });
@@ -119,7 +122,7 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
         await GoToAsync("Rules");
         await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Too many requests. Wait a minute, then try again.");
         await _page.GetByRole(AriaRole.Button, new() { Name = "Try again" }).ClickAsync();
-        await Expect(_page.GetByText("Evening Lights On")).ToBeVisibleAsync();
+        await Expect(_page.GetByText(rule)).ToBeVisibleAsync();
         await Expect(Heading("Rules")).ToBeFocusedAsync();
 
         await _page.RouteAsync("**/api/v1/Auth/refresh", route => route.FulfillAsync(new() { Status = 429 }), new() { Times = 1 });
@@ -227,17 +230,51 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
     }
 
     [Fact]
+    public async Task DisabledAccount_IsSignedOutAndCannotSignIn()
+    {
+        var name = await _fixture.AddUserAsync(TemporaryPassword, OwnPassword);
+        await SignInAsync("/devices", OwnPassword, name);
+        using var administrator = await _fixture.SignedInHttpClientAsync();
+        var id = (await AccountAsync(name)).GetProperty("id").GetInt32();
+        (await administrator.PatchAsJsonAsync($"/api/v1/Accounts/{id}", new { isActive = false })).EnsureSuccessStatusCode();
+
+        await GoToAsync("Energy");
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Your session has ended");
+        await SubmitSignInAsync(OwnPassword, name);
+
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Wrong user name or password");
+        await Expect(Heading("Sign in")).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task PasswordChangedOnAnotherDevice_AsksForTheNewOne()
+    {
+        const string changed = "changed on another device";
+        var name = await _fixture.AddUserAsync(TemporaryPassword, OwnPassword);
+        await SignInAsync("/devices", OwnPassword, name);
+        using var otherDevice = await _fixture.SignedInHttpClientAsync(name, OwnPassword);
+        (await otherDevice.PostAsJsonAsync("/api/v1/Auth/change-password", new { currentPassword = OwnPassword, newPassword = changed }))
+            .EnsureSuccessStatusCode();
+
+        await GoToAsync("Energy");
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Your session has ended");
+        await SubmitSignInAsync(changed, name);
+
+        await Expect(Heading("Energy")).ToBeVisibleAsync();
+    }
+
+    [Fact]
     public async Task Password_CanBeChanged()
     {
         const string changed = "a longer demo password";
         await SignInAsync("/account");
 
         await ChangePasswordAsync("not-the-password", changed);
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("The current password is wrong");
+        await ExpectProblemAboveAsync("Change password", "The current password is wrong");
         await ChangePasswordAsync(_fixture.Password, "too short");
         await Expect(_page.GetByText("Use at least 12 characters")).ToBeVisibleAsync();
         await ChangePasswordAsync(_fixture.Password, changed);
-        await Expect(_page.GetByText("Password changed")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Password changed. Your other devices are signed out.")).ToBeVisibleAsync();
         _fixture.Password = changed;
 
         await _page.ReloadAsync();
@@ -256,6 +293,9 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
 
         await Expect(Heading("Choose your own password")).ToBeFocusedAsync();
         await Expect(_page.GetByRole(AriaRole.Navigation)).ToHaveCountAsync(0);
+        var otherTab = await _context.NewPageAsync();
+        await otherTab.GotoAsync("/devices");
+        await Expect(otherTab.GetByRole(AriaRole.Heading, new() { Name = "Choose your own password" })).ToBeVisibleAsync();
         await _page.ReloadAsync();
         await ChangePasswordAsync(TemporaryPassword, TemporaryPassword, "Password you were given");
         await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Choose another password than the temporary one");
@@ -263,6 +303,7 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
 
         await Expect(Heading("Energy")).ToBeFocusedAsync();
         await Expect(_page.GetByTestId("energy-total")).ToBeVisibleAsync();
+        await Expect(otherTab.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToBeVisibleAsync();
         await _page.ReloadAsync();
         await Expect(Heading("Energy")).ToBeVisibleAsync();
     }
@@ -284,16 +325,25 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
         await Expect(_page.GetByText("Use only letters from a to z")).ToBeVisibleAsync();
         await Expect(_page.GetByText("Use at least 12 characters")).ToBeVisibleAsync();
         await AddAccountAsync("ADMIN", TemporaryPassword);
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("The account was not added. There is an account called ADMIN already.");
+        await ExpectProblemAboveAsync("Add account", "The account was not added. There is an account called ADMIN already.");
         await AddAccountAsync(name, TemporaryPassword);
 
-        await Expect(_page.GetByText($"{name} can now sign in with the temporary password.")).ToBeVisibleAsync();
+        await Expect(_page.GetByText($"{name} can now sign in.")).ToBeVisibleAsync();
+        await Expect(_page.GetByText(TemporaryPassword, new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(_page.GetByText("nobody can look up the password later")).ToBeVisibleAsync();
         await Expect(Heading("Household")).ToBeFocusedAsync();
         var row = _page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = name });
         await Expect(row).ToContainTextAsync("Has not chosen a password yet");
         await ScreenshotAsync("household-desktop-light");
 
-        await row.GetByRole(AriaRole.Button, new() { Name = $"Make administrator: {name}" }).ClickAsync();
+        var makeAdministrator = row.GetByRole(AriaRole.Button, new() { Name = $"Make administrator: {name}" });
+        await makeAdministrator.ClickAsync();
+        await row.GetByRole(AriaRole.Button, new() { Name = "Keep as user" }).ClickAsync();
+        await Expect(makeAdministrator).ToBeFocusedAsync();
+        (await AccountAsync(name)).GetProperty("role").GetString().Should().Be("User");
+        await Expect(_page.GetByText(TemporaryPassword, new() { Exact = true })).ToHaveCountAsync(0);
+        await makeAdministrator.ClickAsync();
+        await row.GetByRole(AriaRole.Button, new() { Name = "Yes, make administrator" }).ClickAsync();
         await Expect(row.GetByRole(AriaRole.Button, new() { Name = $"Make user: {name}" })).ToBeFocusedAsync();
         (await AccountAsync(name)).GetProperty("role").GetString().Should().Be("Administrator");
         await _page.RouteAsync("**/api/v1/Accounts/*", route => route.FulfillAsync(new()
@@ -305,6 +355,7 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
         await Expect(row.GetByRole(AriaRole.Button, new() { Name = $"Make user: {name}" })).ToBeVisibleAsync();
 
         var canSignIn = row.GetByRole(AriaRole.Switch, new() { Name = $"{name} can sign in" });
+        await Expect(canSignIn).ToContainTextAsync("Can sign in");
         await canSignIn.ClickAsync();
         await Expect(row).ToContainTextAsync("cannot sign in");
         await Expect(canSignIn).ToHaveAttributeAsync("aria-checked", "false");
@@ -315,8 +366,55 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
     }
 
     [Fact]
+    public async Task Household_ShowsWhatChangedElsewhereAndKeepsWhatSomebodyTypes()
+    {
+        var connecting = ConnectionToAsync("deviceStatus");
+        await SignInAsync("/household");
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add a person" }).ClickAsync();
+        var userName = _page.GetByLabel("User name");
+        await userName.PressSequentiallyAsync("Rav");
+
+        var elsewhere = await _fixture.AddUserAsync(TemporaryPassword);
+        Report(await connecting);
+
+        await Expect(_page.GetByRole(AriaRole.Heading, new() { Name = elsewhere })).ToBeVisibleAsync();
+        await Expect(userName).ToBeFocusedAsync();
+        await Expect(userName).ToHaveValueAsync("Rav");
+    }
+
+    [Fact]
+    public async Task Household_LateAnswerLeavesTheNextForm()
+    {
+        var first = $"first-{Guid.NewGuid():N}"[..14];
+        var release = new TaskCompletionSource();
+        await _page.RouteAsync("**/api/v1/Accounts", async route =>
+        {
+            if (route.Request.Method == "POST")
+            {
+                await release.Task;
+            }
+
+            await route.ContinueAsync();
+        });
+        await SignInAsync("/household");
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add a person" }).ClickAsync();
+        await AddAccountAsync(first, TemporaryPassword);
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Cancel" }).ClickAsync();
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add a person" }).ClickAsync();
+        await _page.GetByLabel("User name").FillAsync("second");
+
+        release.SetResult();
+
+        await Expect(_page.GetByRole(AriaRole.Heading, new() { Name = first })).ToBeVisibleAsync();
+        await Expect(_page.GetByLabel("User name")).ToHaveValueAsync("second", new() { Timeout = 1000 });
+    }
+
+    [Fact]
     public async Task User_UsesSwitchesButIsNotOfferedWhatOnlyAnAdministratorCanDo()
     {
+        var suffix = $"{Guid.NewGuid():N}"[..8];
+        await _fixture.AddTextRuleAsync($"Evening {suffix}");
+        await _fixture.AddTextRuleAsync($"Morning {suffix}");
         var name = await _fixture.AddUserAsync(TemporaryPassword, OwnPassword);
         var refused = new ConcurrentQueue<string>();
         _page.Response += (_, response) =>
@@ -332,10 +430,9 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
         await SwitchLampAsync();
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Add a device" })).ToHaveCountAsync(0);
         await GoToAsync("Rules");
-        // Both demo rules, one after the other.
-        await Expect(_page.GetByText("Evening Lights On")).ToBeVisibleAsync();
-        await Expect(_page.GetByText("Motion Detected Security")).ToBeVisibleAsync();
-        await Expect(_page.GetByText("Does not run")).Not.ToHaveCountAsync(0);
+        // Both, one after the other.
+        await Expect(_page.GetByText($"Evening {suffix}")).ToBeVisibleAsync();
+        await Expect(_page.GetByText($"Morning {suffix}")).ToBeVisibleAsync();
         await Expect(_page.GetByRole(AriaRole.Main).GetByRole(AriaRole.Button)).ToHaveCountAsync(0);
         await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(0);
         await ScreenshotAsync("rules-user");
@@ -361,7 +458,7 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
 
         await SubmitSignInAsync("not-the-password");
 
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Wrong user name or password");
+        await ExpectProblemAboveAsync("Sign in", "Wrong user name or password");
         await Expect(Heading("Sign in")).ToBeVisibleAsync();
         await ScreenshotAsync("sign-in-wrong-password");
     }
@@ -397,7 +494,7 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
     public async Task ExpiredSession_AsksToSignInAndReturnsToThePage()
     {
         await SignInAsync("/automation");
-        await Expect(_page.GetByText("Evening Lights On")).ToBeVisibleAsync();
+        await Expect(Heading("Rules")).ToBeVisibleAsync();
 
         // Without the cookie nothing can replace the access token, which the restarted API refuses.
         await _context.ClearCookiesAsync();

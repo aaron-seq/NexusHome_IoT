@@ -33,19 +33,19 @@ public sealed class DeviceToggleTests : IDisposable
     public async Task Toggle_SendsTheWantedStateAndKeepsTheDeviceInEveryList(string route, HttpStatusCode success)
     {
         await RegisterAsync();
+        var stateOfANewDevice = await ReadIsOnAsync();
 
-        var off = await ToggleAsync(route);
-        var stateAfterOff = await ReadIsOnAsync();
-        var listsAfterOff = await ListsWithTheDeviceAsync();
         var on = await ToggleAsync(route);
+        var stateAfterOn = await ReadIsOnAsync();
+        var off = await ToggleAsync(route);
 
-        off.StatusCode.Should().Be(success);
         on.StatusCode.Should().Be(success);
-        stateAfterOff.Should().BeFalse();
-        listsAfterOff.Should().Equal(OldRoute, V1Route);
-        (await ReadIsOnAsync()).Should().BeTrue();
+        off.StatusCode.Should().Be(success);
+        stateOfANewDevice.Should().BeFalse("nothing has switched it on yet, whatever the request said");
+        stateAfterOn.Should().BeTrue();
+        (await ReadIsOnAsync()).Should().BeFalse();
         (await ListsWithTheDeviceAsync()).Should().Equal(OldRoute, V1Route);
-        SentCommands().Should().Equal("off", "on");
+        SentCommands().Should().Equal("on", "off");
     }
 
     [Theory]
@@ -177,7 +177,8 @@ public sealed class DeviceToggleTests : IDisposable
             uniqueDeviceIdentifier = DeviceId,
             deviceFriendlyName = "Hallway lamp",
             manufacturerName = "Acme",
-            deviceType = (int)DeviceCategory.Lighting
+            deviceType = (int)DeviceCategory.Lighting,
+            currentStatus = (int)DeviceOperationalStatus.ActiveAndRunning
         });
         response.StatusCode.Should().Be(HttpStatusCode.Created);
     }

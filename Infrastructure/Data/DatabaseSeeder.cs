@@ -24,11 +24,6 @@ public static class DatabaseSeeder
                 {
                     await SeedDemoDevicesAsync(context, logger);
                 }
-
-                if (!context.AutomationRules.Any())
-                {
-                    await SeedDemoAutomationRulesAsync(context, logger);
-                }
             }
 
             // Only an empty table is bootstrapped, so InitialAdmin settings left
@@ -169,50 +164,6 @@ public static class DatabaseSeeder
 
         context.EnergyConsumptions.AddRange(energyReadings);
         logger.LogInformation("Added {Count} deterministic energy readings", energyReadings.Count);
-    }
-
-    private static async Task SeedDemoAutomationRulesAsync(SmartHomeDbContext context, ILogger logger)
-    {
-        var baseTimestamp = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-
-        // Free text, as earlier versions stored rules. They are shown as not runnable: a rule for a demo
-        // device could not run either, because its readings are simulated.
-        var demoRules = new[]
-        {
-            new IntelligentAutomationRule
-            {
-                Name = "Evening Lights On",
-                Details = new RuleDetails { Description = "Turn on lights when it gets dark" },
-                Condition = "Time == Sunset",
-                Action = "TurnOn Lights",
-                IsActive = true,
-                Priority = 1,
-                CreatedAt = baseTimestamp
-            },
-            new IntelligentAutomationRule
-            {
-                Name = "Motion Detected Security",
-                Details = new RuleDetails { Description = "Send notification when motion detected" },
-                Condition = "Motion == Detected",
-                Action = "Notify User",
-                IsActive = true,
-                Priority = 2,
-                CreatedAt = baseTimestamp
-            },
-            new IntelligentAutomationRule
-            {
-                Name = "Energy Saving Mode",
-                Details = new RuleDetails { Description = "Reduce power consumption during peak hours" },
-                Condition = "Time >= 14:00 AND Time <= 18:00",
-                Action = "Optimize Energy",
-                IsActive = true,
-                Priority = 3,
-                CreatedAt = baseTimestamp
-            }
-        };
-
-        context.AutomationRules.AddRange(demoRules);
-        logger.LogInformation("Added {Count} demo automation rules", demoRules.Length);
     }
 
     private static void AddInitialAdministrator(

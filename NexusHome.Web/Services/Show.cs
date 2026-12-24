@@ -37,15 +37,19 @@ public static class Show
         (24, "Other", ["GenericIotDevice"])
     ];
 
-    public static IEnumerable<(int Number, string Label)> DeviceKinds => Kinds.Select(kind => (kind.Number, kind.Label));
+    private static readonly string[] MakesOrStoresPower = ["Solar panels", "Solar inverter", "Home battery"];
+
+    /// <summary>For new devices. NexusHome cannot add up yet what a home makes or stores.</summary>
+    public static IEnumerable<(int Number, string Label)> DeviceKinds =>
+        Kinds.Where(kind => !MakesOrStoresPower.Contains(kind.Label)).Select(kind => (kind.Number, kind.Label));
 
     public static string Kind(Device device) => Kinds.FirstOrDefault(kind => kind.Names?.Contains(device.Type) == true).Label ?? device.Type;
 
     // What only measures or makes power, and locks, which nobody should open by guessing what "off" does.
     private static readonly string[] WithoutSwitch =
     [
-        "Motion sensor", "Door sensor", "Window sensor", "Lock", "Electricity meter", "Energy monitor",
-        "Solar panels", "Solar inverter", "Home battery", "Weather station"
+        "Motion sensor", "Door sensor", "Window sensor", "Lock", "Electricity meter", "Energy monitor", "Weather station",
+        .. MakesOrStoresPower
     ];
 
     public static bool CanSwitch(Device device) => !WithoutSwitch.Contains(Kind(device));
@@ -55,6 +59,9 @@ public static class Show
 
     /// <summary>A meter measures what the other devices use a second time, so no total includes it.</summary>
     public static bool IsMeter(Device device) => Kind(device) == "Electricity meter";
+
+    /// <summary>Whether its power counts as use.</summary>
+    public static bool UsesPower(Device device) => !IsMeter(device) && !MakesOrStoresPower.Contains(Kind(device));
 
     public static string? MonitorNote(IEnumerable<Device> devices)
     {
