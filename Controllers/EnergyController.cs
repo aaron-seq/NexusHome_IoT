@@ -15,6 +15,11 @@ namespace NexusHome.IoT.Controllers;
 [Produces("application/json")]
 public class EnergyController : ControllerBase
 {
+    // A device is part of the forecast if its intervals cover a day in total, and most
+    // of the time since the first one. Otherwise too much of its use is unknown.
+    private const long MinimumCoveredTicks = TimeSpan.TicksPerDay;
+    private const decimal MinimumCoverage = 0.75m;
+
     private readonly SmartHomeDbContext _context;
     private readonly ILogger<EnergyController> _logger;
 
@@ -52,6 +57,9 @@ public class EnergyController : ControllerBase
             // throwing when the period contains no readings.
             var consumptionValues = readingsInPeriod.Select(e => (decimal?)e.PowerConsumptionKilowattHours);
             var totalConsumption = await consumptionValues.SumAsync() ?? 0m;
+            var legacyConsumption = await readingsInPeriod
+                .Where(e => e.IntervalEnd == null)
+                .SumAsync(e => (decimal?)e.PowerConsumptionKilowattHours) ?? 0m;
             var avgConsumption = await consumptionValues.AverageAsync() ?? 0m;
 
             var peakRecord = await readingsInPeriod
@@ -89,6 +97,7 @@ public class EnergyController : ControllerBase
             var summary = new EnergyConsumptionSummaryDto
             {
                 TotalConsumption = totalConsumption,
+                LegacyConsumption = legacyConsumption,
                 AverageConsumption = avgConsumption,
                 PeakConsumption = peakRecord?.PowerConsumptionKilowattHours ?? 0,
                 PeakTime = peakRecord?.MeasurementTimestamp ?? DateTime.UtcNow,
@@ -127,26 +136,24 @@ public class EnergyController : ControllerBase
             var endDate = to ?? DateTime.UtcNow;
             var costPerKwh = 0.12m; // Default rate
 
-            var energyData = await _context.EnergyConsumptions
-                .AsNoTracking()
+            // One row per day leaves the database, however many readings there are.
+            // CostEstimate is a [NotMapped] alias of CalculatedCostAmount.
+            var dailyCosts = await _context.EnergyConsumptions
                 .Where(e => e.MeasurementTimestamp >= startDate && e.MeasurementTimestamp <= endDate)
-                .ToListAsync();
-
-            var totalCost = energyData.Sum(e => e.CostEstimate);
-            var totalConsumption = energyData.Sum(e => e.PowerConsumptionKilowattHours);
-            var avgCostPerKwh = totalConsumption != 0 ? totalCost / totalConsumption : costPerKwh;
-
-            // Daily cost breakdown
-            var dailyCosts = energyData
                 .GroupBy(e => e.MeasurementTimestamp.Date)
+                .OrderBy(g => g.Key)
                 .Select(g => new DailyCostBreakdown
                 {
                     Date = g.Key,
                     Consumption = g.Sum(e => e.PowerConsumptionKilowattHours),
-                    Cost = g.Sum(e => e.CostEstimate)
+                    Cost = g.Sum(e => e.CalculatedCostAmount),
+                    LegacyCost = g.Where(e => e.IntervalEnd == null).Sum(e => e.CalculatedCostAmount)
                 })
-                .OrderBy(d => d.Date)
-                .ToList();
+                .ToListAsync(HttpContext.RequestAborted);
+
+            var totalCost = dailyCosts.Sum(d => d.Cost);
+            var totalConsumption = dailyCosts.Sum(d => d.Consumption);
+            var avgCostPerKwh = totalConsumption != 0 ? totalCost / totalConsumption : costPerKwh;
 
             // Generate optimization suggestions
             var suggestions = new List<CostOptimizationSuggestion>
@@ -168,6 +175,7 @@ public class EnergyController : ControllerBase
             var analysis = new EnergyCostAnalysisDto
             {
                 TotalCost = totalCost,
+                LegacyCost = dailyCosts.Sum(d => d.LegacyCost),
                 AverageCostPerKwh = avgCostPerKwh,
                 DailyCosts = dailyCosts,
                 Period = new DatePeriod { From = startDate, To = endDate },
@@ -177,6 +185,10 @@ public class EnergyController : ControllerBase
             _logger.LogInformation("Retrieved cost analysis for period {From} to {To}", startDate, endDate);
 
             return Ok(analysis);
+        }
+        catch (Exception) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            return StatusCode(StatusCodes.Status499ClientClosedRequest);
         }
         catch (Exception ex)
         {
@@ -188,6 +200,15 @@ public class EnergyController : ControllerBase
     /// <summary>
     /// Get energy usage forecast
     /// </summary>
+    /// <remarks>
+    /// Each hour is predicted from the average power of each device at that UTC hour of the day over the
+    /// last seven days, added up over the devices. The energy of an interval is spread evenly over the
+    /// time it covers. Time without intervals is unknown, not zero, and the hour in progress is left out.
+    /// A device counts if its intervals cover at least 24 hours, and at least 75% of the time since the
+    /// first one; <c>devicesLeftOut</c> is the number of other devices with intervals. If no device counts,
+    /// <c>hasSufficientData</c> is false and there is no prediction. Legacy readings, which have no
+    /// measured interval, are not used. All times are UTC.
+    /// </remarks>
     /// <param name="hours">Number of hours to forecast (default: 24, max: 168)</param>
     /// <returns>Predicted energy usage</returns>
     /// <response code="200">Returns energy forecast</response>
@@ -201,57 +222,125 @@ public class EnergyController : ControllerBase
             if (hours > 168) hours = 168; // Cap at 1 week
             if (hours < 1) hours = 24;
 
-            // Get historical data for pattern analysis
-            var historicalData = await _context.EnergyConsumptions
-                .AsNoTracking()
-                .Where(e => e.MeasurementTimestamp >= DateTime.UtcNow.AddDays(-7))
-                .OrderBy(e => e.MeasurementTimestamp)
-                .ToListAsync();
+            var now = DateTime.UtcNow;
+            var baselineEnd = now.Date.AddHours(now.Hour);
+            var baselineStart = baselineEnd.AddDays(-7);
 
-            var avgHourlyConsumption = historicalData.Any() 
-                ? historicalData.Average(e => e.PowerConsumptionKilowattHours)
-                : 1.5m;
-
-            // Generate simple forecast (in production, use ML model)
-            var forecast = new List<ForecastDataPoint>();
-            var random = new Random();
-
-            for (int i = 0; i < hours; i++)
-            {
-                var timestamp = DateTime.UtcNow.AddHours(i);
-                var hourOfDay = timestamp.Hour;
-                
-                // Simple pattern: higher consumption during day (8-22), lower at night
-                var timeFactor = hourOfDay >= 8 && hourOfDay <= 22 ? 1.3m : 0.7m;
-                var predicted = avgHourlyConsumption * timeFactor;
-                var variance = predicted * 0.15m;
-
-                forecast.Add(new ForecastDataPoint
+            // At most two rows for each device and hour: the intervals inside the hour together, and
+            // the one that runs into a later hour. Intervals of a device never overlap.
+            var usage = await _context.EnergyConsumptions
+                .Where(e => e.MeasurementTimestamp > baselineStart - TelemetryInterval.MaxLength
+                    && e.MeasurementTimestamp < baselineEnd && e.IntervalEnd > baselineStart)
+                .GroupBy(e => new
                 {
-                    Timestamp = timestamp,
-                    PredictedConsumption = predicted,
-                    LowerBound = predicted - variance,
-                    UpperBound = predicted + variance
-                });
+                    e.SmartHomeDeviceId,
+                    e.MeasurementTimestamp.Date,
+                    e.MeasurementTimestamp.Hour,
+                    EndDate = e.IntervalEnd!.Value.Date,
+                    EndHour = e.IntervalEnd.Value.Hour
+                })
+                .Select(g => new
+                {
+                    g.Key.SmartHomeDeviceId,
+                    Start = g.Min(e => e.MeasurementTimestamp),
+                    End = g.Max(e => e.IntervalEnd!.Value),
+                    Energy = g.Sum(e => e.PowerConsumptionKilowattHours),
+                    // Only for intervals inside one hour, where the date and hour cancel out.
+                    Seconds = g.Sum(e => (e.IntervalEnd!.Value.Minute - e.MeasurementTimestamp.Minute) * 60
+                        + e.IntervalEnd.Value.Second - e.MeasurementTimestamp.Second)
+                })
+                .ToListAsync(HttpContext.RequestAborted);
+
+            var devices = usage
+                .SelectMany(u => SplitByHour(u.Start, u.End, u.Seconds, u.Energy)
+                    .Where(part => part.Hour >= baselineStart && part.Hour < baselineEnd)
+                    .Select(part => (u.SmartHomeDeviceId, Part: part)))
+                .GroupBy(u => u.SmartHomeDeviceId, u => u.Part)
+                .ToList();
+            var measuredDevices = devices
+                .Where(parts => parts.Sum(p => p.CoveredTicks) >= Math.Max(MinimumCoveredTicks,
+                    MinimumCoverage * (baselineEnd - parts.Min(p => p.Hour)).Ticks))
+                .ToList();
+            var hasSufficientData = measuredDevices.Count > 0;
+
+            var forecast = new List<ForecastDataPoint>();
+            if (hasSufficientData)
+            {
+                var predictedByHour = new decimal[24];
+                foreach (var parts in measuredDevices)
+                {
+                    var average = parts.Sum(p => p.Energy) * TimeSpan.TicksPerHour / parts.Sum(p => p.CoveredTicks);
+                    var byHour = parts.ToLookup(p => p.Hour.Hour);
+                    for (var hour = 0; hour < 24; hour++)
+                    {
+                        var covered = byHour[hour].Sum(p => p.CoveredTicks);
+                        predictedByHour[hour] += covered > 0
+                            ? byHour[hour].Sum(p => p.Energy) * TimeSpan.TicksPerHour / covered
+                            : average;
+                    }
+                }
+
+                for (int i = 0; i < hours; i++)
+                {
+                    var timestamp = now.AddHours(i);
+                    forecast.Add(new ForecastDataPoint
+                    {
+                        Timestamp = timestamp,
+                        PredictedConsumption = predictedByHour[timestamp.Hour]
+                    });
+                }
             }
 
             var forecastDto = new EnergyForecastDto
             {
+                HasSufficientData = hasSufficientData,
                 Forecast = forecast,
                 HoursAhead = hours,
-                PredictedConsumption = forecast.Sum(f => f.PredictedConsumption),
-                ConfidenceLevel = 0.75m, // 75% confidence
-                GeneratedAt = DateTime.UtcNow
+                PredictedConsumption = hasSufficientData ? forecast.Sum(f => f.PredictedConsumption) : null,
+                Method = "average-by-utc-hour",
+                BaselinePeriod = new DatePeriod { From = baselineStart, To = baselineEnd },
+                HoursWithReadings = devices.SelectMany(parts => parts).Select(p => p.Hour).Distinct().Count(),
+                DevicesLeftOut = devices.Count - measuredDevices.Count,
+                GeneratedAt = now
             };
 
             _logger.LogInformation("Generated {Hours}-hour energy forecast", hours);
 
             return Ok(forecastDto);
         }
+        catch (Exception) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            return StatusCode(StatusCodes.Status499ClientClosedRequest);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error generating energy forecast");
             return StatusCode(500, new { error = "Failed to generate forecast" });
+        }
+    }
+
+    /// <summary>
+    /// Shares energy out over the UTC hours from <paramref name="start"/> to <paramref name="end"/>
+    /// </summary>
+    /// <param name="start">Start of the first interval</param>
+    /// <param name="end">End of the last interval</param>
+    /// <param name="seconds">Time covered, if all of it is inside one hour</param>
+    /// <param name="energy">Energy used, in kWh</param>
+    private static IEnumerable<(DateTime Hour, long CoveredTicks, decimal Energy)> SplitByHour(
+        DateTime start, DateTime end, int seconds, decimal energy)
+    {
+        var hour = start.Date.AddHours(start.Hour);
+        if (end < hour.AddHours(1))
+        {
+            yield return (hour, seconds * TimeSpan.TicksPerSecond, energy);
+            yield break;
+        }
+
+        for (; hour < end; hour = hour.AddHours(1))
+        {
+            var from = Math.Max(start.Ticks, hour.Ticks);
+            var to = Math.Min(end.Ticks, hour.AddHours(1).Ticks);
+            yield return (hour, to - from, energy * (to - from) / (end - start).Ticks);
         }
     }
 }

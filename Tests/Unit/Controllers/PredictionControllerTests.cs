@@ -1,11 +1,11 @@
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
-using NexusHome.IoT.AI;
 using NexusHome.IoT.API.Controllers;
 using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.DTOs;
+using NexusHome.IoT.Core.Services.Interfaces;
 using Xunit;
-using ISmartDeviceManager = NexusHome.IoT.Core.Services.Interfaces.ISmartDeviceManager;
 
 namespace NexusHome.IoT.Tests.Unit.Controllers;
 

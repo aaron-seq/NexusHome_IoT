@@ -1,3 +1,4 @@
+using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.DTOs;
 
@@ -5,17 +6,26 @@ namespace NexusHome.IoT.Core.Services.Interfaces;
 
 public interface ISmartDeviceManager
 {
-    Task<IEnumerable<SmartHomeDevice>> GetAllDevicesAsync();
+    Task<PagedResponse<SmartHomeDevice>> GetDevicesAsync(DeviceCategory? category, int pageNumber, int pageSize);
     Task<SmartHomeDevice?> GetDeviceByIdAsync(int deviceId);
     Task<SmartHomeDevice?> GetDeviceByIdAsync(string deviceId);
-    /// <returns>True when any stored device has the identifier, inactive devices included.</returns>
-    Task<bool> IsIdentifierInUseAsync(string deviceId);
+    /// <summary>Stores a new device, or brings back the deleted one with this identifier and its history.</summary>
     Task<SmartHomeDevice> AddDeviceAsync(SmartHomeDevice device);
     Task<SmartHomeDevice> UpdateDeviceAsync(SmartHomeDevice device);
     Task<bool> DeleteDeviceAsync(int deviceId);
     
     // Additional methods based on usage or implementation
-    /// <returns>False when the device is unknown or the command could not be sent.</returns>
-    Task<bool> ToggleDeviceAsync(int deviceId); // Changed to int based on Domain
+    /// <returns>
+    /// Whether the device was told to be on. Null when the device is unknown or the command could
+    /// not be sent; nothing changes then.
+    /// </returns>
+    Task<bool?> ToggleDeviceAsync(int deviceId);
+    /// <returns>False when the command could not be sent. True says nothing about what the device did.</returns>
+    Task<bool> SendCommandAsync(string deviceId, Guid executionId, DeviceCommandRequestDto command);
     Task ProcessTelemetryDataAsync(int deviceId, object telemetryData);
+    /// <returns>
+    /// Null when the device is unknown. False, with nothing saved, when the interval overlaps a
+    /// different one of this device.
+    /// </returns>
+    Task<bool?> SaveTelemetryAsync(DeviceTelemetryRequest telemetry);
 }

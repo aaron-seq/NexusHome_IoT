@@ -17,7 +17,7 @@ namespace NexusHome.IoT.Infrastructure.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.11")
+                .HasAnnotation("ProductVersion", "8.0.34")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -128,7 +128,7 @@ namespace NexusHome.IoT.Infrastructure.Data.Migrations
                         .HasColumnType("nvarchar(100)");
 
                     b.Property<decimal>("CalculatedCostAmount")
-                        .HasColumnType("decimal(12,2)");
+                        .HasColumnType("decimal(18,8)");
 
                     b.Property<decimal>("CarbonFootprintGrams")
                         .HasColumnType("decimal(8,4)");
@@ -145,6 +145,9 @@ namespace NexusHome.IoT.Infrastructure.Data.Migrations
                     b.Property<decimal>("FrequencyReading")
                         .HasColumnType("decimal(8,2)");
 
+                    b.Property<DateTime?>("IntervalEnd")
+                        .HasColumnType("datetime2");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
@@ -152,7 +155,7 @@ namespace NexusHome.IoT.Infrastructure.Data.Migrations
                         .HasColumnType("datetime2");
 
                     b.Property<decimal>("PowerConsumptionKilowattHours")
-                        .HasColumnType("decimal(12,4)");
+                        .HasColumnType("decimal(18,10)");
 
                     b.Property<decimal>("PowerFactorReading")
                         .HasColumnType("decimal(8,4)");
@@ -171,7 +174,15 @@ namespace NexusHome.IoT.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("MeasurementTimestamp");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("MeasurementTimestamp"), new[] { "SmartHomeDeviceId", "PowerConsumptionKilowattHours", "CalculatedCostAmount", "IntervalEnd" });
+
                     b.HasIndex("SmartHomeDeviceId", "MeasurementTimestamp");
+
+                    b.HasIndex(new[] { "SmartHomeDeviceId", "MeasurementTimestamp" }, "IX_EnergyConsumptions_MeasuredInterval")
+                        .IsUnique()
+                        .HasFilter("[IntervalEnd] IS NOT NULL");
 
                     b.ToTable("EnergyConsumptions");
                 });
@@ -438,6 +449,7 @@ namespace NexusHome.IoT.Infrastructure.Data.Migrations
                         .HasColumnType("nvarchar(50)");
 
                     b.Property<bool>("IsActive")
+                        .IsConcurrencyToken()
                         .HasColumnType("bit");
 
                     b.Property<bool>("IsCurrentlyOnline")

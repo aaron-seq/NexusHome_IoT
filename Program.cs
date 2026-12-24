@@ -79,6 +79,17 @@ builder.Services.Configure<JwtAuthenticationSettings>(builder.Configuration.GetS
 builder.Services.Configure<MqttBrokerSettings>(builder.Configuration.GetSection("MqttBroker"));
 builder.Services.Configure<WeatherApiSettings>(builder.Configuration.GetSection("WeatherApi"));
 
+const string MaxOfflineTimePath = "DeviceConfiguration:MaxOfflineTimeMinutes";
+var maxOfflineMinutes = builder.Configuration.GetValue(MaxOfflineTimePath, 5);
+if (maxOfflineMinutes < 1)
+{
+    throw new InvalidOperationException($"{MaxOfflineTimePath} must be at least 1 minute.");
+}
+
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(services => new DeviceConnectivity(
+    services.GetRequiredService<TimeProvider>(), TimeSpan.FromMinutes(maxOfflineMinutes)));
+
 // ---------------------------------------------------------------------------
 // Database
 //
@@ -229,6 +240,13 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.DefaultIgnoreCondition =
             System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull;
     });
+builder.Services.Configure<ProblemDetailsOptions>(options => options.CustomizeProblemDetails = context =>
+{
+    if (context.ProblemDetails is HttpValidationProblemDetails)
+    {
+        context.ProblemDetails.Title = "Validation failed";
+    }
+});
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
@@ -315,12 +333,6 @@ builder.Services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
 builder.Services.AddScoped<IDataAggregationService, DataAggregationService>();
 builder.Services.AddScoped<ISecurityManager, SecurityManager>();
 
-// The ML-backed anomaly detection stack is a separate contract from
-// Core.Services.IPredictiveMaintenanceService and is resolved by the
-// automation rule engine at evaluation time.
-builder.Services.AddSingleton<Microsoft.ML.MLContext>(_ => new Microsoft.ML.MLContext(seed: 0));
-builder.Services.AddScoped<NexusHome.IoT.AI.IPredictiveMaintenanceService, NexusHome.IoT.AI.PredictiveMaintenanceService>();
-
 builder.Services.AddSingleton<IMqttClientService, EnhancedMqttClientService>();
 builder.Services.AddHttpClient<IWeatherDataProvider, OpenWeatherMapProvider>(client =>
 {
@@ -342,12 +354,21 @@ builder.Services.AddScoped<MatterDeviceAdapter>();
 builder.Services.AddScoped<MqttDeviceAdapter>();
 builder.Services.AddScoped<BleSimulationService>();
 
-builder.Services.AddHostedService<DeviceDataCollectionService>();
+// Invents readings for the demo devices, so it must never run next to real ones.
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddHostedService<DeviceDataCollectionService>();
+}
+
 builder.Services.AddHostedService<EnergyMonitoringBackgroundService>();
 builder.Services.AddHostedService<MaintenanceSchedulingService>();
 builder.Services.AddHostedService<AutomationRuleProcessorService>();
+builder.Services.AddOptions<EnergyOptimizationSettings>()
+    .BindConfiguration("EnergyOptimization")
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHostedService<EnergyOptimizationBackgroundService>();
-builder.Services.AddHostedService<PredictiveMaintenanceBackgroundService>();
 builder.Services.AddHostedService<MqttConnectionService>();
 
 var app = builder.Build();
@@ -480,6 +501,11 @@ static async Task InitializeDatabaseAsync(WebApplication app)
             await context.Database.EnsureCreatedAsync();
             logger.LogInformation("Created database schema from the model ({Provider})",
                 context.Database.ProviderName);
+
+            if (context.Database.IsSqlite())
+            {
+                await AddMissingEnergySchemaAsync(context);
+            }
         }
 
         await DatabaseSeeder.SeedAsync(context, services, logger, app.Environment);
@@ -491,6 +517,28 @@ static async Task InitializeDatabaseAsync(WebApplication app)
         // serving liveness probes while the orchestrator retries dependencies.
         logger.LogError(exception, "Database initialization failed");
     }
+}
+
+// EnsureCreated leaves an existing SQLite file as it is, so the energy reports would
+// fail on one from an earlier version. The new column is empty in old rows.
+// ponytail: one table by hand, until SQLite has migrations too (#40).
+static async Task AddMissingEnergySchemaAsync(SmartHomeDbContext context)
+{
+    var hasIntervalEnd = await context.Database
+        .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM pragma_table_info('EnergyConsumptions') WHERE name = 'IntervalEnd'")
+        .SingleAsync() > 0;
+    if (!hasIntervalEnd)
+    {
+        await context.Database.ExecuteSqlAsync($"ALTER TABLE EnergyConsumptions ADD COLUMN IntervalEnd TEXT NULL");
+    }
+
+    await context.Database.ExecuteSqlAsync(
+        $"""
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_EnergyConsumptions_MeasuredInterval
+            ON EnergyConsumptions (SmartHomeDeviceId, MeasurementTimestamp) WHERE IntervalEnd IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS IX_EnergyConsumptions_MeasurementTimestamp
+            ON EnergyConsumptions (MeasurementTimestamp);
+        """);
 }
 
 /// <summary>

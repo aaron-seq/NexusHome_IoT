@@ -27,6 +27,10 @@ public abstract class AuditableEntity : BaseEntity
     public byte[] RowVersion { get; set; } = Array.Empty<byte>();
 }
 
+/// <summary>
+/// A registered device. <see cref="BaseEntity.IsActive"/> is false once it is deleted and says
+/// nothing about on or off; that is <see cref="IsSwitchedOn"/>.
+/// </summary>
 public class SmartHomeDevice : AuditableEntity
 {
     [Required]
@@ -42,6 +46,7 @@ public class SmartHomeDevice : AuditableEntity
     public string? DeviceDescription { get; set; }
     
     [Required]
+    [EnumDataType(typeof(DeviceCategory), ErrorMessage = "The device category is not known.")]
     public DeviceCategory DeviceType { get; set; }
     
     [Required]
@@ -64,6 +69,7 @@ public class SmartHomeDevice : AuditableEntity
     [StringLength(100)]
     public string? RoomAssignment { get; set; }
     
+    [Range(0, 100_000)]
     [Column(TypeName = "decimal(10,2)")]
     public decimal MaximumPowerRating { get; set; }
     
@@ -103,6 +109,20 @@ public class SmartHomeDevice : AuditableEntity
     public virtual ICollection<IntelligentAutomationRule> AssociatedAutomationRules { get; set; } = new List<IntelligentAutomationRule>();
     
     public virtual ICollection<DeviceTelemetryReading> TelemetryReadings { get; set; } = new List<DeviceTelemetryReading>();
+
+    [NotMapped]
+    [JsonIgnore]
+    public bool IsSwitchedOn => CurrentStatus == DeviceOperationalStatus.ActiveAndRunning;
+
+    /// <summary>
+    /// <see cref="DeviceType"/> by name. An unknown name becomes a value that fails validation.
+    /// </summary>
+    [NotMapped]
+    public string DeviceCategory
+    {
+        get => DeviceType.ToString();
+        set => DeviceType = Enum.TryParse<DeviceCategory>(value, ignoreCase: true, out var result) ? result : (DeviceCategory)(-1);
+    }
 
     // Backward-compatible alias properties
     [NotMapped]
@@ -206,7 +226,7 @@ public class DeviceEnergyConsumption : BaseEntity
 {
     public int SmartHomeDeviceId { get; set; }
     
-    [Column(TypeName = "decimal(12,4)")]
+    [Column(TypeName = "decimal(18,10)")]
     public decimal PowerConsumptionKilowattHours { get; set; }
     
     [Column(TypeName = "decimal(10,4)")]
@@ -221,10 +241,19 @@ public class DeviceEnergyConsumption : BaseEntity
     [Column(TypeName = "decimal(8,2)")]
     public decimal FrequencyReading { get; set; }
     
-    [Column(TypeName = "decimal(12,2)")]
+    [Column(TypeName = "decimal(18,8)")]
     public decimal CalculatedCostAmount { get; set; }
     
+    /// <summary>
+    /// UTC start of the measured interval. For a legacy reading, when it arrived.
+    /// </summary>
     public DateTime MeasurementTimestamp { get; set; }
+    
+    /// <summary>
+    /// UTC end of the measured interval. Null marks a legacy reading: its energy was
+    /// stored as if its power had lasted an hour, however often the device reported.
+    /// </summary>
+    public DateTime? IntervalEnd { get; set; }
     
     public EnergySourceType EnergySource { get; set; }
     

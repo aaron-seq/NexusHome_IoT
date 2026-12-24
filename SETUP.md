@@ -17,8 +17,10 @@ The API reads [appsettings.json](appsettings.json), environment-specific overrid
 | `ForwardedHeaders__TrustedProxies` | Comma-separated IP addresses or networks (`10.0.0.0/24`) of the reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` headers the API believes. Empty means only a proxy on the same machine; Compose also trusts its [network gateway](#dependency-services-and-containers). List only proxies, because whoever is listed can claim any client address. |
 | `InitialAdmin__Password`, `Username`, `Email` | Prefix each key with `InitialAdmin__`. Creates the [first administrator](#first-administrator) while no user accounts exist. |
 | `MqttBroker__Host`, `Port`, `Username`, `Password`, `UseTls` | Prefix each key with `MqttBroker__`; match the broker's authentication and transport. With `UseTls`, the computer or container that runs the API must trust the broker's certificate, which is not checked for revocation; TLS brokers usually listen on 8883. |
+| `DeviceConfiguration__MaxOfflineTimeMinutes` | Whole minutes, at least 1 (default 5). A device is online while its last report is at most this old, including one stamped slightly in the future; until its first report it is offline. Use at least twice the interval at which your devices report. Read at startup, and then applies to existing devices too. In Development, simulated readings count as reports, so a device that has reported once stays online. |
 | `Cors__AllowedOrigins` | Allowed browser origins; comma-separated values or indexed configuration entries. See [CorsOrigins](Infrastructure/Configuration/CorsOrigins.cs). |
 | `WeatherApi__ApiKey`, `BaseUrl`, `Location`, `Units` | Prefix each key with `WeatherApi__`. The current [weather provider](Infrastructure/Services/OpenWeatherMapProvider.cs) returns fixed sample data. |
+| `EnergyOptimization__EnableAutomaticOptimization`, `OptimizationIntervalMinutes` | Prefix each key with `EnergyOptimization__`. `false` stops the scheduled optimization worker, including its database queries. The interval is 1 to 1440 minutes, 5 by default; the API does not start with another value. `EnergyManagement__OptimizationIntervalMinutes`, which earlier versions read, is no longer used. The strategies are placeholders, so the worker changes nothing yet. |
 
 For a disposable local API session with no database file:
 
@@ -58,7 +60,7 @@ When you upgrade from a version without refresh tokens, change `JwtAuthenticatio
 
 [Program.cs](Program.cs) initializes the database before starting the listener: SQL Server applies the checked-in [migrations](Infrastructure/Data/Migrations), while SQLite and InMemory call `EnsureCreated`. [DatabaseSeeder](Infrastructure/Data/DatabaseSeeder.cs) inserts demo entities and the demo administrator only in Development. Initialization errors are logged; check readiness as well as liveness.
 
-`EnsureCreated` does not upgrade an existing SQLite schema. Review a provider-specific upgrade/backup plan before changing persisted models ([#40](https://github.com/aaron-seq/NexusHome_IoT/issues/40)). Do not reset databases or delete `.db` files as routine cleanup. A SQLite file from before refresh tokens has no `UserSessions` table, so signing in fails; start with a new file name in `ConnectionStrings__DefaultConnection` and keep the old file.
+`EnsureCreated` does not upgrade an existing SQLite schema. The one exception is the energy table: startup adds its newer column and indexes to an older file and leaves every stored value alone, and earlier versions can still use that file. For anything else, review a provider-specific upgrade/backup plan before changing persisted models ([#40](https://github.com/aaron-seq/NexusHome_IoT/issues/40)). Do not reset databases or delete `.db` files as routine cleanup. A SQLite file from before refresh tokens has no `UserSessions` table, so signing in fails; start with a new file name in `ConnectionStrings__DefaultConnection` and keep the old file.
 
 For deliberate SQL Server schema work, install a `dotnet-ef` tool version matching the project's EF version and specify the target project:
 
@@ -68,6 +70,28 @@ dotnet ef migrations script --idempotent --project NexusHome.IoT.csproj --output
 ```
 
 Review generated SQL, back up existing data, and test migrations/rollback on a disposable database before deployment. Runtime startup currently applies SQL Server migrations automatically; account for that when coordinating production changes.
+
+## Energy readings
+
+Energy and cost are recorded from measured intervals, not from the number of reports. Send them to `POST /api/Device/telemetry`:
+
+```json
+{
+  "deviceId": "hallway-meter-01",
+  "powerConsumption": 950,
+  "interval": { "start": "2026-03-01T10:00:00Z", "end": "2026-03-01T10:15:00Z", "averageWatts": 1000 }
+}
+```
+
+- `powerConsumption` is the power in watts right now. It is optional, updates the device, and records no energy.
+- `interval` is optional and records `averageWatts` / 1000 × hours, here 0.25 kWh, at a flat 0.12 per kWh.
+- Power is 0 to 100,000 W. An interval is at most 24 hours long, ends at most 5 minutes in the future, and its times end in `Z` or a UTC offset. Anything else gets `400`.
+- Sending the same interval again gets `202` and counts once. An interval that overlaps a different one of the same device gets `409` and changes nothing. Gaps and late intervals are fine.
+- Reports count an interval on the day (UTC) when it starts. The forecast spreads it over the hours it covers.
+
+Readings stored before this contract have no interval and are called legacy. Each was counted as a full hour, so a device that reported every minute shows about 60 times its real use. Their values are kept and never recalculated, because their real length is unknown. Reports still include them and show their share as `legacyConsumption` and `legacyCost`, device history marks them `isLegacy`, and the forecast leaves them out.
+
+In Development, simulated readings cover every minute of each device that has reported, so your own intervals for the same minutes get `409`.
 
 ## Dependency services and containers
 
