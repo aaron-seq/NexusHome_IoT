@@ -85,7 +85,7 @@ namespace NexusHome.IoT.Core.Domain
         /// </summary>
         public bool IsArmed { get; init; }
 
-        /// <summary>UTC. Readings that ended by then have had their effect.</summary>
+        /// <summary>UTC. What a device measured before this does not count any more.</summary>
         public DateTime? Since { get; init; }
 
         /// <summary>What earlier versions stored here.</summary>

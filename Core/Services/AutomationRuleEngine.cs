@@ -27,6 +27,12 @@ public sealed class AutomationRuleEngine(
     /// <summary>How long after its end an interval still says something about now.</summary>
     private static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// How long before the minutes of a rule the power may have crossed the limit. Devices that send several
+    /// intervals at once need it, because the rule sees the crossing only when they arrive.
+    /// </summary>
+    private static readonly TimeSpan LookBack = TimeSpan.FromHours(1);
+
     /// <summary>Why a rule can never run as it is, for people to read. Null if it can.</summary>
     public static string? WhyNotRunnable(IntelligentAutomationRule rule, IHostEnvironment environment) =>
         rule.Details.Power == null ? "This rule was saved as text, which cannot run. Give it a trigger or delete it."
@@ -47,29 +53,28 @@ public sealed class AutomationRuleEngine(
             .ToListAsync(cancellationToken))
             .Where(rule => WhyNotRunnable(rule, environment) == null)
             .ToList();
-        if (rules.Count == 0)
-        {
-            return;
-        }
 
-        // ponytail: one query for all rules, so the longest one decides how far back it reads for every device.
-        // Read per device if homes with day-long rules on many devices turn out slow.
-        var oldest = now - MaxAge - LongestGap - TimeSpan.FromMinutes(rules.Max(rule => rule.Details.Power!.Minutes));
-        var oldestStart = oldest - TelemetryInterval.MaxLength;
-        var devices = rules.Select(rule => rule.SmartHomeDevice!.Id).Distinct().ToList();
-        var readings = (await context.EnergyConsumptions
-            .Where(reading => devices.Contains(reading.SmartHomeDeviceId)
-                && reading.MeasurementTimestamp > oldestStart
-                && reading.IntervalEnd > oldest && reading.IntervalEnd <= now)
-            .OrderBy(reading => reading.MeasurementTimestamp)
-            .Select(reading => new Reading(reading.SmartHomeDeviceId, reading.MeasurementTimestamp,
-                reading.IntervalEnd!.Value, reading.PowerConsumptionKilowattHours))
-            .ToListAsync(cancellationToken))
-            .ToLookup(reading => reading.DeviceId);
-
-        foreach (var rule in rules)
+        // ponytail: one query for each length of rule, so that a day-long rule does not read a day of every device.
+        // Store since when a limit is met if homes with day-long rules on many devices turn out slow.
+        foreach (var sameLength in rules.GroupBy(rule => rule.Details.Power!.Minutes))
         {
-            await EvaluateAsync(rule, readings[rule.SmartHomeDevice!.Id], now, cancellationToken);
+            var oldest = now - LookBack - TimeSpan.FromMinutes(sameLength.Key);
+            var oldestStart = oldest - TelemetryInterval.MaxLength;
+            var devices = sameLength.Select(rule => rule.SmartHomeDevice!.Id).Distinct().ToList();
+            var readings = (await context.EnergyConsumptions
+                .Where(reading => devices.Contains(reading.SmartHomeDeviceId)
+                    && reading.MeasurementTimestamp > oldestStart
+                    && reading.IntervalEnd > oldest && reading.IntervalEnd <= now)
+                .OrderBy(reading => reading.MeasurementTimestamp)
+                .Select(reading => new Reading(reading.SmartHomeDeviceId, reading.MeasurementTimestamp,
+                    reading.IntervalEnd!.Value, reading.PowerConsumptionKilowattHours))
+                .ToListAsync(cancellationToken))
+                .ToLookup(reading => reading.DeviceId);
+
+            foreach (var rule in sameLength)
+            {
+                await EvaluateAsync(rule, readings[rule.SmartHomeDevice!.Id], now, cancellationToken);
+            }
         }
     }
 
@@ -78,16 +83,18 @@ public sealed class AutomationRuleEngine(
     {
         var details = rule.Details;
         var power = details.Power!;
-        var (isArmed, since, runs) = (details.IsArmed, details.Since, false);
+        var minutes = TimeSpan.FromMinutes(power.Minutes);
+        // A time in the future comes from a server clock that was ahead. Waiting for it would block the rule.
+        var (isArmed, since, runs) = (details.IsArmed, details.Since > now ? null : details.Since, false);
         DateTime? metSince = null;
         DateTime? lastEnd = null;
         foreach (var reading in readings)
         {
-            var isNew = since == null || reading.End > since;
             if (!power.IsMetBy(reading.AverageWatts))
             {
                 metSince = null;
-                if (isNew && !isArmed)
+                // An interval that began earlier may owe its average to the time before.
+                if (!isArmed && (since == null || reading.Start >= since))
                 {
                     (isArmed, since) = (true, reading.End);
                 }
@@ -99,8 +106,8 @@ public sealed class AutomationRuleEngine(
                     metSince = reading.Start;
                 }
 
-                if (isNew && isArmed && reading.End - metSince >= TimeSpan.FromMinutes(power.Minutes)
-                    && reading.End >= now - MaxAge)
+                if (isArmed && (since == null || reading.End > since)
+                    && reading.End - metSince >= minutes && reading.End >= now - MaxAge)
                 {
                     (isArmed, since, runs) = (false, reading.End, true);
                 }

@@ -638,11 +638,12 @@ public sealed class PowerRuleTests
     }
 
     [Fact]
-    public async Task ManyRulesAndDevices_NeedNoMoreQueriesThanOne()
+    public async Task MoreRulesAndDevices_NeedNoMoreQueries()
     {
         await using var app = await TestApp.StartAsync();
         await app.RegisterAsync(Washer);
-        await app.CreateRuleAsync("First", Trigger("above", 1000, 1));
+        await app.CreateRuleAsync("Above", Trigger("above", 1000, 1));
+        await app.CreateRuleAsync("Below", Trigger("below", 1000, 1440));
         await app.MeasureAsync(Washer, 2);
         app.Queries = 0;
         await app.CheckAsync();
@@ -690,7 +691,7 @@ public sealed class PowerRuleTests
     [Collection(nameof(EnergyReportQueryTests))]
     public sealed class Measurement(ITestOutputHelper output)
     {
-        /// <summary>Only the alerts are asserted: the times are for people to compare.</summary>
+        /// <summary>The times are for people to compare. How much a check reads is what makes it slow.</summary>
         [Theory, InlineData("Sqlite"), SqlServerData]
         public async Task Check_With100DevicesThatReportedEveryMinuteFor30Days(string provider)
         {
@@ -703,9 +704,9 @@ public sealed class PowerRuleTests
             {
                 await app.RegisterAsync($"device-{i}");
                 await app.CreateRuleAsync($"Short {i}", Trigger("below", 5, 3, $"device-{i}"));
+                await app.CreateRuleAsync($"Day {i}", Trigger("above", 100, 1440, $"device-{i}"), isEnabled: false);
             }
 
-            await app.CreateRuleAsync("Day", Trigger("above", 100, 1440, "device-0"), isEnabled: false);
             await using var context = app.CreateContext();
             context.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
             var start = app.Now;
@@ -714,13 +715,21 @@ public sealed class PowerRuleTests
 
             var everyRuleRuns = await TimeAsync(app);
             var idle = await TimeAsync(app, 10);
-            await context.AutomationRules.Where(rule => rule.Name == "Day")
+            await context.AutomationRules.Where(rule => rule.Name == "Day 0")
                 .ExecuteUpdateAsync(rule => rule.SetProperty(r => r.IsActive, true));
-            var withDayLongRule = await TimeAsync(app, 10);
+            var withOneOfADay = await TimeAsync(app, 10);
+            app.RowsRead = 0;
+            await app.CheckAsync();
+            var rowsRead = app.RowsRead;
+            await context.AutomationRules.ExecuteUpdateAsync(rule => rule.SetProperty(r => r.IsActive, true));
+            await app.CheckAsync();
+            var withAllOfADay = await TimeAsync(app, 10);
 
-            output.WriteLine($"Power rule check on {provider}, {await context.EnergyConsumptions.CountAsync():N0} readings: " +
-                $"all {devices} rules run {everyRuleRuns}; none runs {idle}; none runs, one more rule of 24 hours {withDayLongRule}");
+            output.WriteLine($"Power rule check on {provider}, {await context.EnergyConsumptions.CountAsync():N0} readings, " +
+                $"{devices} rules of 3 minutes: all run {everyRuleRuns}; none runs {idle}; " +
+                $"and one rule of 24 hours {withOneOfADay}, {rowsRead:N0} rows; and {devices} rules of 24 hours {withAllOfADay}");
             (await context.DeviceAlerts.CountAsync()).Should().Be(devices);
+            rowsRead.Should().BeInRange(devices * 60, devices * 60 + 3000, "only one device needs the readings of a day");
         }
 
         private static async Task<string> TimeAsync(TestApp app, int times = 1)
@@ -816,6 +825,12 @@ public sealed class PowerRuleTests
         {
             get => _hook.Queries;
             set => _hook.Queries = value;
+        }
+
+        public int RowsRead
+        {
+            get => _hook.RowsRead;
+            set => _hook.RowsRead = value;
         }
 
         public static async Task<TestApp> StartAsync(string provider = "Sqlite")
@@ -949,7 +964,7 @@ public sealed class PowerRuleTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    /// <summary>Counts queries, and can act right after one.</summary>
+    /// <summary>Counts queries and what they read, and can act right after one.</summary>
     private sealed class QueryHook : DbCommandInterceptor
     {
         public string Table { get; set; } = string.Empty;
@@ -957,6 +972,15 @@ public sealed class PowerRuleTests
         public Func<Task>? Then { get; set; }
 
         public int Queries { get; set; }
+
+        public int RowsRead { get; set; }
+
+        public override ValueTask<InterceptionResult> DataReaderClosingAsync(
+            DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
+        {
+            RowsRead += eventData.ReadCount;
+            return ValueTask.FromResult(result);
+        }
 
         public override async ValueTask<DbDataReader> ReaderExecutedAsync(
             DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
