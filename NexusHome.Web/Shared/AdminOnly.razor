@@ -1,0 +1,15 @@
+@inject Session Session
+
+@if (Session.IsAdministrator)
+{
+    @ChildContent
+}
+else
+{
+    <p>Only an administrator of your household can do this.</p>
+    <p class="way"><a href="">Go to Home</a></p>
+}
+
+@code {
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
+}

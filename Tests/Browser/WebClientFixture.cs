@@ -174,14 +174,31 @@ public sealed class WebClientFixture : IAsyncLifetime
     }
 
     /// <summary>Calls the API without the web client, to compare what the client shows.</summary>
-    public async Task<HttpClient> SignedInHttpClientAsync()
+    public async Task<HttpClient> SignedInHttpClientAsync(string userName = "admin", string? password = null)
     {
         var client = new HttpClient { BaseAddress = new Uri(Address) };
-        var response = await client.PostAsJsonAsync("/api/v1/Auth/login", new { username = "admin", password = Password });
+        var response = await client.PostAsJsonAsync("/api/v1/Auth/login", new { username = userName, password = password ?? Password });
         response.EnsureSuccessStatusCode();
         var login = await response.Content.ReadFromJsonAsync<JsonElement>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.GetProperty("token").GetString());
         return client;
+    }
+
+    /// <summary>Adds an account with the role User.</summary>
+    /// <param name="ownPassword">Replaces the temporary one. Without it, the first sign-in is still to come.</param>
+    public async Task<string> AddUserAsync(string temporaryPassword, string? ownPassword = null)
+    {
+        var name = $"maya-{Guid.NewGuid():N}"[..12];
+        using var administrator = await SignedInHttpClientAsync();
+        (await administrator.PostAsJsonAsync("/api/v1/Accounts", new { username = name, temporaryPassword })).EnsureSuccessStatusCode();
+        if (ownPassword != null)
+        {
+            using var user = await SignedInHttpClientAsync(name, temporaryPassword);
+            (await user.PostAsJsonAsync("/api/v1/Auth/change-password", new { currentPassword = temporaryPassword, newPassword = ownPassword }))
+                .EnsureSuccessStatusCode();
+        }
+
+        return name;
     }
 
     /// <summary>

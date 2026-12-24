@@ -240,7 +240,7 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border: 2px solid var(
 
 .sign-in { display: grid; gap: 1rem; max-width: 24rem; margin-inline: auto; padding: 12vh 1rem 2rem; }
 .sign-in h1 { margin-block: 1rem 0; }
-.sign-in .form { padding: 0; }
+.sign-in .form { margin: 0; padding: 0; background: none; border: 0; }
 .sign-in .problem { margin: 0; }
 .sign-in .bar { background: var(--line); }
 .sign-in .bar > span { width: var(--blazor-load-percentage, 0%); }

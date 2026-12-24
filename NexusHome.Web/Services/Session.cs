@@ -30,6 +30,12 @@ public sealed class Session(HttpClient http, IJSRuntime js)
 
     public string? UserName { get; private set; }
 
+    /// <summary>Only hides what the API would refuse anyway. It decides for itself with every request.</summary>
+    public bool IsAdministrator { get; private set; }
+
+    /// <summary>Someone else knows the password. Until there is a new one, the API refuses everything else.</summary>
+    public bool MustChangePassword { get; private set; }
+
     /// <summary>Why the sign-in page is shown, if the user did not ask for it.</summary>
     public string? Notice { get; private set; }
 
@@ -68,6 +74,13 @@ public sealed class Session(HttpClient http, IJSRuntime js)
 
         End(null);
         await js.InvokeVoidAsync("nexusHome.tellTabs", [null]);
+    }
+
+    public async Task ChangePasswordAsync(string currentPassword, string newPassword)
+    {
+        await SendWithoutAnswerAsync(HttpMethod.Post, "api/v1/Auth/change-password", new { currentPassword, newPassword });
+        MustChangePassword = false;
+        Changed?.Invoke();
     }
 
     /// <param name="userName">Who signed in there, or null after a sign-out.</param>
@@ -218,6 +231,7 @@ public sealed class Session(HttpClient http, IJSRuntime js)
     private void Begin(Login login)
     {
         (Token, UserName, Notice) = (login.Token, login.Username, null);
+        (IsAdministrator, MustChangePassword) = (login.Role == "Administrator", login.MustChangePassword);
 
         // A new token that seems to have expired means a wrong clock here. Then only a 401 says when to renew.
         _refreshAt = login.Expiration - Margin > DateTime.UtcNow ? login.Expiration - Margin : DateTime.MaxValue;
@@ -291,7 +305,7 @@ public sealed class Session(HttpClient http, IJSRuntime js)
         return null;
     }
 
-    private sealed record Login(string Token, string Username, DateTime Expiration);
+    private sealed record Login(string Token, string Username, string Role, bool MustChangePassword, DateTime Expiration);
 
     private sealed record Answer(int Status, string Body);
 

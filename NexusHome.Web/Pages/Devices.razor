@@ -1,10 +1,14 @@
 @page "/devices"
 @inject ApiClient Api
+@inject Session Session
 
 <PageTitle>Devices | NexusHome</PageTitle>
 <div class="title">
     <h1 tabindex="-1">Devices</h1>
-    <a class="main" href="devices/new">Add a device</a>
+    @if (Session.IsAdministrator)
+    {
+        <a class="main" href="devices/new">Add a device</a>
+    }
 </div>
 
 <Remote T="List<Device>" Load="Api.GetDevicesAsync" KeepFresh What="your devices" Context="devices">
@@ -12,7 +16,7 @@
     {
         <section class="panel empty">
             <h2>No devices yet</h2>
-            <p>Add the first one, then let it send its readings to NexusHome.</p>
+            <p>@(Session.IsAdministrator ? "Add the first one, then let it send its readings to NexusHome." : "An administrator of your household can add them.")</p>
         </section>
         return;
     }

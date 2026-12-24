@@ -1,0 +1,169 @@
+@page "/household"
+@using System.ComponentModel.DataAnnotations
+@inject ApiClient Api
+@inject Session Session
+@inject IJSRuntime JS
+
+<PageTitle>Household | NexusHome</PageTitle>
+<p class="way"><a href="account">Your account</a></p>
+<div class="title">
+    <h1 tabindex="-1">Household</h1>
+    @if (_draft is null && Session.IsAdministrator)
+    {
+        <button type="button" class="main" @onclick="@(() => (_draft, _error, _done, _focus) = (new(), null, null, true))">Add a person</button>
+    }
+</div>
+<AdminOnly>
+    <p>
+        Everyone signs in with an account of their own. All of them see everything and use the switches.
+        An administrator also adds devices, rules and accounts.
+    </p>
+    <p class="done" role="status">@_done</p>
+
+    @if (_draft is { } draft)
+    {
+        <EditForm Model="draft" OnValidSubmit="AddAsync" OnInvalidSubmit="@(async () => await JS.InvokeVoidAsync("nexusHome.focus", "[aria-invalid=true]"))" class="panel form" autocomplete="off" novalidate>
+            <DataAnnotationsValidator />
+            <h2>New account</h2>
+            @if (_error is not null)
+            {
+                <p class="problem" role="alert">The account was not added. @_error</p>
+            }
+
+            <label for="name">User name</label>
+            <InputText id="name" @bind-Value="draft.Name" maxlength="50" autocapitalize="none" spellcheck="false" aria-describedby="name-error" />
+            <div id="name-error"><ValidationMessage For="() => draft.Name" /></div>
+
+            <label for="password">Temporary password</label>
+            <InputText id="password" @bind-Value="draft.Password" autocapitalize="none" spellcheck="false" aria-describedby="password-hint password-error" />
+            <p id="password-hint" class="note">At least 12 characters. Tell it to them. They choose their own when they first sign in.</p>
+            <div id="password-error"><ValidationMessage For="() => draft.Password" /></div>
+
+            <label for="role">Role</label>
+            <InputSelect id="role" @bind-Value="draft.Role">
+                <option value="User">User</option>
+                <option value="Administrator">Administrator</option>
+            </InputSelect>
+
+            <div class="actions">
+                <button type="submit" class="main" aria-disabled="@(_busy ? "true" : null)">@(_busy ? "Adding…" : "Add account")</button>
+                <button type="button" @onclick="() => _draft = null">Cancel</button>
+            </div>
+        </EditForm>
+    }
+
+    <Remote @ref="_accounts" T="List<HouseholdAccount>" Load="Api.GetAccountsAsync" What="the accounts" Context="accounts">
+        <ul class="panel rows entries">
+            @foreach (var account in accounts)
+            {
+                <li @key="account.Id">
+                    <div>
+                        <h2>@account.Username</h2>
+                        <p>
+                            @account.Role@(account.Username == Session.UserName ? ", this is you" : "")@(account.IsActive ? "" : ", cannot sign in")
+                        </p>
+                        @if (account.MustChangePassword)
+                        {
+                            <p class="note">Has not chosen a password yet</p>
+                        }
+                    </div>
+                    @if (account.Username != Session.UserName)
+                    {
+                        <Switch Label="@($"{account.Username} can sign in")" On="account.IsActive" Failure="@($"The account of {account.Username} was not changed.")"
+                                Save="@(async (bool on) => { await Api.EnableAccountAsync(account.Id, on); account.IsActive = on; })" />
+                        <div class="actions">
+                            @{ var change = account.Role == "User" ? "Make administrator" : "Make user"; }
+                            <button type="button" class="quiet" aria-label="@change: @account.Username" aria-disabled="@(_busy ? "true" : null)"
+                                    @onclick="() => ChangeRoleAsync(account)">@change</button>
+                        </div>
+                    }
+                    @if (_failed == account.Id)
+                    {
+                        <p class="problem" role="alert">The role of @account.Username was not changed. @_error</p>
+                    }
+                </li>
+            }
+        </ul>
+        @if (accounts.Count > 1)
+        {
+            <p class="note">Switching an account off signs that person out at once. Their account stays, and you can switch it on again.</p>
+        }
+    </Remote>
+</AdminOnly>
+
+@code {
+    private Remote<List<HouseholdAccount>>? _accounts;
+    private Draft? _draft;
+    private int? _failed;
+    private string? _error;
+    private string? _done;
+    private bool _busy;
+    private bool _focus;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus)
+        {
+            _focus = false;
+            await JS.InvokeVoidAsync("nexusHome.focus", "main form input");
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        if (_busy || _draft is not { } draft)
+        {
+            return;
+        }
+
+        (_busy, _error, _failed) = (true, null, null);
+        try
+        {
+            await Api.AddAccountAsync(draft.Name.Trim(), draft.Password, draft.Role);
+            (_draft, _done) = (null, $"{draft.Name.Trim()} can now sign in with the temporary password.");
+            await _accounts!.ReloadAsync();
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+
+        _busy = false;
+    }
+
+    private async Task ChangeRoleAsync(HouseholdAccount account)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        (_busy, _error, _failed, _done) = (true, null, null, null);
+        var role = account.Role == "User" ? "Administrator" : "User";
+        try
+        {
+            await Api.ChangeRoleAsync(account.Id, role);
+            account.Role = role;
+        }
+        catch (ApiException exception)
+        {
+            (_failed, _error) = (account.Id, exception.Message);
+        }
+
+        _busy = false;
+    }
+
+    // The rules of CreateAccountRequestDto in the API, which also limits the password to 72 bytes.
+    private sealed class Draft
+    {
+        [Required(ErrorMessage = "Enter a user name."),
+         RegularExpression(@"[A-Za-z0-9][A-Za-z0-9._\-]{0,49}",
+             ErrorMessage = "Use only letters from a to z, digits, . _ and -, with a letter or digit first.")]
+        public string Name { get; set; } = "";
+
+        [Required(ErrorMessage = "Enter a temporary password."), MinLength(12, ErrorMessage = "Use at least 12 characters.")]
+        public string Password { get; set; } = "";
+
+        public string Role { get; set; } = "User";
+    }
+}

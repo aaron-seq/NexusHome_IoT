@@ -1,5 +1,6 @@
 @page "/"
 @inject ApiClient Api
+@inject Session Session
 
 <PageTitle>Home | NexusHome</PageTitle>
 <h1 tabindex="-1">Home</h1>
@@ -9,8 +10,15 @@
     {
         <section class="panel empty">
             <h2>No devices yet</h2>
-            <p>Add the first one to see what it uses and to keep track of it here.</p>
-            <a class="main" href="devices/new">Add a device</a>
+            @if (Session.IsAdministrator)
+            {
+                <p>Add the first one to see what it uses and to keep track of it here.</p>
+                <a class="main" href="devices/new">Add a device</a>
+            }
+            else
+            {
+                <p>An administrator of your household can add them.</p>
+            }
         </section>
         return;
     }

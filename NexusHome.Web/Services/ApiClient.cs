@@ -53,8 +53,16 @@ public sealed class ApiClient(Session session)
 
     public Task MarkAlertAsSeenAsync(int id) => session.SendWithoutAnswerAsync(HttpMethod.Post, $"api/v1/Alerts/{id}/acknowledge");
 
-    public Task ChangePasswordAsync(string currentPassword, string newPassword) =>
-        session.SendWithoutAnswerAsync(HttpMethod.Post, "api/v1/Auth/change-password", new { currentPassword, newPassword });
+    public Task<List<HouseholdAccount>> GetAccountsAsync() => session.SendAsync<List<HouseholdAccount>>(HttpMethod.Get, "api/v1/Accounts");
+
+    public Task AddAccountAsync(string username, string temporaryPassword, string role) =>
+        session.SendWithoutAnswerAsync(HttpMethod.Post, "api/v1/Accounts", new { username, temporaryPassword, role });
+
+    public Task EnableAccountAsync(int id, bool isActive) =>
+        session.SendWithoutAnswerAsync(HttpMethod.Patch, $"api/v1/Accounts/{id}", new { isActive });
+
+    public Task ChangeRoleAsync(int id, string role) =>
+        session.SendWithoutAnswerAsync(HttpMethod.Patch, $"api/v1/Accounts/{id}", new { role });
 
     // The API groups readings into UTC days, so a period is made of whole UTC days.
     private static string Query(Period period) => $"from={period.From:yyyy-MM-dd}T00:00:00Z&to={period.To:yyyy-MM-dd}T23:59:59.999Z";
@@ -119,6 +127,18 @@ public sealed class Rule
     public bool IsEnabled { get; set; }
     public string TriggerCondition { get; set; } = "";
     public string ActionCommand { get; set; } = "";
+}
+
+public sealed class HouseholdAccount
+{
+    public int Id { get; set; }
+    public string Username { get; set; } = "";
+
+    /// <summary>User or Administrator.</summary>
+    public string Role { get; set; } = "";
+
+    public bool IsActive { get; set; }
+    public bool MustChangePassword { get; set; }
 }
 
 /// <summary>Whole UTC days, both included.</summary>

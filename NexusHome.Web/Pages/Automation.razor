@@ -1,12 +1,13 @@
 @page "/automation"
 @using System.ComponentModel.DataAnnotations
 @inject ApiClient Api
+@inject Session Session
 @inject IJSRuntime JS
 
 <PageTitle>Rules | NexusHome</PageTitle>
 <div class="title">
     <h1 tabindex="-1">Rules</h1>
-    @if (_draft is null)
+    @if (_draft is null && Session.IsAdministrator)
     {
         <button type="button" class="main" @onclick="() => Edit(new Draft())">Add a rule</button>
     }
@@ -63,21 +64,28 @@
                     <h2>@rule.Name</h2>
                     <p>When @Show.Condition(rule.TriggerCondition), @rule.ActionCommand</p>
                 </div>
-                <Switch Label="@rule.Name" On="rule.IsEnabled" Failure="@($"{rule.Name} was not changed.")"
-                        Save="@(async (bool on) => { await Api.EnableRuleAsync(rule.Id, on); rule.IsEnabled = on; })" />
-                <div class="actions">
-                    @if (_deleting == rule.Id)
-                    {
-                        <button type="button" class="danger" id="confirm-delete" @onclick="() => DeleteAsync(rule)">Delete rule</button>
-                        <button type="button" @onclick="@(() => (_deleting, _focus) = (null, $"#delete-{rule.Id}"))">Keep</button>
-                    }
-                    else
-                    {
-                        <button type="button" class="quiet" aria-label="Edit @rule.Name"
-                                @onclick="() => Edit(new Draft { Id = rule.Id, Name = rule.Name, When = rule.TriggerCondition, Then = rule.ActionCommand })">Edit</button>
-                        <button type="button" class="quiet" id="delete-@rule.Id" aria-label="Delete @rule.Name" @onclick="() => AskToDelete(rule)">Delete</button>
-                    }
-                </div>
+                @if (!Session.IsAdministrator)
+                {
+                    <span class="figure">@(rule.IsEnabled ? "On" : "Off")</span>
+                }
+                else
+                {
+                    <Switch Label="@rule.Name" On="rule.IsEnabled" Failure="@($"{rule.Name} was not changed.")"
+                            Save="@(async (bool on) => { await Api.EnableRuleAsync(rule.Id, on); rule.IsEnabled = on; })" />
+                    <div class="actions">
+                        @if (_deleting == rule.Id)
+                        {
+                            <button type="button" class="danger" id="confirm-delete" @onclick="() => DeleteAsync(rule)">Delete rule</button>
+                            <button type="button" @onclick="@(() => (_deleting, _focus) = (null, $"#delete-{rule.Id}"))">Keep</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="quiet" aria-label="Edit @rule.Name"
+                                    @onclick="() => Edit(new Draft { Id = rule.Id, Name = rule.Name, When = rule.TriggerCondition, Then = rule.ActionCommand })">Edit</button>
+                            <button type="button" class="quiet" id="delete-@rule.Id" aria-label="Delete @rule.Name" @onclick="() => AskToDelete(rule)">Delete</button>
+                        }
+                    </div>
+                }
                 @if (_failed == rule.Id)
                 {
                     <p class="problem" role="alert">@rule.Name was not deleted. @_error</p>
