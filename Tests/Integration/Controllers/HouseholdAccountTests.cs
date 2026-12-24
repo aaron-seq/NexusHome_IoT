@@ -36,6 +36,7 @@ public sealed class HouseholdAccountTests : IAsyncLifetime
     private const string Accounts = "/api/v1/Accounts";
     private const string Auth = "/api/v1/Auth";
     private const string Devices = "/api/v1/SmartDevices";
+    private const string Handshake = "{\"protocol\":\"json\",\"version\":1}\u001e";
 
     private static readonly string[] AdministratorOnly =
     [
@@ -227,7 +228,37 @@ public sealed class HouseholdAccountTests : IAsyncLifetime
         using var live = await OpenAsync(guest, timeout.Token);
 
         await UpdateAsync(await SignInAsync(), id, new { isActive = false });
-        await SendHandshakeAsync(live, timeout.Token);
+        await SendAsync(live, Handshake, timeout.Token);
+
+        (await IsClosedAsync(live, timeout.Token)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ChangedPassword_ClosesTheLiveConnectionsOfTheUsersOtherSignIns()
+    {
+        await AddAccountAsync("guest");
+        var laptop = await SignInAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var phonesLive = await ConnectAsync(await SignInAsync(), timeout.Token);
+        using var laptopsLive = await ConnectAsync(laptop, timeout.Token);
+        using var guestsLive = await ConnectAsync(await SignInAsync("guest"), timeout.Token);
+
+        (await ChangePasswordAsync(laptop, _password, NewPassword())).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await IsClosedAsync(phonesLive, timeout.Token)).Should().BeTrue("a live connection must not outlive the sign-in");
+        await laptopsLive.Invoking(live => CallAsync(live, timeout.Token)).Should().NotThrowAsync("the user stays signed in there");
+        await guestsLive.Invoking(live => CallAsync(live, timeout.Token)).Should().NotThrowAsync("other users are not affected");
+    }
+
+    [Fact]
+    public async Task LiveConnectionThatFinishesOpeningAfterThePasswordWasChanged_IsClosed()
+    {
+        var phone = await SignInAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var live = await OpenAsync(phone, timeout.Token);
+
+        await ChangePasswordAsync(await SignInAsync(), _password, NewPassword());
+        await SendAsync(live, Handshake, timeout.Token);
 
         (await IsClosedAsync(live, timeout.Token)).Should().BeTrue();
     }
@@ -480,23 +511,27 @@ public sealed class HouseholdAccountTests : IAsyncLifetime
         Host.Server.CreateWebSocketClient().ConnectAsync(
             new Uri($"ws://localhost/hubs/notifications?access_token={signIn.Token}"), cancellationToken);
 
-    /// <summary>The server answers the call, to a method that does not exist, once the connection is fully open.</summary>
-    private static Task SendHandshakeAsync(WebSocket socket, CancellationToken cancellationToken) => socket.SendAsync(
-        "{\"protocol\":\"json\",\"version\":1}\u001e{\"type\":1,\"invocationId\":\"1\",\"target\":\"none\",\"arguments\":[]}\u001e"u8.ToArray(),
-        WebSocketMessageType.Text, endOfMessage: true, cancellationToken);
+    private static Task SendAsync(WebSocket socket, string message, CancellationToken cancellationToken) =>
+        socket.SendAsync(Encoding.UTF8.GetBytes(message), WebSocketMessageType.Text, endOfMessage: true, cancellationToken);
 
     private async Task<WebSocket> ConnectAsync(SignIn signIn, CancellationToken cancellationToken)
     {
         var socket = await OpenAsync(signIn, cancellationToken);
-        await SendHandshakeAsync(socket, cancellationToken);
+        await SendAsync(socket, Handshake, cancellationToken);
+        await CallAsync(socket, cancellationToken);
+        return socket;
+    }
+
+    /// <summary>Calls a method that does not exist. The server answers once the connection is fully open.</summary>
+    private static async Task CallAsync(WebSocket socket, CancellationToken cancellationToken)
+    {
+        await SendAsync(socket, "{\"type\":1,\"invocationId\":\"1\",\"target\":\"none\",\"arguments\":[]}\u001e", cancellationToken);
         var buffer = new byte[1024];
         var received = string.Empty;
         while (!received.Contains("\"type\":3"))
         {
             received += Encoding.UTF8.GetString(buffer, 0, (await socket.ReceiveAsync(buffer, cancellationToken)).Count);
         }
-
-        return socket;
     }
 
     private static async Task<bool> IsClosedAsync(WebSocket socket, CancellationToken cancellationToken)

@@ -68,6 +68,30 @@ public sealed class SqliteUpgradeTests : IDisposable
         Files().Should().ContainSingle("there was nothing to copy");
     }
 
+    [Fact]
+    public async Task EmptyConnectionString_UsesTheDefaultFile()
+    {
+        const string DefaultFile = "nexushome.db";
+        File.Delete(DefaultFile);
+        try
+        {
+            await using (var app = Start(connection: string.Empty))
+            {
+                using var scope = app.Services.CreateScope();
+                scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>().Database.GetConnectionString()
+                    .Should().Be($"Data Source={DefaultFile}");
+                (await StatusAsync(app, "/health/ready")).Should().Be(HttpStatusCode.OK);
+            }
+
+            File.Exists(DefaultFile).Should().BeTrue();
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            File.Delete(DefaultFile);
+        }
+    }
+
     [Theory]
     [InlineData(false, "")]
     [InlineData(true, "")]

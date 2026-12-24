@@ -84,4 +84,54 @@ public sealed class SecurityDefaultsTests : IClassFixture<SmartDeviceWebApplicat
 
         keys.Should().OnlyHaveUniqueItems().And.OnlyContain(key => key.Length >= 32);
     }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-5")]
+    public void AccessTokensThatHaveAlreadyExpired_StopTheStart(string minutes)
+    {
+        using var host = _factory.WithWebHostBuilder(builder => builder.UseSetting("JwtAuthentication:ExpirationMinutes", minutes));
+
+        var start = () => host.CreateClient();
+
+        start.Should().Throw<InvalidOperationException>().WithMessage("*JwtAuthentication:ExpirationMinutes*");
+    }
+
+    [Theory]
+    [InlineData("Production", "https://home.example, https://other.example", "https://home.example", true)]
+    [InlineData("Production", "https://home.example, https://other.example", "http://localhost:5000", false)]
+    [InlineData("Production", null, "http://localhost:5000", false)]
+    [InlineData("Development", null, "http://localhost:5179", true)]
+    public async Task OtherOrigins_AreAllowedOnlyIfConfiguredOrInDevelopment(
+        string environment, string? configured, string origin, bool allowed)
+    {
+        using var host = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment(environment);
+            if (configured != null)
+            {
+                builder.UseSetting("Cors:AllowedOrigins", configured);
+            }
+        });
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Add("Origin", origin);
+
+        using var response = await client.GetAsync("/health/live");
+
+        response.Headers.Contains("Access-Control-Allow-Origin").Should().Be(allowed);
+    }
+
+    [Theory]
+    [InlineData("https", true)]
+    [InlineData("http", false)]
+    public async Task HttpsAtTheProxy_TellsBrowsersToStayOnHttps(string scheme, bool expected)
+    {
+        // Not localhost, which never gets the header.
+        using var client = _factory.CreateClient(new() { BaseAddress = new Uri("http://home.example") });
+        client.DefaultRequestHeaders.Add("X-Forwarded-Proto", scheme);
+
+        using var response = await client.GetAsync("/health/live");
+
+        response.Headers.Contains("Strict-Transport-Security").Should().Be(expected);
+    }
 }
