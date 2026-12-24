@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -6,14 +7,17 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Moq;
+using NexusHome.IoT.Application.Hubs;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Infrastructure.Data;
-using NexusHome.IoT.Infrastructure.Services;
 using Xunit;
 
 namespace NexusHome.IoT.Tests.Integration.Controllers;
@@ -31,7 +35,7 @@ public sealed class OfflineAlertTests : IDisposable
     private readonly SmartDeviceWebApplicationFactory _factory = new();
     // A real database file: the in-memory provider accepts queries that cannot become SQL.
     private readonly string _databaseFile = Path.Combine(Path.GetTempPath(), $"offline-alerts-{Guid.NewGuid():N}.db");
-    private int _probes;
+    private readonly QueryHook _deviceQuery = new();
 
     [Fact]
     public async Task DeviceThatStopsReporting_GetsOneAlertUntilItHasReportedAgain()
@@ -40,14 +44,16 @@ public sealed class OfflineAlertTests : IDisposable
         using var client = await SignInAsync(host);
         await RegisterAsync(client, "meter");
         await ReportAsync(client, "meter");
-        _clock.Now += JustTooQuiet;
+        await PassAsync(JustTooQuiet);
 
-        var alert = (await WaitForAlertsAsync(client, "meter", 1)).Single();
-        var stillQuiet = await ReadAfterAnotherCheckAsync(client);
+        var alert = (await ListAsync(client)).Single();
+        await PassAsync(JustTooQuiet);
+        var stillQuiet = await ListAsync(client);
         await AcknowledgeAsync(client, alert);
-        var acknowledgedAndStillQuiet = await ReadAfterAnotherCheckAsync(client);
+        await PassAsync(JustTooQuiet);
+        var acknowledgedAndStillQuiet = await ListAsync(client);
         await ReportAsync(client, "meter");
-        _clock.Now += JustTooQuiet;
+        await PassAsync(JustTooQuiet);
 
         alert.GetProperty("type").GetString().Should().Be("DeviceOffline");
         alert.GetProperty("severity").GetString().Should().Be("Warning");
@@ -57,7 +63,7 @@ public sealed class OfflineAlertTests : IDisposable
         alert.GetProperty("createdAt").GetDateTime().Kind.Should().Be(DateTimeKind.Utc);
         stillQuiet.Should().ContainSingle();
         acknowledgedAndStillQuiet.Should().ContainSingle();
-        await WaitForAlertsAsync(client, "meter", 2);
+        (await ListAsync(client)).Should().HaveCount(2);
     }
 
     [Fact]
@@ -66,20 +72,19 @@ public sealed class OfflineAlertTests : IDisposable
         using var host = StartHost();
         using var client = await SignInAsync(host);
         await RegisterAsync(client, "flapping");
-        var alerts = new List<JsonElement>();
 
         for (var outage = 0; outage < 5; outage++)
         {
             await ReportAsync(client, "flapping");
-            _clock.Now += JustTooQuiet;
-            alerts = await ReadAfterAnotherCheckAsync(client);
+            await PassAsync(JustTooQuiet);
         }
 
-        alerts.Should().ContainSingle("the first one still waits for someone to see it");
+        (await ListAsync(client)).Should().ContainSingle("the first one still waits for someone to see it");
 
         // The outage that did not get its own alert is not forgotten.
-        _clock.Now += TimeSpan.FromDays(1);
-        await WaitForAlertsAsync(client, "flapping", 2);
+        await _clock.CheckAfterAsync(TimeSpan.FromDays(1));
+        await PassAsync(JustTooQuiet);
+        (await ListAsync(client)).Should().HaveCount(2);
     }
 
     [Fact]
@@ -91,9 +96,9 @@ public sealed class OfflineAlertTests : IDisposable
         await RegisterAsync(client, "deleted");
         await ReportAsync(client, "deleted");
         (await client.DeleteAsync("/api/v1/SmartDevices/deleted")).StatusCode.Should().Be(HttpStatusCode.NoContent);
-        _clock.Now += JustTooQuiet;
+        await PassAsync(JustTooQuiet);
 
-        (await ReadAfterAnotherCheckAsync(client)).Should().BeEmpty();
+        (await ListAsync(client)).Should().BeEmpty();
     }
 
     [Fact]
@@ -108,8 +113,8 @@ public sealed class OfflineAlertTests : IDisposable
             }
 
             await ReportAsync(client, "alerted");
-            _clock.Now += JustTooQuiet;
-            await AcknowledgeAsync(client, (await WaitForAlertsAsync(client, "alerted", 1)).Single());
+            await PassAsync(JustTooQuiet);
+            await AcknowledgeAsync(client, (await ListAsync(client)).Single());
             await ReportAsync(client, "returns");
             await ReportAsync(client, "stays-quiet");
         }
@@ -117,34 +122,132 @@ public sealed class OfflineAlertTests : IDisposable
         _clock.Now += TimeSpan.FromHours(1);
         using var restarted = StartHost();
         using var newClient = await SignInAsync(restarted);
-        _clock.Now += TimeSpan.FromMinutes(4);
+        await PassAsync(TimeSpan.FromMinutes(4));
         await ReportAsync(newClient, "returns");
-        _clock.Now += TimeSpan.FromSeconds(61);
+        await PassAsync(TimeSpan.FromSeconds(61));
 
-        await WaitForAlertsAsync(newClient, "stays-quiet", 1);
         var alerts = await ListAsync(newClient);
         alerts.Select(DeviceId).Should().Equal("stays-quiet", "alerted");
         alerts[1].GetProperty("isAcknowledged").GetBoolean().Should().BeTrue();
     }
 
     [Fact]
-    public async Task DeviceQuietForMoreThanADayBeforeTheStart_GetsNoAlert()
+    public async Task Start_AlertsForDevicesHeardOnTheLastDayTheApiRan()
     {
-        using (var host = StartHost())
-        using (var client = await SignInAsync(host))
+        foreach (var device in new[] { "unplugged-long-ago", "died-while-the-api-was-off" })
         {
-            await RegisterAsync(client, "unplugged-long-ago");
-            await ReportAsync(client, "unplugged-long-ago");
+            using var earlier = StartHost();
+            using var earlierClient = await SignInAsync(earlier);
+            await RegisterAsync(earlierClient, device);
+            await ReportAsync(earlierClient, device);
+            _clock.Now += TimeSpan.FromHours(25);
         }
 
-        _clock.Now += TimeSpan.FromHours(25);
-        using var restarted = StartHost();
-        using var newClient = await SignInAsync(restarted);
-        _clock.Now += JustTooQuiet;
+        using var host = StartHost();
+        using var client = await SignInAsync(host);
+        await PassAsync(JustTooQuiet);
 
-        (await ReadAfterAnotherCheckAsync(newClient)).Should().BeEmpty();
-        (await newClient.GetFromJsonAsync<JsonElement>("/api/Device")).EnumerateArray().Select(DeviceId)
-            .Should().Contain("unplugged-long-ago", "the restarted API reads the same database");
+        (await ListAsync(client)).Select(DeviceId).Should().Equal("died-while-the-api-was-off");
+    }
+
+    [Fact]
+    public async Task HostThatSlept_GivesDevicesTimeToReportAgain()
+    {
+        using var host = StartHost();
+        using var client = await SignInAsync(host);
+        foreach (var device in new[] { "returns", "stays-quiet" })
+        {
+            await RegisterAsync(client, device);
+            await ReportAsync(client, device);
+        }
+
+        await _clock.CheckAfterAsync(TimeSpan.FromHours(1));
+        var afterWaking = await ListAsync(client);
+        await PassAsync(TimeSpan.FromMinutes(4));
+        await ReportAsync(client, "returns");
+        await PassAsync(TimeSpan.FromSeconds(61));
+
+        afterWaking.Should().BeEmpty("no device could report while the host slept");
+        (await ListAsync(client)).Select(DeviceId).Should().Equal("stays-quiet");
+    }
+
+    [Fact]
+    public async Task DatabaseThatWasAway_GivesDevicesTimeToReportAgain()
+    {
+        using var host = StartHost();
+        using var client = await SignInAsync(host);
+        await RegisterAsync(client, "meter");
+        await ReportAsync(client, "meter");
+
+        _deviceQuery.Then = () => throw new SqliteException("unable to open database file", 14);
+        await PassAsync(TimeSpan.FromMinutes(10));
+        _deviceQuery.Then = null;
+        await PassAsync(TimeSpan.FromSeconds(30));
+        var afterReturning = await ListAsync(client);
+        await PassAsync(JustTooQuiet);
+
+        afterReturning.Should().BeEmpty("no report could be saved while the database was away");
+        (await ListAsync(client)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task CancelledQuery_DoesNotStopTheChecks()
+    {
+        using var host = StartHost();
+        using var client = await SignInAsync(host);
+        await RegisterAsync(client, "meter");
+        await ReportAsync(client, "meter");
+        await PassAsync(JustTooQuiet - TimeSpan.FromSeconds(1));
+
+        _deviceQuery.Then = () => throw new TaskCanceledException("The database driver gave up.");
+        await PassAsync(TimeSpan.FromSeconds(1));
+        _deviceQuery.Then = null;
+        await PassAsync(TimeSpan.FromSeconds(30));
+
+        (await ListAsync(client)).Should().ContainSingle("one failed check only delays the alert");
+    }
+
+    [Fact]
+    public async Task ReportDuringTheCheck_StartsANewOutage()
+    {
+        using var host = StartHost();
+        using var client = await SignInAsync(host);
+        await RegisterAsync(client, "meter");
+        await ReportAsync(client, "meter");
+        await PassAsync(JustTooQuiet - TimeSpan.FromSeconds(1));
+
+        _deviceQuery.Then = async () =>
+        {
+            _deviceQuery.Then = null;
+            _clock.Now += TimeSpan.FromSeconds(1);
+            await ReportAsync(client, "meter");
+            _clock.Now += TimeSpan.FromSeconds(1);
+        };
+        await PassAsync(TimeSpan.FromSeconds(1));
+        await AcknowledgeAsync(client, (await ListAsync(client)).Single());
+        await PassAsync(JustTooQuiet);
+
+        (await ListAsync(client)).Should().HaveCount(2, "the device reported after the first alert's check began");
+    }
+
+    [Fact]
+    public async Task FailedHubSend_KeepsTheAlertAndTheOnesAfterIt()
+    {
+        var hub = new Mock<IHubContext<SystemNotificationHub>>();
+        hub.Setup(h => h.Clients.All.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TaskCanceledException("The backplane gave up."));
+        using var host = StartHost(services => services.AddSingleton(hub.Object));
+        using var client = await SignInAsync(host);
+        foreach (var device in new[] { "first", "second" })
+        {
+            await RegisterAsync(client, device);
+            await ReportAsync(client, device);
+        }
+
+        await PassAsync(JustTooQuiet);
+
+        (await ListAsync(client)).Select(DeviceId).Should().BeEquivalentTo("first", "second");
+        hub.VerifyAll();
     }
 
     [Fact]
@@ -156,8 +259,7 @@ public sealed class OfflineAlertTests : IDisposable
         {
             await RegisterAsync(client, device);
             await ReportAsync(client, device);
-            _clock.Now += JustTooQuiet;
-            await WaitForAlertsAsync(client, device, 1);
+            await PassAsync(JustTooQuiet);
         }
 
         var pageOne = await GetAlertsAsync(client, "?pageSize=2");
@@ -194,8 +296,8 @@ public sealed class OfflineAlertTests : IDisposable
         using var client = await SignInAsync(host);
         await RegisterAsync(client, "meter");
         await ReportAsync(client, "meter");
-        _clock.Now += JustTooQuiet;
-        var alert = (await WaitForAlertsAsync(client, "meter", 1)).Single();
+        await PassAsync(JustTooQuiet);
+        var alert = (await ListAsync(client)).Single();
 
         var first = await AcknowledgeAsync(client, alert);
         _clock.Now += TimeSpan.FromMinutes(1);
@@ -229,9 +331,8 @@ public sealed class OfflineAlertTests : IDisposable
         hub.On<JsonElement>("ReceiveDeviceAlert", alert => received.TrySetResult(alert));
         await hub.StartAsync();
 
-        _clock.Now += JustTooQuiet;
+        await PassAsync(JustTooQuiet);
 
-        // The test clock makes a check start every few milliseconds, so this measures delivery.
         var finished = await Task.WhenAny(received.Task, Task.Delay(TimeSpan.FromSeconds(2)));
         finished.Should().Be(received.Task, "an alert must reach the client within two seconds");
         var saved = (await ListAsync(client)).Single();
@@ -242,7 +343,7 @@ public sealed class OfflineAlertTests : IDisposable
             .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
-    private WebApplicationFactory<Program> StartHost() =>
+    private WebApplicationFactory<Program> StartHost(Action<IServiceCollection>? configure = null) =>
         _factory.WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Production");
@@ -256,18 +357,16 @@ public sealed class OfflineAlertTests : IDisposable
             {
                 services.AddSingleton<TimeProvider>(_clock);
                 services.RemoveAll<DbContextOptions<SmartHomeDbContext>>();
-                services.AddDbContext<SmartHomeDbContext>(options => options.UseSqlite($"Data Source={_databaseFile}"));
-                // Simulated readings count as reports and use the real clock.
-                foreach (var worker in services.Where(s => s.ImplementationType == typeof(DeviceDataCollectionService)).ToList())
-                {
-                    services.Remove(worker);
-                }
+                services.AddDbContext<SmartHomeDbContext>(options =>
+                    options.UseSqlite($"Data Source={_databaseFile}").AddInterceptors(_deviceQuery));
+                configure?.Invoke(services);
             });
         });
 
     private async Task<HttpClient> SignInAsync(WebApplicationFactory<Program> host)
     {
         var client = host.CreateClient();
+        await _clock.CheckDoneAsync();
         var response = await client.PostAsJsonAsync("/api/v1/Auth/login",
             new { username = "admin", password = _adminPassword });
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -315,33 +414,13 @@ public sealed class OfflineAlertTests : IDisposable
 
     private static string? DeviceId(JsonElement item) => item.GetProperty("deviceId").GetString();
 
-    private static async Task<List<JsonElement>> WaitForAlertsAsync(HttpClient client, string deviceId, int count)
+    /// <summary>Lets time pass as it does in a running API, with a check every 30 seconds.</summary>
+    private async Task PassAsync(TimeSpan time)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        List<JsonElement> alerts;
-        do
+        for (var step = TimeSpan.FromSeconds(30); time > TimeSpan.Zero; time -= step)
         {
-            alerts = (await ListAsync(client)).Where(alert => DeviceId(alert) == deviceId).ToList();
+            await _clock.CheckAfterAsync(time < step ? time : step);
         }
-        while (alerts.Count < count && DateTime.UtcNow < deadline);
-
-        alerts.Should().HaveCount(count, "device {0} went quiet that many times", deviceId);
-        return alerts;
-    }
-
-    /// <summary>
-    /// Lists the alerts once a check has certainly run. A check goes through devices in the
-    /// order they were registered, so the alert of a newly registered probe comes last.
-    /// Moves the clock by <see cref="JustTooQuiet"/>.
-    /// </summary>
-    private async Task<List<JsonElement>> ReadAfterAnotherCheckAsync(HttpClient client)
-    {
-        var probe = $"probe-{++_probes}";
-        await RegisterAsync(client, probe);
-        await ReportAsync(client, probe);
-        _clock.Now += JustTooQuiet;
-        await WaitForAlertsAsync(client, probe, 1);
-        return (await ListAsync(client)).Where(alert => !DeviceId(alert)!.StartsWith("probe-")).ToList();
     }
 
     public void Dispose()
@@ -354,14 +433,48 @@ public sealed class OfflineAlertTests : IDisposable
         }
     }
 
-    /// <summary>The tests set the time. Waiting on this clock always takes 20 ms.</summary>
+    /// <summary>The tests set the time and start each check of the worker, the only one that waits on this clock.</summary>
     private sealed class TestClock : TimeProvider
     {
+        private readonly SemaphoreSlim _checkDone = new(0);
+        private ITimer? _untilNextCheck;
+
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
 
         public override DateTimeOffset GetUtcNow() => Now;
 
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
-            base.CreateTimer(callback, state, TimeSpan.FromMilliseconds(20), period);
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _untilNextCheck = base.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, period);
+            _checkDone.Release();
+            return _untilNextCheck;
+        }
+
+        public async Task CheckDoneAsync() =>
+            (await _checkDone.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeTrue("the worker must finish its check and wait for the next one");
+
+        public Task CheckAfterAsync(TimeSpan time)
+        {
+            Now += time;
+            _untilNextCheck!.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+            return CheckDoneAsync();
+        }
+    }
+
+    /// <summary>Runs an action right after the worker has read the devices that went quiet.</summary>
+    private sealed class QueryHook : DbCommandInterceptor
+    {
+        public Func<Task>? Then { get; set; }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (Then != null && command.CommandText.Contains("\"SmartDevices\"") && command.CommandText.Contains("\"DeviceAlerts\""))
+            {
+                await Then();
+            }
+
+            return result;
+        }
     }
 }
