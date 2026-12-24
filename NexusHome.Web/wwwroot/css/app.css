@@ -184,7 +184,7 @@ h1:focus, main:focus { outline: none; }
 /* A phone is too narrow for a name beside its figure and switch */
 @media (max-width: 30rem) {
   .rows > li > :first-child { grid-column: 1 / -1; }
-  .rows .figure, .entries .actions { grid-column: 1; }
+  .rows .figure, .entries .actions:not(:has(> p)) { grid-column: 1; }
   .entries .switch { grid-area: 2 / 2; }
 }
 
@@ -209,7 +209,7 @@ button, input, select, a.main {
 button, a.main { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; padding: 0.5rem 1rem; cursor: pointer; text-decoration: none; }
 button:hover { border-color: var(--ink); }
 button.main, a.main { background: var(--ink); border-color: var(--ink); color: var(--panel); font-weight: 600; }
-button.quiet { background: none; border-color: transparent; text-decoration: underline var(--edge); text-underline-offset: 0.2em; padding-inline: 0.5rem; }
+button.quiet { background: none; border-color: transparent; text-decoration: underline var(--edge); text-underline-offset: 0.2em; padding-inline: 0.5rem; text-align: start; }
 button.quiet:hover { text-decoration-color: currentColor; }
 button.danger { background: var(--alarm); border-color: var(--alarm); color: var(--panel); font-weight: 600; }
 button[aria-disabled="true"] { cursor: progress; }
