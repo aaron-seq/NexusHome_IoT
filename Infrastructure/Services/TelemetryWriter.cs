@@ -58,10 +58,9 @@ public static class TelemetryWriter
                 : null;
             if (transaction != null)
             {
-                // Locks the device until the commit, so that reports sent together are checked
-                // one after the other. The unique index alone would accept different starts.
-                await context.SmartDevices.Where(d => d.Id == device.Id)
-                    .ExecuteUpdateAsync(row => row.SetProperty(d => d.IsActive, d => d.IsActive));
+                // Reports sent together are checked one after the other. The unique index
+                // alone would accept different starts.
+                await context.LockDeviceAsync(device.Id);
             }
 
             // Stored intervals never overlap, so only the last one that starts before this end can be in the way.
@@ -89,4 +88,12 @@ public static class TelemetryWriter
             return true;
         });
     }
+
+    /// <summary>
+    /// Keeps others from changing the readings of a device until the transaction ends
+    /// </summary>
+    internal static Task LockDeviceAsync(
+        this SmartHomeDbContext context, int deviceId, CancellationToken cancellationToken = default) =>
+        context.SmartDevices.Where(d => d.Id == deviceId)
+            .ExecuteUpdateAsync(row => row.SetProperty(d => d.IsActive, d => d.IsActive), cancellationToken);
 }

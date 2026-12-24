@@ -18,6 +18,7 @@ The API reads [appsettings.json](appsettings.json), environment-specific overrid
 | `InitialAdmin__Password`, `Username`, `Email` | Prefix each key with `InitialAdmin__`. Creates the [first administrator](#first-administrator) while no user accounts exist. |
 | `MqttBroker__Host`, `Port`, `Username`, `Password`, `UseTls` | Prefix each key with `MqttBroker__`; match the broker's authentication and transport. With `UseTls`, the computer or container that runs the API must trust the broker's certificate, which is not checked for revocation; TLS brokers usually listen on 8883. |
 | `DeviceConfiguration__MaxOfflineTimeMinutes` | Whole minutes, at least 1 (default 5). A device is online while its last report is at most this old, including one stamped slightly in the future; until its first report it is offline. Use at least twice the interval at which your devices report. Read at startup, and then applies to existing devices too. In Development, simulated readings keep the demo devices online; a device that you register follows its own reports. |
+| `EnergyRetention__RawReadingDays`, `DryRun` | Prefix each key with `EnergyRetention__`. After how many days, 7 to 3650, readings are [combined into hourly ones](#keeping-the-history-small) and the originals deleted for good. Empty, the default, keeps every reading. `DryRun` is `true` until you set it to `false`: the API then only logs what it would delete. |
 | `Cors__AllowedOrigins` | Allowed browser origins; comma-separated values or indexed configuration entries. See [CorsOrigins](Infrastructure/Configuration/CorsOrigins.cs). |
 | `EnergyOptimization__EnableAutomaticOptimization`, `OptimizationIntervalMinutes` | Prefix each key with `EnergyOptimization__`. `false` stops the scheduled optimization worker, including its database queries. The interval is 1 to 1440 minutes, 5 by default; the API does not start with another value. `EnergyManagement__OptimizationIntervalMinutes`, which earlier versions read, is no longer used. The strategies are placeholders, so the worker changes nothing yet. |
 
@@ -123,6 +124,26 @@ Readings stored before this contract have no interval and are called legacy. Eac
 Going back to a migration before `AddEnergyIntervals` removes the end of every interval and rounds energy and cost to fewer digits. Measured readings then look like legacy ones, and migrating forward again does not undo this, so make a backup first.
 
 In Development, the demo devices get a simulated reading every minute, so your own intervals for them can get `409`. Devices that you register are not simulated.
+
+### Keeping the history small
+
+A meter that reports every minute adds about half a million readings a year. The API can combine old ones into hourly readings. It does so only if you ask for it, because the originals are deleted and cannot be brought back:
+
+1. Set `EnergyRetention__RawReadingDays`, for example to `90`, and restart. The log then says `Energy retention dry run finished`, how many readings would be deleted, and how many would remain in their place. Nothing changes.
+2. Make a backup and check that you can open it. For SQLite, stop the API and copy the `.db` file, with its `-wal` file if there is one. For SQL Server, use `BACKUP DATABASE`.
+3. Set `EnergyRetention__DryRun` to `false` and restart. The API works through one day of one device at a time, after each start and then once a day. You can stop it at any moment; it carries on after the next start. A month of ten meters that report every minute took under two minutes in our tests, and the API kept answering.
+
+What changes for readings older than that many days:
+
+- Measured intervals of a device that follow each other without a gap inside one hour (UTC) become one interval with their total energy and cost. Voltage, current, frequency and power factor become averages. Legacy readings of one hour are added up too, and stay legacy.
+- Intervals that run into the next hour, and gaps, stay as they are. A device that leaves a gap between all its intervals therefore keeps every reading. To avoid that, start each interval at the end of the one before.
+- Totals, cost, averages, peak hours and the forecast stay the same for periods that start and end at a full hour UTC. In another period, a combined reading counts at its start. That includes local days where the time zone is not a whole number of hours from UTC, as in India: up to half an hour of use moves to the day before or after.
+- The use within an hour, and which minute drew the most, are gone.
+- Sending an interval again that is part of a combined one gets `409` instead of `202`, and nothing is counted twice. A late interval for a gap is still accepted.
+
+Emptying the setting stops this for the future, and a higher number keeps later readings longer; neither brings anything back. To go back, stop the API and point `ConnectionStrings__DefaultConnection` to the backup, or restore it on SQL Server. It has no readings from after you made it.
+
+The database does not get smaller by itself, but new readings reuse the space. To give it back, stop the API and run `VACUUM` on a SQLite file, or `ALTER INDEX ALL ON EnergyConsumptions REBUILD` on SQL Server. [Why it works this way](docs/adr/ADR-004-energy-retention.md).
 
 ## Power rules
 

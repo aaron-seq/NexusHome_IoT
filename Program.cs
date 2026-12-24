@@ -82,6 +82,8 @@ if (useRandomKey)
 // ---------------------------------------------------------------------------
 builder.Services.Configure<JwtAuthenticationSettings>(builder.Configuration.GetSection("JwtAuthentication"));
 builder.Services.Configure<MqttBrokerSettings>(builder.Configuration.GetSection("MqttBroker"));
+builder.Services.AddOptions<EnergyRetentionSettings>().BindConfiguration("EnergyRetention")
+    .ValidateDataAnnotations().ValidateOnStart();
 
 const string MaxOfflineTimePath = "DeviceConfiguration:MaxOfflineTimeMinutes";
 var maxOfflineMinutes = builder.Configuration.GetValue(MaxOfflineTimePath, 5);
@@ -403,6 +405,7 @@ builder.Services.AddOptions<EnergyOptimizationSettings>()
     .ValidateDataAnnotations()
     .ValidateOnStart();
 builder.Services.AddHostedService<EnergyOptimizationBackgroundService>();
+builder.Services.AddHostedService<EnergyRetentionService>();
 // Before the connection, which stops first and so leaves the intake to save what has arrived.
 builder.Services.AddHostedService<MqttIntakeService>();
 builder.Services.AddHostedService<MqttConnectionService>();
