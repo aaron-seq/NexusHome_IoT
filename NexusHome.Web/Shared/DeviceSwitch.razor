@@ -8,11 +8,15 @@
 
     [Parameter, EditorRequired] public Device Device { get; set; } = null!;
 
+    /// <summary>Loads the device again, so that an answer which was already on its way cannot bring the old state back.</summary>
+    [Parameter, EditorRequired] public EventCallback Reload { get; set; }
+
     private async Task SaveAsync(bool on)
     {
         var isActive = await Api.SwitchDeviceAsync(Device.DeviceId, on);
 
         // Not in one line: a refresh can replace Device while the request runs.
         Device.IsActive = isActive;
+        await Reload.InvokeAsync();
     }
 }

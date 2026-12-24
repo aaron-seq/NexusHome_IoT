@@ -6,7 +6,7 @@
 <PageTitle>Energy | NexusHome</PageTitle>
 <h1 tabindex="-1">Energy</h1>
 
-<form class="filters" @onsubmit="ShowCustom">
+<form class="filters" novalidate @onsubmit="ShowCustom">
     <div>
         <label for="period">Period</label>
         <select id="period" @bind="_choice" @bind:after="ShowPreset">
@@ -20,11 +20,11 @@
     {
         <div>
             <label for="from">From</label>
-            <input id="from" type="date" required @bind="_from" />
+            <input id="from" type="date" required max="@($"{Today:O}")" @bind="_from" />
         </div>
         <div>
             <label for="to">To</label>
-            <input id="to" type="date" required @bind="_to"
+            <input id="to" type="date" required max="@($"{Today:O}")" @bind="_to"
                    aria-invalid="@(_error is null ? null : "true")" aria-describedby="@(_error is null ? null : "to-error")" />
             @if (_error is not null)
             {
@@ -73,7 +73,7 @@
                 else if (Session.IsAdministrator)
                 {
                     <p>To see costs, set your price per kWh in <code>EnergyPrice__PerKwh</code>, such as 0.30, and its currency in <code>EnergyPrice__Currency</code>, such as EUR.</p>
-                    <p>Put both with the other settings of NexusHome, for example in <code>.env</code>, and restart it.</p>
+                    <p>With Docker Compose, put both in <code>.env</code> and run <code>docker compose up -d</code>. Otherwise put them with your other settings and restart the API.</p>
                 }
                 else
                 {
@@ -132,6 +132,8 @@
     private string? _error;
     private int _request;
 
+    private static DateOnly Today => Period.LastDays(1).To;
+
     private void ShowPreset()
     {
         _error = null;
@@ -150,6 +152,7 @@
         _error = (_from, _to) switch
         {
             (null, _) or (_, null) => "Choose both days.",
+            _ when _to > Today => "Choose no day after today.",
             _ when _from > _to => "The first day must not be after the last day.",
             _ when new Period(_from.Value, _to.Value).Days > MostDays => $"Choose at most {MostDays} days.",
             _ => null
@@ -181,9 +184,8 @@
             .ToList();
         var all = consumption.Result.DeviceBreakdown;
         var used = all.Select(share => share.DeviceId).ToHashSet();
-        var notUse = devices.Result.Where(device => !Show.UsesPower(device)).Select(device => device.DeviceId).ToHashSet();
         return new Report(cost.Result, days,
-            all.Where(share => !share.IsMeter && !notUse.Contains(share.DeviceId)).ToList(),
+            all.Where(share => share.CountsAsUse).ToList(),
             all.Where(share => share.IsMeter).Select(meter => (meter.DeviceName, Show.Energy(meter.Consumption))).ToList(),
             Show.MonitorNote(devices.Result.Where(device => used.Contains(device.DeviceId))));
     }

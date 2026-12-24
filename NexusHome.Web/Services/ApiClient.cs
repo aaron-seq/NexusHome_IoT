@@ -113,17 +113,17 @@ public sealed record Reading(DateTime Timestamp, decimal PowerConsumptionKwh);
 /// <summary>Without a price, there is no currency either.</summary>
 public sealed record CostReport(string? Currency, decimal? PricePerKwh, List<DailyCost> DailyCosts);
 
-/// <param name="MeterConsumption">The part that electricity meters measured, which is what the devices use a second time.</param>
+/// <param name="MeterConsumption">The part that is not use: from electricity meters, solar panels, inverters and batteries.</param>
 public sealed record DailyCost(DateOnly Date, decimal Consumption, decimal MeterConsumption)
 {
-    /// <summary>Null if only a meter has readings.</summary>
+    /// <summary>Null if nothing that uses power has readings.</summary>
     public decimal? DeviceConsumption =>
         Consumption == MeterConsumption && MeterConsumption > 0 ? null : Consumption - MeterConsumption;
 }
 
 public sealed record ConsumptionReport(List<DeviceShare> DeviceBreakdown);
 
-public sealed record DeviceShare(string DeviceId, string DeviceName, bool IsMeter, decimal Consumption);
+public sealed record DeviceShare(string DeviceId, string DeviceName, bool IsMeter, bool CountsAsUse, decimal Consumption);
 
 /// <summary>An API without the first value invents the prediction (#47), so it must not be shown then.</summary>
 public sealed record Forecast(bool? HasSufficientData, decimal? PredictedConsumption);

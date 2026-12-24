@@ -167,7 +167,7 @@
 
     private void Edit(Draft draft) => (_draft, _error, _done, _failed, _focus) = (draft, null, null, null, "main form input");
 
-    private void AskToDelete(Rule rule) => (_deleting, _failed, _done, _focus) = (rule.Id, null, null, "#confirm-delete");
+    private void AskToDelete(Rule rule) => (_deleting, _error, _failed, _done, _focus) = (rule.Id, null, null, null, "#confirm-delete");
 
     private async Task EnableAsync(Rule rule, bool on)
     {

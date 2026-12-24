@@ -9,7 +9,7 @@ namespace NexusHome.IoT.Infrastructure.Configuration;
 public class EnergyPriceSettings : IValidatableObject
 {
     // As fractions, because a range of whole numbers rounds the price before it compares.
-    [Range(0.0, 1000.0, ErrorMessage = "EnergyPrice__PerKwh must be 0 to 1000.")]
+    [Range(0.0, 1_000_000.0, ErrorMessage = "EnergyPrice__PerKwh must be 0 to 1000000.")]
     public decimal? PerKwh { get; set; }
 
     /// <summary>

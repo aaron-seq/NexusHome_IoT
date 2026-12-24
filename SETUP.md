@@ -6,6 +6,8 @@ Use the [README quickstart](README.md#quickstart) to restore, build, and start t
 
 The API reads [appsettings.json](appsettings.json), environment-specific overrides, process environment variables, and command-line settings through [Program.cs](Program.cs). Double underscores select nested environment settings. `dotnet run` does **not** load `.env` files automatically; Docker Compose uses `.env` for interpolation and passes only variables listed in its service definition.
 
+To load a changed setting, restart the API. With Compose, run `docker compose up -d` instead, with the same `-f` options as before: `docker compose restart` keeps the old values.
+
 | Setting | Purpose |
 | --- | --- |
 | `Database__Provider` | `SqlServer`, `Sqlite`, or `InMemory`; Development selects SQLite. |
@@ -20,7 +22,7 @@ The API reads [appsettings.json](appsettings.json), environment-specific overrid
 | `MqttBroker__Host`, `Port`, `Username`, `Password`, `UseTls` | Prefix each key with `MqttBroker__`; match the broker's authentication and transport. With `UseTls`, the computer or container that runs the API must trust the broker's certificate, which is not checked for revocation; TLS brokers usually listen on 8883. |
 | `DeviceConfiguration__MaxOfflineTimeMinutes` | Whole minutes, at least 1 (default 5). A device is online while its last report is at most this old, including one stamped slightly in the future; until its first report it is offline. Use at least twice the interval at which your devices report. Read at startup, and then applies to existing devices too. In Development, simulated readings keep the demo devices online; a device that you register follows its own reports. |
 | `EnergyRetention__RawReadingDays`, `DryRun` | Prefix each key with `EnergyRetention__`. After how many days, 7 to 3650, readings are [combined into hourly ones](#keeping-the-history-small) and the originals deleted for good. Empty, the default, keeps every reading. `DryRun` is `true` until you set it to `false`: the API then only logs what it would delete. |
-| `EnergyPrice__PerKwh`, `Currency` | Prefix each key with `EnergyPrice__`. What you pay for a kilowatt-hour, 0 to 1000 with a decimal point, such as `0.30`, and its currency as an ISO 4217 code, such as `EUR` or `INR`. Set both or neither; the API does not start with only one or with another value. Without them there are [no costs](#costs-and-days). |
+| `EnergyPrice__PerKwh`, `Currency` | Prefix each key with `EnergyPrice__`. What you pay for a kilowatt-hour, 0 to 1000000 with a decimal point, such as `0.30`, and its currency as an ISO 4217 code, such as `EUR` or `INR`. Set both or neither; the API does not start with only one or with another value. Without them there are [no costs](#costs-and-days). |
 | `Cors__AllowedOrigins` | Other origins whose pages may call the API from a browser; comma-separated values or indexed configuration entries. In Development the default is `localhost` on ports 5000, 5001 and 5179, otherwise none. The [web client](#web-client) that the API serves needs no entry. See [CorsOrigins](Infrastructure/Configuration/CorsOrigins.cs). |
 | `EnergyOptimization__EnableAutomaticOptimization`, `OptimizationIntervalMinutes` | Prefix each key with `EnergyOptimization__`. `false` stops the scheduled optimization worker, including its database queries. The interval is 1 to 1440 minutes, 5 by default; the API does not start with another value. `EnergyManagement__OptimizationIntervalMinutes`, which earlier versions read, is no longer used. The strategies are placeholders, so the worker changes nothing yet. |
 
@@ -133,7 +135,7 @@ In Development, the demo devices get a simulated reading every minute, so your o
 
 `GET /api/Energy/cost` returns the total cost of a period, and in `dailyCosts` the energy and cost of each day with readings.
 
-- Costs are the stored energy times the price in `EnergyPrice__PerKwh` that is set now, so the first price you set covers the whole history. A new price also changes the costs of earlier periods. Restart the API after a change. Without a price, the report has the energy but no costs.
+- Costs are the stored energy times the price in `EnergyPrice__PerKwh` that is set now, so the first price you set covers the whole history. A new price also changes the costs of earlier periods. [Load the new price](#configuration) after a change. Without a price, the report has the energy but no costs.
 - Days run from midnight to midnight in the time zone that you name in `timeZone`, such as `Asia/Kolkata`, or UTC. A day when the clocks change has 23 or 25 hours. An unknown or empty name gets `400`. Old names such as `Asia/Calcutta`, which Chrome still uses, work too.
 - `from` and `to` are moments. For whole local days, give them the offset of that zone, with `+` written as `%2B`: `from=2026-03-01T00:00%2B05:30`. The period can be at most 367 days long.
 
@@ -143,9 +145,9 @@ Earlier versions stored a cost with each reading. It stays in the database but i
 
 A meter that reports every minute adds about half a million readings a year. The API can combine old ones into hourly readings. It does so only if you ask for it, because the originals are deleted and cannot be brought back:
 
-1. Set `EnergyRetention__RawReadingDays`, for example to `90`, and restart. After a while, for a long history some minutes, the log says `Energy retention dry run finished`, how many readings would be deleted, and how many would remain in their place. Nothing changes.
+1. Set `EnergyRetention__RawReadingDays`, for example to `90`, and [load it](#configuration). After a while, for a long history some minutes, the log says `Energy retention dry run finished`, how many readings would be deleted, and how many would remain in their place. Nothing changes.
 2. Make a backup, and check it while `DryRun` is still `true`. For SQLite, stop the API and copy the `.db` file, with its `-wal` file if there is one. For SQL Server, use `BACKUP DATABASE`.
-3. Set `EnergyRetention__DryRun` to `false` and restart. The API works through one day of one device at a time, after each start and then once a day. You can stop it at any moment; it carries on after the next start. A month of ten meters that report every minute took under two minutes in our tests, and the API kept answering.
+3. Set `EnergyRetention__DryRun` to `false` and [load it](#configuration). The API works through one day of one device at a time, after each start and then once a day. You can stop it at any moment; it carries on after the next start. A month of ten meters that report every minute took under two minutes in our tests, and the API kept answering.
 
 What changes for readings older than that many days:
 
