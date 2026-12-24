@@ -68,9 +68,20 @@ public sealed class EnergyCostReportTests
         ((decimal?)day["consumption"]).Should().Be(2m);
     }
 
+    [Fact]
+    public async Task PriceInASmallCurrency_IsAccepted()
+    {
+        await using var app = await TestApp.StartAsync("Sqlite", Price("2500", "VND"));
+        await AddAsync(app, Measured(Noon, 2m));
+
+        var report = await ReadCostAsync(app, "from=2026-03-01&to=2026-03-02");
+
+        ((decimal?)report["totalCost"]).Should().Be(5000m);
+    }
+
     [Theory]
     [InlineData("-0.01", "EUR", "PerKwh")]
-    [InlineData("1000.01", "EUR", "PerKwh")]
+    [InlineData("1000000.01", "EUR", "PerKwh")]
     [InlineData("0,30", "EUR", "PerKwh")]
     [InlineData("cheap", "EUR", "PerKwh")]
     [InlineData("", "EUR", "PerKwh")]

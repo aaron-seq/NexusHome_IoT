@@ -383,6 +383,77 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
     }
 
     [Fact]
+    public async Task Household_ClosesAQuestionThatSomebodyElseAnswered()
+    {
+        var name = await _fixture.AddUserAsync(TemporaryPassword);
+        var connecting = ConnectionToAsync("deviceStatus");
+        await SignInAsync("/household");
+        var row = _page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = name });
+        await row.GetByRole(AriaRole.Button, new() { Name = $"Make administrator: {name}" }).ClickAsync();
+        var yes = row.GetByRole(AriaRole.Button, new() { Name = "Yes, make administrator" });
+        await Expect(yes).ToBeVisibleAsync();
+
+        using var administrator = await _fixture.SignedInHttpClientAsync();
+        var id = (await AccountAsync(name)).GetProperty("id").GetInt32();
+        (await administrator.PatchAsJsonAsync($"/api/v1/Accounts/{id}", new { role = "Administrator" })).EnsureSuccessStatusCode();
+        Report(await connecting);
+
+        await Expect(row.GetByText("Administrator", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(yes).ToHaveCountAsync(0);
+        await Expect(row.GetByRole(AriaRole.Button, new() { Name = $"Make user: {name}" })).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task Household_ErrorOfARoleIsNotShownInTheForm()
+    {
+        var name = await _fixture.AddUserAsync(TemporaryPassword);
+        await _page.RouteAsync("**/api/v1/Accounts/*", route => route.FulfillAsync(new() { Status = 500 }), new() { Times = 2 });
+        await SignInAsync("/household");
+        var addPerson = _page.GetByRole(AriaRole.Button, new() { Name = "Add a person" });
+        await addPerson.ClickAsync();
+        var row = _page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = name });
+        var ask = row.GetByRole(AriaRole.Button, new() { Name = $"Make administrator: {name}" });
+        var yes = row.GetByRole(AriaRole.Button, new() { Name = "Yes, make administrator" });
+        await ask.ClickAsync();
+        await yes.ClickAsync();
+        await Expect(row.GetByRole(AriaRole.Alert)).ToContainTextAsync($"The role of {name} was not changed.");
+
+        await ask.ClickAsync();
+        await Expect(yes).ToBeVisibleAsync();
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
+
+        await yes.ClickAsync();
+        await Expect(row.GetByRole(AriaRole.Alert)).ToBeVisibleAsync();
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Cancel" }).ClickAsync();
+        await addPerson.ClickAsync();
+        await Expect(_page.GetByLabel("User name")).ToBeVisibleAsync();
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task TemporaryPassword_WorksExactlyAsItIsShown()
+    {
+        var name = $"Ravi-{Guid.NewGuid():N}"[..12];
+        await SignInAsync("/household");
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add a person" }).ClickAsync();
+        await AddAccountAsync(name, "eleven-char ");
+        await Expect(_page.GetByText("Use at least 12 characters")).ToBeVisibleAsync();
+        await AddAccountAsync(name, "  three  words here ");
+        await Expect(_page.GetByText($"{name} can now sign in.")).ToBeVisibleAsync();
+
+        // As a person sees it, and not as it is in the page.
+        var shown = await _page.Locator("dt:has-text('Temporary password') + dd").InnerTextAsync();
+        shown.Should().Be("three  words here");
+        await _context.DisposeAsync();
+        await OpenBrowserAsync(1280, 800, ColorScheme.Light);
+        await OpenAsync("/");
+        await SubmitSignInAsync(shown, name);
+        await Expect(Heading("Choose your own password")).ToBeVisibleAsync();
+        await ChangePasswordAsync(shown, OwnPassword, "Password you were given");
+        await Expect(Heading("Home")).ToBeVisibleAsync();
+    }
+
+    [Fact]
     public async Task Household_LateAnswerLeavesTheNextForm()
     {
         var first = $"first-{Guid.NewGuid():N}"[..14];

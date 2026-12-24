@@ -306,20 +306,24 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
-    public async Task Reports_TellElectricityMetersFromTheDevicesTheyMeasure(string provider)
+    public async Task Reports_TellWhatDevicesUseFromWhatMetersSolarPanelsAndBatteriesMeasure(string provider)
     {
         await using var database = await TestDatabase.CreateAsync(provider);
-        var meter = new SmartHomeDevice { UniqueDeviceIdentifier = "meter", DeviceType = DeviceCategory.ElectricityMeterDevice };
-        database.Context.Add(meter);
+        // Each measures more kilowatts than the next one, and the heater 1.
+        SmartHomeDevice[] others =
+        [
+            new() { UniqueDeviceIdentifier = "meter", DeviceType = DeviceCategory.ElectricityMeterDevice },
+            new() { UniqueDeviceIdentifier = "roof", DeviceType = DeviceCategory.SolarPanelSystem },
+            new() { UniqueDeviceIdentifier = "inverter", DeviceType = DeviceCategory.SolarInverterUnit },
+            new() { UniqueDeviceIdentifier = "battery", DeviceType = DeviceCategory.BatteryStorageSystem }
+        ];
+        database.Context.AddRange(others);
         await database.Context.SaveChangesAsync();
         var end = await CurrentHourAsync();
         var start = end.AddHours(-48);
         await database.AddAsync(Enumerable.Range(0, 48)
-            .SelectMany(hour => new[]
-            {
-                Measured(database.Heater, start.AddHours(hour), 60, 1m),
-                Measured(meter.Id, start.AddHours(hour), 60, 5m)
-            })
+            .SelectMany(hour => others.Select((device, i) => Measured(device.Id, start.AddHours(hour), 60, 5m - i))
+                .Append(Measured(database.Heater, start.AddHours(hour), 60, 1m)))
             .ToArray());
 
         var cost = Json(await database.Controller().GetCostAnalysis(start, end));
@@ -328,14 +332,15 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
 
         using var all = new AssertionScope();
         var days = cost["dailyCosts"]!.AsArray();
-        days.Sum(d => (decimal)d!["consumption"]!).Should().Be(288m);
-        days.Sum(d => (decimal)d!["meterConsumption"]!).Should().Be(240m);
-        days.Sum(d => (decimal)d!["cost"]!).Should().Be(34.56m);
-        days.Sum(d => (decimal)d!["meterCost"]!).Should().Be(28.8m);
+        days.Sum(d => (decimal)d!["consumption"]!).Should().Be(720m);
+        days.Sum(d => (decimal)d!["meterConsumption"]!).Should().Be(672m);
+        days.Sum(d => (decimal)d!["cost"]!).Should().Be(86.4m);
+        days.Sum(d => (decimal)d!["meterCost"]!).Should().Be(80.64m);
         consumption["deviceBreakdown"]!.AsArray()
-            .Select(d => ((string)d!["deviceId"]!, (bool)d["isMeter"]!, (decimal)d["consumption"]!))
-            .Should().Equal(("meter", true, 240m), ("heater", false, 48m));
-        ((decimal?)forecast["predictedConsumption"]).Should().Be(24m, "the meter measures the heater a second time");
+            .Select(d => ((string)d!["deviceId"]!, (bool)d["isMeter"]!, (bool?)d["countsAsUse"], (decimal)d["consumption"]!))
+            .Should().Equal(("meter", true, false, 240m), ("roof", false, false, 192m), ("inverter", false, false, 144m),
+                ("battery", false, false, 96m), ("heater", false, true, 48m));
+        ((decimal?)forecast["predictedConsumption"]).Should().Be(24m, "only the heater uses power");
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
