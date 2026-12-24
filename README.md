@@ -107,7 +107,9 @@ flowchart LR
     API --> DB[("SQLite or SQL Server")]
     Workers["Background workers"] -->|"offline alerts, power rules"| DB
     API -.->|"optional: shared state"| Redis[("Redis")]
-``` The [architecture guide](docs/ARCHITECTURE.md) has the request flow, routes and design decisions.
+```
+
+Dotted lines are optional or live updates. The [architecture guide](docs/ARCHITECTURE.md) has the request flow, routes and design decisions.
 
 | Path | Contents |
 | --- | --- |
