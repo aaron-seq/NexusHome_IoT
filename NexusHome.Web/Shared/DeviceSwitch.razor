@@ -8,9 +8,9 @@
 
     [Parameter, EditorRequired] public Device Device { get; set; } = null!;
 
-    private async Task SaveAsync()
+    private async Task SaveAsync(bool on)
     {
-        var isActive = await Api.ToggleDeviceAsync(Device.DeviceId);
+        var isActive = await Api.SwitchDeviceAsync(Device.DeviceId, on);
 
         // Not in one line: a refresh can replace Device while the request runs.
         Device.IsActive = isActive;

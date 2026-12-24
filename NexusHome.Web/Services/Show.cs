@@ -55,6 +55,9 @@ public static class Show
 
     public static string Power(decimal watts) => watts >= 1000 ? $"{watts / 1000:N2} kW" : $"{watts:0.#} W";
 
+    public static string Offline(Device device) =>
+        device.LastSeen is { } lastSeen ? $"Offline, last seen {Ago(lastSeen)}" : "Has not reported yet";
+
     public static string Ago(DateTime utc)
     {
         var age = DateTime.UtcNow - utc;

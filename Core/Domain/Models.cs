@@ -78,7 +78,14 @@ public class SmartHomeDevice : AuditableEntity
     
     public bool IsCurrentlyOnline { get; set; }
     
+    /// <summary>Says nothing while <see cref="IsCurrentlyOnline"/> is false, because the column cannot be empty.</summary>
+    [JsonIgnore]
     public DateTime LastCommunicationTime { get; set; } = DateTime.UtcNow;
+
+    /// <summary>When the device last reported, for the API. Missing until its first report.</summary>
+    [NotMapped]
+    [JsonPropertyName("lastCommunicationTime")]
+    public DateTime? LastReport { get; set; }
     
     [StringLength(300)]
     public string? MqttTopicPath { get; set; }

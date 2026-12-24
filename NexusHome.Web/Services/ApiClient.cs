@@ -7,9 +7,9 @@ public sealed class ApiClient(Session session)
 {
     public Task<List<Device>> GetDevicesAsync() => session.SendAsync<List<Device>>(HttpMethod.Get, "api/Device");
 
-    /// <summary>Asks for the other state and returns the one that the API then holds.</summary>
-    public async Task<bool> ToggleDeviceAsync(string deviceId) =>
-        (await session.SendAsync<Toggled>(HttpMethod.Post, $"api/Device/{Uri.EscapeDataString(deviceId)}/toggle")).IsActive;
+    /// <summary>Tells the device to take a state and returns the one that the API then holds.</summary>
+    public async Task<bool> SwitchDeviceAsync(string deviceId, bool on) =>
+        (await session.SendAsync<Toggled>(HttpMethod.Post, $"api/Device/{Uri.EscapeDataString(deviceId)}/toggle?on={(on ? "true" : "false")}")).IsActive;
 
     /// <summary>Returns the number of the new device.</summary>
     public async Task<int> AddDeviceAsync(string id, string name, int type, string? room, string manufacturer, string? model) =>
@@ -78,7 +78,9 @@ public sealed class Device
     public string? Manufacturer { get; set; }
     public string? Model { get; set; }
     public string? FirmwareVersion { get; set; }
-    public DateTime LastSeen { get; set; }
+
+    /// <summary>Null until the first report.</summary>
+    public DateTime? LastSeen { get; set; }
 
     public string Room => string.IsNullOrWhiteSpace(Location) ? "No room" : Location;
     public string State => !IsOnline ? "Offline" : IsActive ? "On" : "Off";

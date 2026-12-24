@@ -70,7 +70,7 @@
                                 <span class="note">@Show.Kind(device)</span>
                                 @if (!device.IsOnline)
                                 {
-                                    <span class="trouble">Offline, last seen @Show.Ago(device.LastSeen)</span>
+                                    <span class="trouble">@Show.Offline(device)</span>
                                 }
                             </div>
                             @if (device.IsOnline)

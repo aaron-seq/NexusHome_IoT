@@ -19,11 +19,13 @@ public interface ISmartDeviceManager
     Task<bool> DeleteDeviceAsync(int deviceId);
     
     // Additional methods based on usage or implementation
+    /// <param name="deviceId">Number of the device</param>
+    /// <param name="on">The wanted state, or null for the other one than now</param>
     /// <returns>
     /// Whether the device was told to be on. Null when the device is unknown or the MQTT broker did
     /// not confirm the command; nothing is stored then.
     /// </returns>
-    Task<bool?> ToggleDeviceAsync(int deviceId);
+    Task<bool?> ToggleDeviceAsync(int deviceId, bool? on = null);
     /// <returns>False when the MQTT broker did not confirm the command. True says nothing about what the device did.</returns>
     Task<bool> SendCommandAsync(string deviceId, Guid executionId, DeviceCommandRequestDto command);
     Task ProcessTelemetryDataAsync(int deviceId, object telemetryData);

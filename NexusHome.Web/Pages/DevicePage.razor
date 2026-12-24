@@ -17,14 +17,14 @@
             <section class="panel" aria-label="State">
                 <div class="now">
                     <DeviceSwitch Device="device" />
-                    @if (device.IsOnline)
+                    @if (device is { IsOnline: true, LastSeen: { } reported })
                     {
                         <p class="amount">@Show.Power(device.PowerConsumption)</p>
-                        <p>Reported @Show.Ago(device.LastSeen)</p>
+                        <p>Reported @Show.Ago(reported)</p>
                     }
                     else
                     {
-                        <p class="trouble">Offline, last seen @Show.Ago(device.LastSeen)</p>
+                        <p class="trouble">@Show.Offline(device)</p>
                     }
                 </div>
                 <p class="note">@DeviceSwitch.Meaning</p>

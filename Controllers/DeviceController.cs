@@ -107,13 +107,14 @@ public class DeviceController : ControllerBase
         Manufacturer = device.ManufacturerName,
         Model = device.ModelNumber,
         FirmwareVersion = device.FirmwareVersion,
-        LastSeen = device.LastCommunicationTime
+        LastSeen = DeviceConnectivity.LastReport(device)
     };
 
     /// <summary>
-    /// Tell a device to switch on, or off if it is on
+    /// Tell a device to switch on or off
     /// </summary>
     /// <param name="deviceId">Unique device identifier</param>
+    /// <param name="on">The wanted state. Sending the same one again is harmless. Without it, the device switches off if it is on, and on if it is off</param>
     /// <returns>The state the device was told to take in <c>isActive</c>, not a confirmation from it</returns>
     /// <response code="200">Command sent</response>
     /// <response code="404">Device not found</response>
@@ -122,7 +123,7 @@ public class DeviceController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<IActionResult> ToggleDevice(string deviceId)
+    public async Task<IActionResult> ToggleDevice(string deviceId, [FromQuery] bool? on = null)
     {
         try
         {
@@ -133,7 +134,7 @@ public class DeviceController : ControllerBase
                 return NotFound(new { error = $"Device {deviceId} not found" });
             }
 
-            var isOn = await _deviceManager.ToggleDeviceAsync(device.Id);
+            var isOn = await _deviceManager.ToggleDeviceAsync(device.Id, on);
 
             if (isOn == null)
             {
