@@ -208,7 +208,7 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await Expect(_page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToBeVisibleAsync();
         await _page.RouteAsync("**/api/v1/Auth/refresh", AnswerAsSomeoneElseAsync);
         var commands = 0;
-        await _page.RouteAsync("**/toggle", route =>
+        await _page.RouteAsync("**/toggle*", route =>
         {
             commands++;
             return route.FulfillAsync(new() { Status = 401 });
@@ -410,7 +410,7 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         var lampSwitch = _page.GetByRole(AriaRole.Switch, new() { Name = Lamp });
         await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "true");
         var answer = new TaskCompletionSource<RouteFulfillOptions>();
-        await _page.RouteAsync("**/toggle", async route => await route.FulfillAsync(await answer.Task));
+        await _page.RouteAsync("**/toggle*", async route => await route.FulfillAsync(await answer.Task));
 
         await lampSwitch.PressAsync("Space");
         await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "false");
