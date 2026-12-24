@@ -1,15 +1,15 @@
+using System;
+using System.Threading.Tasks;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.EntityFrameworkCore;
 using Moq;
 using NexusHome.IoT.Core.DTOs;
 using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
-using System;
-using System.Threading.Tasks;
 using Xunit;
-using FluentAssertions;
 
 namespace NexusHome.IoT.Tests.Unit.Services;
 

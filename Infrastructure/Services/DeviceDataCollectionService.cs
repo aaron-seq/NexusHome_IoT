@@ -1,11 +1,11 @@
+using System.Security.Cryptography;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.EntityFrameworkCore;
 using NexusHome.IoT.Application.DTOs;
-using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Core.Domain;
-using System.Security.Cryptography;
+using NexusHome.IoT.Infrastructure.Data;
 
 namespace NexusHome.IoT.Infrastructure.Services;
 
@@ -58,11 +58,11 @@ public class DeviceDataCollectionService : BackgroundService
     {
         // Simulate reading from device
         // In real world, this would call device API or check MQTT buffer
-        
+
         var random = RandomNumberGenerator.GetInt32(0, 100);
         decimal consumption = device.CurrentPowerConsumption + (decimal)(random - 50) / 100;
         if (consumption < 0) consumption = 0;
-        
+
         var now = DateTime.UtcNow;
         device.LastCommunicationTime = now;
 

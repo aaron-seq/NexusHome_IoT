@@ -132,7 +132,12 @@ public abstract class WebClientTestBase : IClassFixture<WebClientFixture>, IAsyn
         using var client = await _fixture.SignedInHttpClientAsync();
         var response = await client.PostAsJsonAsync("/api/v1/SmartDevices", new
         {
-            uniqueDeviceIdentifier = id, deviceFriendlyName = name, deviceType = type, physicalLocation = room, manufacturerName = "Acme", modelNumber = ""
+            uniqueDeviceIdentifier = id,
+            deviceFriendlyName = name,
+            deviceType = type,
+            physicalLocation = room,
+            manufacturerName = "Acme",
+            modelNumber = ""
         });
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();

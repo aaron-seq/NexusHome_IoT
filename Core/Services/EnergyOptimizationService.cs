@@ -1,10 +1,10 @@
-using Microsoft.EntityFrameworkCore;
-using NexusHome.IoT.Core.Domain;
-using NexusHome.IoT.Infrastructure.Data;
-using NexusHome.IoT.Core.Services.Interfaces;
-using NexusHome.IoT.Core.DTOs;
-using Microsoft.Extensions.Logging;
 using System.Linq;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.DTOs;
+using NexusHome.IoT.Core.Services.Interfaces;
+using NexusHome.IoT.Infrastructure.Data;
 
 namespace NexusHome.IoT.Core.Services;
 
@@ -57,7 +57,7 @@ public class EnergyOptimizationService : IEnergyOptimizationService
                 strategy.PotentialSavings = await CalculatePotentialSavingsAsync(context, strategy);
                 strategy.ComfortImpact = CalculateComfortImpact(strategy);
                 strategy.ImplementationComplexity = CalculateImplementationComplexity(strategy);
-                
+
                 if (strategy.PotentialSavings > 0)
                 {
                     optimizedStrategies.Add(strategy);
@@ -82,7 +82,7 @@ public class EnergyOptimizationService : IEnergyOptimizationService
             };
 
             _logger.LogInformation("Energy optimization completed");
-            
+
             return result;
         }
         catch (Exception ex)
@@ -114,7 +114,7 @@ public class EnergyOptimizationService : IEnergyOptimizationService
     {
         return await Task.FromResult(new OptimizationStrategy { Name = "Thermal Opt", Type = OptimizationRuleType.ThermalStorage });
     }
-    
+
     private async Task<OptimizationStrategy> GenerateApplianceSchedulingStrategyAsync(SmartHomeDbContext context, DateTime start, DateTime end)
     {
         return await Task.FromResult(new OptimizationStrategy { Name = "Appliance Scheduling", Type = OptimizationRuleType.SmartApplianceScheduling });
@@ -127,17 +127,17 @@ public class EnergyOptimizationService : IEnergyOptimizationService
 
     private double CalculateComfortImpact(OptimizationStrategy strategy) => 0.0;
     private double CalculateImplementationComplexity(OptimizationStrategy strategy) => 0.0;
-    
+
     private decimal CalculateOverallComfortScore(List<OptimizationStrategy> strategies) => 1.0m;
     private decimal CalculateEnvironmentalImpact(List<OptimizationStrategy> strategies) => 0.0m;
-    
+
     private List<string> GenerateActionRecommendations(List<OptimizationStrategy> strategies) => new List<string> { "Action 1" };
 
     private async Task<decimal> GetCurrentEnergyConsumptionAsync(SmartHomeDbContext context)
     {
-         return await context.EnergyConsumptions
-                .Where(e => e.MeasurementTimestamp >= DateTime.UtcNow.AddMinutes(-15))
-                .SumAsync(e => e.PowerConsumptionKilowattHours);
+        return await context.EnergyConsumptions
+               .Where(e => e.MeasurementTimestamp >= DateTime.UtcNow.AddMinutes(-15))
+               .SumAsync(e => e.PowerConsumptionKilowattHours);
     }
 
     private async Task<List<WeatherData>> GetWeatherForecastAsync(SmartHomeDbContext context, DateTime start, DateTime end)
@@ -156,8 +156,8 @@ public class EnergyOptimizationService : IEnergyOptimizationService
 
     private async Task<List<SolarGenerationForecast>> ForecastSolarGenerationAsync(SmartHomeDbContext context, List<WeatherData> weather)
     {
-         // Simple stub logic or ported logic from original
-         return weather.Select(w => new SolarGenerationForecast { Timestamp = w.Timestamp, PredictedGeneration = 5.0m, Confidence = 0.9 }).ToList();
+        // Simple stub logic or ported logic from original
+        return weather.Select(w => new SolarGenerationForecast { Timestamp = w.Timestamp, PredictedGeneration = 5.0m, Confidence = 0.9 }).ToList();
     }
 
     public Task ExecuteOptimizationPlanAsync(OptimizationPlan plan) => Task.CompletedTask;

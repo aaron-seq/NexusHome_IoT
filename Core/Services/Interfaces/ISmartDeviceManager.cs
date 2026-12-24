@@ -17,7 +17,7 @@ public interface ISmartDeviceManager
     Task<SmartHomeDevice> AddDeviceAsync(SmartHomeDevice device);
     Task<SmartHomeDevice> UpdateDeviceAsync(int deviceId, DeviceUpdateRequestDto update, decimal maximumPowerRating);
     Task<bool> DeleteDeviceAsync(int deviceId);
-    
+
     // Additional methods based on usage or implementation
     /// <param name="deviceId">Number of the device</param>
     /// <param name="on">The wanted state, or null for the other one than now</param>

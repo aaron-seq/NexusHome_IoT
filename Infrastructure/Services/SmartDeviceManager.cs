@@ -1,11 +1,11 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
-using System.Collections.Concurrent;
-using System.Text.Json;
 
 namespace NexusHome.IoT.Infrastructure.Services;
 
@@ -73,7 +73,7 @@ public class SmartDeviceManager : ISmartDeviceManager
 
         return device;
     }
-    
+
     // Overload for string identifier if needed, or stick to Int ID for internal, String for external
     // Interface defines Int currently.
 
@@ -90,7 +90,7 @@ public class SmartDeviceManager : ISmartDeviceManager
         device.LastReport = null;
         // Nobody knows yet, and most people first want to switch it on.
         device.CurrentStatus = DeviceOperationalStatus.InactiveOrIdle;
-        
+
         var deleted = await _context.SmartDevices
             .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == device.UniqueDeviceIdentifier && !d.IsActive);
         if (deleted == null)
@@ -120,9 +120,9 @@ public class SmartDeviceManager : ISmartDeviceManager
         // The rules were loaded only to change them. In the answer they would lead back to the device.
         _context.ChangeTracker.Clear();
         device.AssociatedAutomationRules = [];
-        
+
         _logger.LogInformation("Device {DeviceId} ({Name}) added successfully", device.UniqueDeviceIdentifier, device.DeviceFriendlyName);
-        
+
         return device;
     }
 
@@ -130,10 +130,10 @@ public class SmartDeviceManager : ISmartDeviceManager
     {
         var existingDevice = await _context.SmartDevices
             .FirstOrDefaultAsync(d => d.Id == deviceId && d.IsActive);
-        
+
         if (existingDevice == null)
             throw new KeyNotFoundException($"Device {deviceId} not found");
-        
+
         existingDevice.DeviceFriendlyName = update.DeviceFriendlyName;
         existingDevice.DeviceDescription = update.DeviceDescription;
         existingDevice.MaximumPowerRating = maximumPowerRating;
@@ -142,11 +142,11 @@ public class SmartDeviceManager : ISmartDeviceManager
         existingDevice.DeviceConfigurationJson = update.DeviceConfigurationJson;
         existingDevice.AdditionalMetadataJson = update.AdditionalMetadataJson;
         existingDevice.UpdatedAt = DateTime.UtcNow;
-        
+
         await _context.SaveChangesAsync();
-        
+
         _logger.LogInformation("Device {DeviceId} updated successfully", existingDevice.UniqueDeviceIdentifier);
-        
+
         ShowCurrentStatus(existingDevice);
         return existingDevice;
     }
@@ -154,17 +154,17 @@ public class SmartDeviceManager : ISmartDeviceManager
     public async Task<bool> DeleteDeviceAsync(int deviceId)
     {
         var device = await _context.SmartDevices.FindAsync(deviceId);
-        
+
         if (device == null)
             return false;
-        
+
         device.IsActive = false;
         device.UpdatedAt = DateTime.UtcNow;
-        
+
         await _context.SaveChangesAsync();
-        
+
         _logger.LogInformation("Device {DeviceId} deleted; its readings are kept", deviceId);
-        
+
         return true;
     }
 
@@ -187,7 +187,7 @@ public class SmartDeviceManager : ISmartDeviceManager
         var device = await GetDeviceByIdAsync(deviceId);
         if (device == null)
             return null;
-        
+
         // The wanted state rather than "toggle", so a message that arrives twice does no harm.
         var turnOn = on ?? !device.IsSwitchedOn;
         var command = turnOn ? "on" : "off";
@@ -205,7 +205,7 @@ public class SmartDeviceManager : ISmartDeviceManager
         await _context.SaveChangesAsync();
 
         _logger.LogInformation("Command {Command} sent to device {DeviceId}", command, device.UniqueDeviceIdentifier);
-        
+
         return turnOn;
     }
 

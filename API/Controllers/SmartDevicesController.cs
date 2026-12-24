@@ -1,11 +1,11 @@
+using System.ComponentModel.DataAnnotations;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services.Interfaces;
-using System.ComponentModel.DataAnnotations;
-using System.Text.RegularExpressions;
 
 namespace NexusHome.IoT.API.Controllers;
 
@@ -151,7 +151,7 @@ public class SmartDevicesController : ControllerBase
         await _deviceManager.DeleteDeviceAsync(existing.Id);
         return NoContent();
     }
-    
+
     /// <summary>
     /// Tell a device to switch on or off
     /// </summary>

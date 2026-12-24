@@ -1,20 +1,20 @@
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
-using Microsoft.Extensions.Options;
-using NexusHome.IoT.Application.Hubs;
-using NexusHome.IoT.Core.DTOs; // Changed from Application.DTOs
-using NexusHome.IoT.Core.Domain;
-using NexusHome.IoT.Infrastructure.Configuration;
-using NexusHome.IoT.Infrastructure.Data;
 using System.IdentityModel.Tokens.Jwt;
 using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
+using NexusHome.IoT.Application.Hubs;
+using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.DTOs; // Changed from Application.DTOs
+using NexusHome.IoT.Infrastructure.Configuration;
+using NexusHome.IoT.Infrastructure.Data;
 
 namespace NexusHome.IoT.API.Controllers;
 

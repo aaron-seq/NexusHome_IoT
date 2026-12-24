@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using System.Text.Json;
 using FluentAssertions;
 using FluentAssertions.Execution;
 using Microsoft.AspNetCore.Http;
@@ -14,8 +16,6 @@ using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Infrastructure.Services;
-using System.Security.Claims;
-using System.Text.Json;
 using Xunit;
 
 namespace NexusHome.IoT.Tests.Unit.Controllers;

@@ -1,3 +1,11 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -8,16 +16,8 @@ using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
-using System.Net;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
 using Xunit;
 using Xunit.Abstractions;
-using FluentAssertions;
 
 namespace NexusHome.IoT.Tests.Integration.Controllers;
 
@@ -774,13 +774,13 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
     {
         // Ensure database is created and clean
         await _databaseContext.Database.EnsureCreatedAsync();
-        
+
         // Remove existing test data
         var existingDevices = _databaseContext.SmartDevices
-            .Where(d => d.UniqueDeviceIdentifier.StartsWith("test-") || 
+            .Where(d => d.UniqueDeviceIdentifier.StartsWith("test-") ||
                        d.UniqueDeviceIdentifier.StartsWith("integration-test-"));
         _databaseContext.SmartDevices.RemoveRange(existingDevices);
-        
+
         await _databaseContext.SaveChangesAsync();
     }
 

@@ -1,3 +1,9 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MQTTnet;
@@ -5,12 +11,6 @@ using MQTTnet.Client;
 using MQTTnet.Extensions.ManagedClient;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Configuration;
-using System.Collections.Concurrent;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
-using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace NexusHome.IoT.Infrastructure.Services;
 
@@ -51,10 +51,10 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
         {
             ClientIdentifier += "-" + RandomNumberGenerator.GetHexString(16, lowercase: true);
         }
-        
+
         var mqttFactory = new MqttFactory();
         _managedMqttClient = mqttFactory.CreateManagedMqttClient();
-        
+
         ConfigureEventHandlers();
     }
 
@@ -81,12 +81,12 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
     public async Task<bool> ConnectAsync(CancellationToken cancellationToken = default)
     {
         await _connectionSemaphore.WaitAsync(cancellationToken);
-        
+
         try
         {
             if (IsConnected)
             {
-                _logger.LogInformation("MQTT client already connected to broker at {BrokerHost}:{BrokerPort}", 
+                _logger.LogInformation("MQTT client already connected to broker at {BrokerHost}:{BrokerPort}",
                     _mqttConfiguration.Host, _mqttConfiguration.Port);
                 return true;
             }
@@ -102,11 +102,11 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
             // Wait for connection with timeout
             var connectionTimeout = TimeSpan.FromSeconds(30);
             var startTime = DateTime.UtcNow;
-            
+
             while (!IsConnected && DateTime.UtcNow - startTime < connectionTimeout)
             {
                 await Task.Delay(100, cancellationToken);
-                
+
                 if (cancellationToken.IsCancellationRequested)
                 {
                     throw new OperationCanceledException("MQTT connection attempt was cancelled");
@@ -120,14 +120,14 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
             }
             else
             {
-                _logger.LogError("Failed to establish MQTT connection within timeout period of {TimeoutSeconds} seconds", 
+                _logger.LogError("Failed to establish MQTT connection within timeout period of {TimeoutSeconds} seconds",
                     connectionTimeout.TotalSeconds);
                 return false;
             }
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Error occurred while connecting to MQTT broker at {BrokerHost}:{BrokerPort}", 
+            _logger.LogError(exception, "Error occurred while connecting to MQTT broker at {BrokerHost}:{BrokerPort}",
                 _mqttConfiguration.Host, _mqttConfiguration.Port);
             return false;
         }
@@ -144,7 +144,7 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
     public async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
         await _connectionSemaphore.WaitAsync(cancellationToken);
-        
+
         try
         {
             if (!IsConnected)
@@ -154,10 +154,10 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
             }
 
             _logger.LogInformation("Disconnecting from MQTT broker with client ID {ClientId}", ClientIdentifier);
-            
+
             await _managedMqttClient.StopAsync();
             _subscriptionHandlers.Clear();
-            
+
             _logger.LogInformation("Successfully disconnected from MQTT broker");
         }
         catch (Exception exception)
@@ -178,7 +178,7 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
     /// <param name="qualityOfService">QoS level (0=At most once, 1=At least once, 2=Exactly once)</param>
     /// <param name="retainMessage">Whether broker should retain message</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    public async Task PublishAsync(string topicName, string messagePayload, int qualityOfService = 1, 
+    public async Task PublishAsync(string topicName, string messagePayload, int qualityOfService = 1,
                                   bool retainMessage = false, CancellationToken cancellationToken = default)
     {
         // Argument validation precedes the state check so a caller passing a
@@ -217,7 +217,7 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
             {
                 throw new InvalidOperationException($"The MQTT broker refused the message: {result.ReasonCode}");
             }
-            
+
             _logger.LogDebug("Published message to topic {TopicName} with QoS {QualityOfService}, payload length: {PayloadLength} bytes",
                 topicName, qualityOfService, payload.Length);
         }
@@ -236,7 +236,7 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
     /// <param name="messageHandler">Gets the topic, the payload and whether the message was retained</param>
     /// <param name="qualityOfService">Subscription QoS level</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    public async Task SubscribeAsync(string topicPattern, Func<string, ReadOnlyMemory<byte>, bool, Task> messageHandler, 
+    public async Task SubscribeAsync(string topicPattern, Func<string, ReadOnlyMemory<byte>, bool, Task> messageHandler,
                                     int qualityOfService = 1, CancellationToken cancellationToken = default)
     {
         ValidateTopicName(topicPattern);
@@ -327,9 +327,9 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
 
     private async Task OnConnectedAsync(MqttClientConnectedEventArgs eventArgs)
     {
-        _logger.LogInformation("MQTT client successfully connected to broker. Result code: {ResultCode}", 
+        _logger.LogInformation("MQTT client successfully connected to broker. Result code: {ResultCode}",
             eventArgs.ConnectResult?.ResultCode);
-        
+
         if (ConnectionEstablished != null)
         {
             await ConnectionEstablished.Invoke();
@@ -338,7 +338,7 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
 
     private Task OnDisconnectedAsync(MqttClientDisconnectedEventArgs eventArgs)
     {
-        _logger.LogWarning("MQTT client disconnected from broker. Reason: {Reason}, Exception: {Exception}", 
+        _logger.LogWarning("MQTT client disconnected from broker. Reason: {Reason}, Exception: {Exception}",
             eventArgs.Reason, eventArgs.Exception?.Message);
         return Task.CompletedTask;
     }
@@ -349,8 +349,8 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
         {
             var topic = eventArgs.ApplicationMessage.Topic;
             ReadOnlyMemory<byte> payload = eventArgs.ApplicationMessage.PayloadSegment;
-            
-            _logger.LogDebug("Received MQTT message on topic {Topic}, payload length: {PayloadLength} bytes", 
+
+            _logger.LogDebug("Received MQTT message on topic {Topic}, payload length: {PayloadLength} bytes",
                 topic, payload.Length);
 
             // Find matching subscription handlers
@@ -364,7 +364,7 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
                     }
                     catch (Exception handlerException)
                     {
-                        _logger.LogError(handlerException, "Error in message handler for topic pattern {TopicPattern}", 
+                        _logger.LogError(handlerException, "Error in message handler for topic pattern {TopicPattern}",
                             subscription.Key);
                     }
                 }
@@ -391,17 +391,17 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
             var prefixPattern = pattern.Substring(0, pattern.IndexOf('#'));
             return topic.StartsWith(prefixPattern);
         }
-        
+
         if (pattern.Contains('+'))
         {
             var patternParts = pattern.Split('/');
             var topicParts = topic.Split('/');
-            
+
             if (patternParts.Length != topicParts.Length)
             {
                 return false;
             }
-            
+
             for (int i = 0; i < patternParts.Length; i++)
             {
                 if (patternParts[i] != "+" && patternParts[i] != topicParts[i])
@@ -409,10 +409,10 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
                     return false;
                 }
             }
-            
+
             return true;
         }
-        
+
         return topic == pattern;
     }
 

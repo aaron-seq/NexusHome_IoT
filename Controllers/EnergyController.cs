@@ -4,10 +4,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using NexusHome.IoT.Infrastructure.Configuration;
-using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Infrastructure.Configuration;
+using NexusHome.IoT.Infrastructure.Data;
 
 namespace NexusHome.IoT.Controllers;
 

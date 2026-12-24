@@ -714,7 +714,8 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         using var client = await _fixture.SignedInHttpClientAsync();
         (await client.PostAsJsonAsync("/api/Automation/rules", new
         {
-            name = $"Porch {suffix}", trigger = new { deviceId = $"porch-{suffix}", comparison = "above", watts = 5, minutes = 10 }
+            name = $"Porch {suffix}",
+            trigger = new { deviceId = $"porch-{suffix}", comparison = "above", watts = 5, minutes = 10 }
         })).EnsureSuccessStatusCode();
         var connecting = ConnectionToAsync("deviceStatus");
         await SignInAsync("/automation");

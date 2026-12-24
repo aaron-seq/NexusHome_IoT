@@ -1,11 +1,11 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
-using NexusHome.IoT.Application.DTOs;
 
 namespace NexusHome.IoT.Controllers;
 
@@ -142,8 +142,8 @@ public class DeviceController : ControllerBase
                     new { error = "NexusHome has no working connection to your devices right now. Try again in a minute" });
             }
 
-            return Ok(new 
-            { 
+            return Ok(new
+            {
                 message = $"Device {deviceId} was told to switch {(isOn.Value ? "on" : "off")}",
                 isActive = isOn.Value,
                 deviceId = deviceId
@@ -238,8 +238,8 @@ public class DeviceController : ControllerBase
 
             var energyData = await _context.EnergyConsumptions
                 .AsNoTracking()
-                .Where(e => e.SmartHomeDeviceId == device.Id && 
-                           e.MeasurementTimestamp >= startDate && 
+                .Where(e => e.SmartHomeDeviceId == device.Id &&
+                           e.MeasurementTimestamp >= startDate &&
                            e.MeasurementTimestamp <= endDate)
                 .OrderBy(e => e.MeasurementTimestamp)
                 .Select(e => new EnergyConsumptionDto
@@ -255,7 +255,7 @@ public class DeviceController : ControllerBase
                 })
                 .ToListAsync();
 
-            _logger.LogInformation("Retrieved {Count} energy records for device {DeviceId}", 
+            _logger.LogInformation("Retrieved {Count} energy records for device {DeviceId}",
                 energyData.Count, deviceId);
 
             return Ok(energyData);

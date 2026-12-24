@@ -1,9 +1,9 @@
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
-using NexusHome.IoT.Core.Services.Interfaces;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using NexusHome.IoT.Core.Services.Interfaces;
 
 namespace NexusHome.IoT.Infrastructure.Services;
 

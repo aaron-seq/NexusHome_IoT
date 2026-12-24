@@ -202,7 +202,7 @@ public class DoorLockClusterHandler : ClusterHandlerBase
             ATTR_MIN_PIN_CODE_LENGTH => new() { AttributeId = attributeId, Value = (byte)4, Type = ClusterAttributeType.UInt8, Success = true },
             _ => new() { AttributeId = attributeId, Success = false, ErrorMessage = $"Unknown attribute: 0x{attributeId:X4}" }
         };
-        
+
         return Task.FromResult(result);
     }
 
@@ -215,15 +215,15 @@ public class DoorLockClusterHandler : ClusterHandlerBase
                 case ATTR_AUTO_RELOCK_TIME:
                     _autoRelockTime = Convert.ToUInt32(value);
                     return Task.FromResult(true);
-                    
+
                 case ATTR_OPERATING_MODE:
                     _operatingMode = (DoorLockOperatingMode)Convert.ToByte(value);
                     return Task.FromResult(true);
-                    
+
                 case ATTR_REQUIRE_PIN_FOR_REMOTE:
                     _requirePinForRemote = Convert.ToBoolean(value);
                     return Task.FromResult(true);
-                    
+
                 default:
                     return Task.FromResult(false);
             }
@@ -260,11 +260,11 @@ public class DoorLockClusterHandler : ClusterHandlerBase
     public DoorLockState LockState => _lockState;
     public DoorState DoorState => _doorState;
     public bool IsLocked => _lockState == DoorLockState.Locked;
-    
+
     public Task Lock() => LockDoorAsync(null, default);
     public Task Unlock() => UnlockDoorAsync(null, default);
     public Task UnlockWithTimeout(int seconds) => UnlockWithTimeoutAsync((ushort)seconds, default);
-    
+
     public void UpdateDoorState(DoorState state)
     {
         _doorState = state;

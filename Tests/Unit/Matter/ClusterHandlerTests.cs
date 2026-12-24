@@ -176,7 +176,7 @@ public class LevelControlClusterHandlerTests
         byte targetLevel = 127;
         ushort transitionTime = 10;
         var payload = new byte[] { targetLevel, (byte)(transitionTime & 0xFF), (byte)(transitionTime >> 8) };
-        
+
         bool levelChanged = false;
         byte newLevel = 0;
         _handler.OnLevelChanged += level => { levelChanged = true; newLevel = level; };

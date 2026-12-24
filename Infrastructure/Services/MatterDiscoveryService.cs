@@ -106,7 +106,7 @@ public class MatterDiscoveryService : IAsyncDisposable
     public async Task<IEnumerable<DiscoveredDevice>> DiscoverAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
     {
         var discoveredDuringThis = new List<DiscoveredDevice>();
-        
+
         void OnDiscovered(DiscoveredDevice device)
         {
             lock (discoveredDuringThis)
@@ -233,13 +233,13 @@ public class MatterDiscoveryService : IAsyncDisposable
 
         // Transaction ID
         writer.Write((ushort)0);
-        
+
         // Flags: Standard query
         writer.Write(SwapBytes((ushort)0x0000));
-        
+
         // Questions count
         writer.Write(SwapBytes((ushort)1));
-        
+
         // Answer, Authority, Additional counts
         writer.Write((ushort)0);
         writer.Write((ushort)0);
@@ -256,7 +256,7 @@ public class MatterDiscoveryService : IAsyncDisposable
 
         // Type: PTR (12)
         writer.Write(SwapBytes((ushort)12));
-        
+
         // Class: IN (1)
         writer.Write(SwapBytes((ushort)1));
 
@@ -283,9 +283,9 @@ public class MatterDiscoveryService : IAsyncDisposable
         {
             var (name, newOffset) = ReadName(data, offset);
             offset = newOffset;
-            
+
             if (offset + 10 > data.Length) break;
-            
+
             var type = (data[offset] << 8) | data[offset + 1];
             var dataLength = (data[offset + 8] << 8) | data[offset + 9];
             offset += 10;

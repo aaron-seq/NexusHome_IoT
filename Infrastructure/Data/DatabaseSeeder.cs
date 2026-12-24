@@ -1,15 +1,15 @@
+using BCrypt.Net;
+using Microsoft.Extensions.Hosting;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.DTOs;
-using Microsoft.Extensions.Hosting;
-using BCrypt.Net;
 
 namespace NexusHome.IoT.Infrastructure.Data;
 
 public static class DatabaseSeeder
 {
     public static async Task SeedAsync(
-        SmartHomeDbContext context, 
-        IServiceProvider serviceProvider, 
+        SmartHomeDbContext context,
+        IServiceProvider serviceProvider,
         ILogger logger,
         IHostEnvironment environment)
     {
@@ -123,7 +123,7 @@ public static class DatabaseSeeder
 
         context.SmartDevices.AddRange(demoDevices);
         logger.LogInformation("Added {Count} demo devices", demoDevices.Length);
-        
+
         await context.SaveChangesAsync();
 
         // Add deterministic sample energy readings

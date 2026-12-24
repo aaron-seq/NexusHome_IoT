@@ -34,7 +34,7 @@ public interface IMqttClientService
     /// <param name="qualityOfService">Message delivery guarantee level (0=At most once, 1=At least once, 2=Exactly once)</param>
     /// <param name="retainMessage">Whether broker should retain message for new subscribers</param>
     /// <param name="cancellationToken">Cancellation token for publish timeout</param>
-    Task PublishAsync(string topicName, string messagePayload, int qualityOfService = 1, 
+    Task PublishAsync(string topicName, string messagePayload, int qualityOfService = 1,
                      bool retainMessage = false, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -47,7 +47,7 @@ public interface IMqttClientService
     /// </param>
     /// <param name="qualityOfService">Subscription quality of service level</param>
     /// <param name="cancellationToken">Cancellation token for subscription timeout</param>
-    Task SubscribeAsync(string topicPattern, Func<string, ReadOnlyMemory<byte>, bool, Task> messageHandler, 
+    Task SubscribeAsync(string topicPattern, Func<string, ReadOnlyMemory<byte>, bool, Task> messageHandler,
                        int qualityOfService = 1, CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -348,7 +348,9 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
         (await AccountAsync(name)).GetProperty("role").GetString().Should().Be("Administrator");
         await _page.RouteAsync("**/api/v1/Accounts/*", route => route.FulfillAsync(new()
         {
-            Status = 409, ContentType = "application/problem+json", Body = """{ "detail": "Nobody else could manage the accounts." }"""
+            Status = 409,
+            ContentType = "application/problem+json",
+            Body = """{ "detail": "Nobody else could manage the accounts." }"""
         }), new() { Times = 1 });
         await row.GetByRole(AriaRole.Button, new() { Name = $"Make user: {name}" }).ClickAsync();
         await Expect(row.GetByRole(AriaRole.Alert)).ToHaveTextAsync($"The role of {name} was not changed. Nobody else could manage the accounts.");

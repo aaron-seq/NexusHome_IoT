@@ -1,8 +1,3 @@
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Moq;
-using NexusHome.IoT.Infrastructure.Configuration;
-using NexusHome.IoT.Infrastructure.Services;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -11,8 +6,13 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
-using Xunit;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Moq;
+using NexusHome.IoT.Infrastructure.Configuration;
+using NexusHome.IoT.Infrastructure.Services;
+using Xunit;
 
 namespace NexusHome.IoT.Tests.Unit.Services;
 
@@ -47,7 +47,7 @@ public class EnhancedMqttClientServiceTests : IDisposable
         };
 
         _mockOptions.Setup(options => options.Value).Returns(_testMqttSettings);
-        
+
         _mqttClientService = new EnhancedMqttClientService(_mockLogger.Object, _mockOptions.Object);
     }
 
@@ -147,7 +147,7 @@ public class EnhancedMqttClientServiceTests : IDisposable
     public void Constructor_WithNullLogger_ShouldThrowArgumentNullException()
     {
         // Arrange & Act & Assert
-        Assert.Throws<ArgumentNullException>(() => 
+        Assert.Throws<ArgumentNullException>(() =>
             new EnhancedMqttClientService(null!, _mockOptions.Object));
     }
 
@@ -157,7 +157,7 @@ public class EnhancedMqttClientServiceTests : IDisposable
     public void Constructor_WithNullOptions_ShouldThrowArgumentNullException()
     {
         // Arrange & Act & Assert
-        Assert.Throws<ArgumentNullException>(() => 
+        Assert.Throws<ArgumentNullException>(() =>
             new EnhancedMqttClientService(_mockLogger.Object, null!));
     }
 
@@ -173,9 +173,9 @@ public class EnhancedMqttClientServiceTests : IDisposable
         const string validTopicName = "test/topic";
 
         // Act & Assert
-        var exception = await Assert.ThrowsAsync<ArgumentException>(() => 
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() =>
             _mqttClientService.PublishAsync(validTopicName, invalidPayload!, cancellationToken: _cancellationTokenSource.Token));
-        
+
         exception.Message.Should().Contain(expectedErrorMessage);
     }
 
@@ -192,9 +192,9 @@ public class EnhancedMqttClientServiceTests : IDisposable
         const string validPayload = "test message";
 
         // Act & Assert
-        var exception = await Assert.ThrowsAsync<ArgumentException>(() => 
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() =>
             _mqttClientService.PublishAsync(invalidTopicName!, validPayload, cancellationToken: _cancellationTokenSource.Token));
-        
+
         exception.Message.Should().Contain(expectedErrorMessage);
     }
 
@@ -208,9 +208,9 @@ public class EnhancedMqttClientServiceTests : IDisposable
         const string payload = "test message";
 
         // Act & Assert
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => 
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _mqttClientService.PublishAsync(topicName, payload, cancellationToken: _cancellationTokenSource.Token));
-        
+
         exception.Message.Should().Contain("MQTT client is not connected to broker");
     }
 
@@ -225,9 +225,9 @@ public class EnhancedMqttClientServiceTests : IDisposable
         var messageHandler = new Func<string, ReadOnlyMemory<byte>, bool, Task>((topic, payload, retained) => Task.CompletedTask);
 
         // Act & Assert
-        var exception = await Assert.ThrowsAsync<ArgumentException>(() => 
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() =>
             _mqttClientService.SubscribeAsync(invalidTopicPattern!, messageHandler, cancellationToken: _cancellationTokenSource.Token));
-        
+
         exception.Message.Should().Contain(expectedErrorMessage);
     }
 
@@ -240,7 +240,7 @@ public class EnhancedMqttClientServiceTests : IDisposable
         const string topicPattern = "test/+/telemetry";
 
         // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() => 
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
             _mqttClientService.SubscribeAsync(topicPattern, null!, cancellationToken: _cancellationTokenSource.Token));
     }
 
@@ -301,7 +301,7 @@ public class EnhancedMqttClientServiceTests : IDisposable
         {
             // Should not throw for valid QoS levels
             var task = _mqttClientService.PublishAsync(topicName, payload, qosLevel, cancellationToken: _cancellationTokenSource.Token);
-            
+
             // We expect InvalidOperationException because client is not connected, not because of invalid QoS
             await Assert.ThrowsAsync<InvalidOperationException>(async () => await task);
         }
@@ -310,7 +310,7 @@ public class EnhancedMqttClientServiceTests : IDisposable
             // Should throw ArgumentException for invalid QoS levels - though this is handled by the MQTTnet library
             // The validation would occur within the MQTTnet components, not our service
             var task = _mqttClientService.PublishAsync(topicName, payload, qosLevel, cancellationToken: _cancellationTokenSource.Token);
-            
+
             // We still expect InvalidOperationException because client is not connected
             await Assert.ThrowsAsync<InvalidOperationException>(async () => await task);
         }
@@ -367,26 +367,26 @@ public static class MqttTestDataGenerator
     /// <returns>Collection of test telemetry objects</returns>
     public static IEnumerable<object[]> ValidDeviceTelemetryData()
     {
-        yield return new object[] 
-        { 
+        yield return new object[]
+        {
             "thermostat-living-room",
             new { temperature = 22.5, humidity = 45.2, targetTemperature = 23.0, mode = "heating" }
         };
-        
-        yield return new object[] 
-        { 
+
+        yield return new object[]
+        {
             "smart-outlet-kitchen",
             new { powerConsumption = 150.75, voltage = 120.0, current = 1.26, isOn = true }
         };
-        
-        yield return new object[] 
-        { 
+
+        yield return new object[]
+        {
             "motion-sensor-hallway",
             new { motionDetected = false, batteryLevel = 87, signalStrength = 92, lastMotion = "2025-10-14T18:30:00Z" }
         };
-        
-        yield return new object[] 
-        { 
+
+        yield return new object[]
+        {
             "solar-inverter-roof",
             new { generatingPower = 3250.0, efficiency = 94.2, gridFrequency = 60.0, totalGeneration = 12.75 }
         };
@@ -398,22 +398,22 @@ public static class MqttTestDataGenerator
     /// <returns>Collection of test command objects</returns>
     public static IEnumerable<object[]> ValidDeviceCommands()
     {
-        yield return new object[] 
-        { 
+        yield return new object[]
+        {
             "smart-light-bedroom",
             "set_brightness",
             new { brightness = 75, transitionTime = 1000 }
         };
-        
-        yield return new object[] 
-        { 
+
+        yield return new object[]
+        {
             "thermostat-living-room",
             "set_temperature",
             new { targetTemperature = 24.0, mode = "cooling" }
         };
-        
-        yield return new object[] 
-        { 
+
+        yield return new object[]
+        {
             "smart-outlet-garage",
             "power_toggle",
             new { delay = 0 }
@@ -426,22 +426,22 @@ public static class MqttTestDataGenerator
     /// <returns>Collection of test alert objects</returns>
     public static IEnumerable<object[]> ValidSystemAlerts()
     {
-        yield return new object[] 
-        { 
+        yield return new object[]
+        {
             "device_offline",
             "Smart thermostat in living room has gone offline",
             "warning"
         };
-        
-        yield return new object[] 
-        { 
+
+        yield return new object[]
+        {
             "high_energy_usage",
             "Energy consumption has exceeded 5000W threshold",
             "critical"
         };
-        
-        yield return new object[] 
-        { 
+
+        yield return new object[]
+        {
             "maintenance_reminder",
             "Solar panel system requires scheduled maintenance",
             "info"
