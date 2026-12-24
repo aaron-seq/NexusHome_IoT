@@ -28,9 +28,9 @@ public class AutomationRuleProcessorService : BackgroundService
             {
                 using var scope = _serviceProvider.CreateScope();
                 var ruleEngine = scope.ServiceProvider.GetRequiredService<IAutomationRuleEngine>();
-                await ruleEngine.EvaluateRulesAsync();
+                await ruleEngine.EvaluateRulesAsync(stoppingToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
                 _logger.LogError(ex, "Error in Automation Rule Processor Service");
             }

@@ -125,6 +125,25 @@ Going back to a migration before `AddEnergyIntervals` removes the end of every i
 
 In Development, the demo devices get a simulated reading every minute, so your own intervals for them can get `409`. Devices that you register are not simulated.
 
+## Power rules
+
+A rule creates an alert when a device was measured below or above a limit for some minutes. Add one with `POST /api/Automation/rules`:
+
+```json
+{
+  "name": "Washing machine is done",
+  "trigger": { "deviceId": "washer-plug", "comparison": "below", "watts": 5, "minutes": 3 }
+}
+```
+
+- `comparison` is `below` or `above`, `watts` is 0 to 100,000 and `minutes` is 1 to 1440. Anything else gets `400`, and so does an unknown field.
+- Only [measured intervals](#energy-readings) count. `powerConsumption` alone does not say how long the power lasted.
+- The intervals must follow each other, with at most 5 seconds between them, and cover all the minutes. After a longer gap the minutes start again.
+- An interval counts until 5 minutes after its end, so send it right away. A device that reports every minute gets its alert within about 30 seconds of the last minute; one that reports every 15 minutes gets it after its next report. A device that reports only changes must also send an interval while nothing changes.
+- An interval has one average, which hides shorter peaks. Send short intervals if peaks matter.
+- A rule runs once for each crossing. It runs again only after an interval on the other side of the limit, so a washing machine that never ran is never "done". Turning a rule on or changing its trigger starts this again.
+- Rules that earlier versions saved as text are kept with `isRunnable: false` and never run. Set a `trigger` to use one.
+
 ## Dependency services and containers
 
 Docker Desktop must be running. Copy [.env.example](.env.example) to a local `.env`, replace placeholders, and ensure SQL/Redis credentials and connection strings agree. `ASPNETCORE_ENVIRONMENT` in `.env` starts as `Development`, which seeds the public demo account; set it to `Production` and supply `InitialAdmin__Password` for anything you keep. Container DNS names in `.env` are for the Compose network, not a host `dotnet run` process. [docker-compose.yml](docker-compose.yml) selects SQL Server explicitly and forwards the weather key from `WEATHER_API_KEY`.
