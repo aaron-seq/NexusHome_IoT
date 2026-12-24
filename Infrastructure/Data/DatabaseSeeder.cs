@@ -1,6 +1,5 @@
 using NexusHome.IoT.Core.Domain;
 using Microsoft.Extensions.Hosting;
-using System.Text.Json;
 using BCrypt.Net;
 
 namespace NexusHome.IoT.Infrastructure.Data;
@@ -176,42 +175,38 @@ public static class DatabaseSeeder
     {
         var baseTimestamp = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
+        // Free text, as earlier versions stored rules. They are shown as not runnable: a rule for a demo
+        // device could not run either, because its readings are simulated.
         var demoRules = new[]
         {
             new IntelligentAutomationRule
             {
-                RuleName = "Evening Lights On",
-                Description = "Turn on lights when it gets dark",
-                TriggerCondition = "Time == Sunset",
-                ActionCommand = "TurnOn Lights",
+                Name = "Evening Lights On",
+                Details = new RuleDetails { Description = "Turn on lights when it gets dark" },
+                Condition = "Time == Sunset",
+                Action = "TurnOn Lights",
                 IsActive = true,
-                ConditionsJson = JsonSerializer.Serialize(new { type = "time", value = "sunset" }),
-                ActionsJson = JsonSerializer.Serialize(new { type = "device", command = "turnOn" }),
-                PriorityLevel = 1,
+                Priority = 1,
                 CreatedAt = baseTimestamp
             },
             new IntelligentAutomationRule
             {
-                RuleName = "Motion Detected Security",
-                Description = "Send notification when motion detected",
-                TriggerCondition = "Motion == Detected",
-                ActionCommand = "Notify User",
+                Name = "Motion Detected Security",
+                Details = new RuleDetails { Description = "Send notification when motion detected" },
+                Condition = "Motion == Detected",
+                Action = "Notify User",
                 IsActive = true,
-                PriorityLevel = 2,
-                ConditionsJson = JsonSerializer.Serialize(new { type = "sensor", value = "motion" }),
-                ActionsJson = JsonSerializer.Serialize(new { type = "notification", importance = "high" }),
+                Priority = 2,
                 CreatedAt = baseTimestamp
             },
             new IntelligentAutomationRule
             {
-                RuleName = "Energy Saving Mode",
-                Description = "Reduce power consumption during peak hours",
-                TriggerCondition = "Time >= 14:00 AND Time <= 18:00",
-                ActionCommand = "Optimize Energy",
+                Name = "Energy Saving Mode",
+                Details = new RuleDetails { Description = "Reduce power consumption during peak hours" },
+                Condition = "Time >= 14:00 AND Time <= 18:00",
+                Action = "Optimize Energy",
                 IsActive = true,
-                PriorityLevel = 3,
-                ConditionsJson = JsonSerializer.Serialize(new { type = "time", range = new { start = "14:00", end = "18:00" } }),
-                ActionsJson = JsonSerializer.Serialize(new { type = "optimization", action = "reduce_consumption" }),
+                Priority = 3,
                 CreatedAt = baseTimestamp
             }
         };
