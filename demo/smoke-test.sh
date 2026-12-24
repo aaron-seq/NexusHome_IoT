@@ -92,12 +92,13 @@ wait_for 300 "an offline alert and a power rule alert" has_alerts
 api v1/Alerts | jq -r '.items[] | "\(.createdAt) \(.message)"'
 
 echo "== Nothing changes without the simulator"
-compose stop simulator
+compose pause simulator
 sleep 2
 state() { readings; api Device | jq -c 'map([.deviceId, .powerConsumption]) | sort'; }
 before=$(state)
 sleep 15
 [ "$(state)" = "$before" ] || fail "Values changed"
+compose unpause simulator
 
 # The first command still runs in the background, and a signal ends it like Ctrl+C.
 echo "== The same command from PowerShell, after Ctrl+C and beside the .env of another installation"
