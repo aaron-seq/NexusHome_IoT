@@ -49,7 +49,6 @@ public class SmartHomeDevice : AuditableEntity
     [EnumDataType(typeof(DeviceCategory), ErrorMessage = "The device category is not known.")]
     public DeviceCategory DeviceType { get; set; }
     
-    [Required]
     [StringLength(100)]
     public string ManufacturerName { get; set; } = string.Empty;
     

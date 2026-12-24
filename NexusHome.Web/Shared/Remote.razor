@@ -25,7 +25,8 @@ else if (_error is null)
     private string? _error;
     private DateTime _loadedAt;
     private bool _busy;
-    private int _latest;
+    private int _asked;
+    private int _shown;
     private bool _gone;
 
     [Parameter, EditorRequired] public Func<Task<T>> Load { get; set; } = null!;
@@ -49,7 +50,7 @@ else if (_error is null)
 
     public async Task ReloadAsync()
     {
-        var mine = ++_latest;
+        var mine = ++_asked;
         _busy = true;
         T? value = null;
         string? error = null;
@@ -62,13 +63,14 @@ else if (_error is null)
             error = exception.Message;
         }
 
-        // Only the newest request counts, whichever order the answers arrive in.
-        if (mine != _latest || _gone)
+        // Answers can arrive in another order. One that is overtaken only by newer questions still counts:
+        // on a slow connection there is always a newer question.
+        if (mine < _shown || _gone)
         {
             return;
         }
 
-        (_busy, _error) = (false, error);
+        (_shown, _busy, _error) = (mine, mine != _asked, error);
         if (value is not null)
         {
             (_value, _loadedAt) = (value, DateTime.Now);

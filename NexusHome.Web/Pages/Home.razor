@@ -25,7 +25,7 @@
 
     @if (home.Online.Count == 0)
     {
-        <p class="lead">@(home.Devices.Exists(device => device.IsOnline) ? "Only your electricity meter is reporting." : "No device is reporting right now.")</p>
+        <p class="lead">@(home.Devices.Exists(device => device.IsOnline) ? "Nothing that uses power is reporting right now." : "No device is reporting right now.")</p>
     }
     else
     {
@@ -113,8 +113,8 @@
     {
         public List<Device> Devices { get; } = devices;
 
-        /// <summary>Without meters.</summary>
-        public List<Device> Online { get; } = devices.Where(device => device.IsOnline && !Show.IsMeter(device)).ToList();
+        /// <summary>Only those whose power counts as use.</summary>
+        public List<Device> Online { get; } = devices.Where(device => device.IsOnline && Show.UsesPower(device)).ToList();
 
         // Those that never reported come last. The newest of them is the one that someone is connecting now.
         public List<Device> Offline { get; } = devices.Where(device => !device.IsOnline)
@@ -128,7 +128,7 @@
 
         // An offline device's last value says nothing about now, so a room of those has no value.
         public List<(string Name, decimal? Watts)> Rooms { get; } = devices
-            .Where(device => !Show.IsMeter(device))
+            .Where(Show.UsesPower)
             .GroupBy(device => device.Room)
             .Select(room => (Name: room.Key, Watts: room.Any(device => device.IsOnline)
                 ? room.Where(device => device.IsOnline).Sum(device => device.PowerConsumption)
