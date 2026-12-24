@@ -1,16 +1,20 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using NexusHome.IoT.API.Controllers;
 using NexusHome.IoT.API.Middleware;
 using NexusHome.IoT.Application.Hubs;
 using NexusHome.IoT.Core.Services;
@@ -166,7 +170,46 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 }
 
                 return Task.CompletedTask;
-            }
+            },
+
+            // The database decides on every request, so signing out, a new password, another role and
+            // a disabled account count at once, and not when the access token expires.
+            OnTokenValidated = async context =>
+            {
+                var identity = (ClaimsIdentity)context.Principal!.Identity!;
+                var session = Guid.TryParse(identity.FindFirst(AuthController.SessionClaim)?.Value, out var sessionId)
+                    ? await context.HttpContext.RequestServices.GetRequiredService<SmartHomeDbContext>()
+                        .UserSessions.AsNoTracking().Include(s => s.User).SingleOrDefaultAsync(s => s.Id == sessionId)
+                    : null;
+                if (session is not { User.IsActive: true } || session.PasswordStamp != session.User.PasswordStamp)
+                {
+                    context.Fail("This sign-in has ended.");
+                    return;
+                }
+
+                foreach (var role in identity.FindAll(ClaimTypes.Role).ToList())
+                {
+                    identity.RemoveClaim(role);
+                }
+
+                // Every policy asks for a role. Without one, only changing the password is left.
+                if (!session.User.MustChangePassword)
+                {
+                    identity.AddClaim(new Claim(ClaimTypes.Role, session.User.Role));
+                }
+            },
+
+            OnForbidden = context => context.Response.WriteAsJsonAsync(
+                new ProblemDetails
+                {
+                    Status = StatusCodes.Status403Forbidden,
+                    Title = "Not allowed",
+                    Detail = context.HttpContext.User.HasClaim(claim => claim.Type == ClaimTypes.Role)
+                        ? "Your account may not do this."
+                        : "Your password is temporary. Choose your own first, with POST /api/v1/Auth/change-password."
+                },
+                options: null,
+                contentType: "application/problem+json")
         };
     });
 
@@ -174,8 +217,6 @@ builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdminAccess", policy => policy.RequireRole("Administrator"));
     options.AddPolicy("UserAccess", policy => policy.RequireRole("User", "Administrator"));
-    options.AddPolicy("DeviceAccess", policy => policy.RequireRole("Device", "User", "Administrator"));
-    options.AddPolicy("TechnicianAccess", policy => policy.RequireRole("Technician", "Administrator"));
 
     // Applies to every endpoint without its own attribute, so forgetting one
     // leaves the endpoint closed. Login and the health probes opt out.
@@ -206,8 +247,10 @@ builder.Services.AddCors(options =>
 // would take the whole process down whenever Redis is briefly unavailable.
 // ---------------------------------------------------------------------------
 var redisConnectionString = builder.Configuration.GetConnectionString("Redis");
+builder.Services.AddSingleton<AccountConnections>();
 var signalRBuilder = builder.Services.AddSignalR(options =>
 {
+    options.AddFilter<AccountConnections>();
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();
     options.KeepAliveInterval = TimeSpan.FromSeconds(15);
     options.ClientTimeoutInterval = TimeSpan.FromSeconds(30);

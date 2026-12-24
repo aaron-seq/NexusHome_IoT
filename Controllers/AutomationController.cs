@@ -99,6 +99,7 @@ public class AutomationController : ControllerBase
     /// <response code="201">Rule created successfully</response>
     /// <response code="400">Invalid rule data</response>
     [HttpPost("rules")]
+    [Authorize(Policy = "AdminAccess")]
     [ProducesResponseType(typeof(AutomationRuleDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<AutomationRuleDto>> CreateRule([FromBody] CreateAutomationRuleRequest request)
@@ -148,6 +149,7 @@ public class AutomationController : ControllerBase
     /// <response code="400">Invalid update data</response>
     /// <response code="409">The rule was changed at the same time. Nothing was saved; try again</response>
     [HttpPut("rules/{id}")]
+    [Authorize(Policy = "AdminAccess")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -210,6 +212,7 @@ public class AutomationController : ControllerBase
     /// <response code="404">Rule not found</response>
     /// <response code="409">The rule was changed at the same time. Nothing was deleted; try again</response>
     [HttpDelete("rules/{id}")]
+    [Authorize(Policy = "AdminAccess")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

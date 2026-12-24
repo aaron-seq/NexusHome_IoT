@@ -31,7 +31,8 @@ public class JwtAuthenticationSettings
     public string Audience { get; set; } = "NexusHome.Clients";
 
     /// <summary>
-    /// Access token expiration time in minutes. An ended sign-in keeps API access for at most this long.
+    /// Access token expiration time in minutes. Ending a sign-in stops its API access at once, but a live
+    /// connection may stay open for this long.
     /// </summary>
     [Range(5, 10080)] // 5 minutes to 1 week
     public int ExpirationMinutes { get; set; } = 15;

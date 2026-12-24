@@ -50,6 +50,7 @@ public class SmartDevicesController : ControllerBase
     /// </summary>
     /// <remarks>Configuration and metadata of a deleted device are kept unless new ones are sent.</remarks>
     [HttpPost]
+    [Authorize(Policy = "AdminAccess")]
     public async Task<ActionResult<SmartHomeDevice>> RegisterDeviceAsync([FromBody] SmartHomeDevice device)
     {
         var existing = await _deviceManager.GetDeviceByIdAsync(device.UniqueDeviceIdentifier);
@@ -107,6 +108,7 @@ public class SmartDevicesController : ControllerBase
     /// </summary>
     /// <remarks>Fields that are left out are cleared.</remarks>
     [HttpPut("{deviceId}")]
+    [Authorize(Policy = "AdminAccess")]
     public async Task<ActionResult<SmartHomeDevice>> UpdateDeviceAsync(string deviceId, [FromBody] DeviceUpdateRequestDto update)
     {
         if (update.UniqueDeviceIdentifier != deviceId) return BadRequest("ID mismatch");
@@ -136,6 +138,7 @@ public class SmartDevicesController : ControllerBase
     /// <param name="deviceId">Unique device identifier</param>
     /// <param name="forceDelete">Delete the device even if it is online</param>
     [HttpDelete("{deviceId}")]
+    [Authorize(Policy = "AdminAccess")]
     public async Task<IActionResult> DeleteDeviceAsync(string deviceId, [FromQuery] bool forceDelete = false)
     {
         var existing = await _deviceManager.GetDeviceByIdAsync(deviceId);
@@ -171,6 +174,7 @@ public class SmartDevicesController : ControllerBase
     /// state that the API shows follows the toggle endpoints only.
     /// </remarks>
     [HttpPost("{deviceId}/commands")]
+    [Authorize(Policy = "AdminAccess")]
     public async Task<IActionResult> SendCommandAsync(string deviceId, [FromBody] DeviceCommandRequestDto command)
     {
         if (command.DeviceIdentifier != null && command.DeviceIdentifier != deviceId) return BadRequest("ID mismatch");
