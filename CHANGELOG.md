@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Energy and cost come from measured intervals. Each report counted as a full hour, so a device that reported every minute showed 60 times its use ([#44](https://github.com/aaron-seq/NexusHome_IoT/issues/44))
+- New devices start switched off, and need no manufacturer. They counted as on before they had ever reported
 - Turning a device off no longer hides it, and `/api/Device` no longer lists deleted devices ([#93](https://github.com/aaron-seq/NexusHome_IoT/issues/93))
 - Switching a device answers `503` and stores nothing unless the MQTT broker confirms within 5 seconds ([#35](https://github.com/aaron-seq/NexusHome_IoT/issues/35), [#93](https://github.com/aaron-seq/NexusHome_IoT/issues/93))
 - Devices show as offline when their last report is older than `DeviceConfiguration__MaxOfflineTimeMinutes`, 5 minutes by default. They stayed online forever ([#49](https://github.com/aaron-seq/NexusHome_IoT/issues/49))
@@ -52,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `InitialAdmin__*` settings create the first administrator on an empty database, so a new Production deployment can be signed in to ([#55](https://github.com/aaron-seq/NexusHome_IoT/issues/55))
 - `GET /api/Energy/cost` returns `200` instead of `500` when the readings in the period add up to zero
 - New simulated energy readings have a cost in Development, at $0.12 per kWh. The cost report showed $0 for the demo devices
-- Demo devices, energy readings and rules are seeded only in Development. Databases created earlier in other environments keep the demo rows they already have
+- Demo devices and energy readings are seeded only in Development, and demo rules, which could not run, no longer. Databases created earlier in other environments keep the demo rows they already have
 - Docker Compose uses the `ASPNETCORE_ENVIRONMENT` set in `.env`; the override file always forced Development
 - Device identifiers containing `+` or `#` are rejected with `400`, because MQTT cannot publish to them
 - Shutting down no longer waits for a pending MQTT connection attempt
