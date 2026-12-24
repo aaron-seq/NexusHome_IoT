@@ -24,7 +24,7 @@ Consult development Swagger and controller attributes for exact models and opera
 | [SmartDevicesController](../API/Controllers/SmartDevicesController.cs) | `/api/v1/SmartDevices` |
 | [DeviceController](../Controllers/DeviceController.cs) | `/api/Device` |
 | [EnergyController](../Controllers/EnergyController.cs) | `/api/Energy` |
-| [AutomationController](../Controllers/AutomationController.cs) | `/api/Automation` |
+| [AutomationController](../Controllers/AutomationController.cs) | `/api/Automation`. [AutomationRuleEngine](../Core/Services/AutomationRuleEngine.cs) checks the [power rules](../SETUP.md#power-rules) every 30 seconds |
 | [PredictionController](../API/Controllers/PredictionController.cs) | `/api/Prediction` |
 | [AlertsController](../API/Controllers/AlertsController.cs) | `/api/v1/Alerts`. [OfflineAlertService](../Infrastructure/Services/OfflineAlertService.cs) raises an alert when a device goes offline; `/hubs/notifications` sends new ones as `ReceiveDeviceAlert` |
 
@@ -74,7 +74,7 @@ Telemetry has the same shape and limits as `POST /api/Device/telemetry`: power o
 
 After saving a message, the API updates the device's shadow and sends `ReceiveStatusUpdate(deviceId, status)` to every signed-in client on `/hubs/deviceStatus`. The status is `online` after telemetry, or the `on` or `off` that the device confirmed. No message is sent when a device goes silent; read `isOnline` from the API for that.
 
-Hosted services cover data collection, energy monitoring/optimization, automation, and maintenance. Inspect registrations and implementations before changing lifetimes or removing seemingly unused types. [PredictionController](../API/Controllers/PredictionController.cs) and [AutomationRuleEngine](../Core/Services/AutomationRuleEngine.cs) share one simulated [prediction service](../Core/Services/PredictiveMaintenanceService.cs).
+Hosted services cover data collection, energy monitoring/optimization, automation, and maintenance. Inspect registrations and implementations before changing lifetimes or removing seemingly unused types. [PredictionController](../API/Controllers/PredictionController.cs) uses a simulated [prediction service](../Core/Services/PredictiveMaintenanceService.cs).
 
 ## Evidence limits
 
