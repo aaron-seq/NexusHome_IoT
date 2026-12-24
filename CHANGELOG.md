@@ -53,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `InitialAdmin__*` settings create the first administrator on an empty database, so a new Production deployment can be signed in to ([#55](https://github.com/aaron-seq/NexusHome_IoT/issues/55))
 - `GET /api/Energy/cost` returns `200` instead of `500` when the readings in the period add up to zero
 - New simulated energy readings have a cost in Development, at $0.12 per kWh. The cost report showed $0 for the demo devices
-- Demo devices and energy readings are seeded only in Development, and demo rules, which could not run, no longer. Databases created earlier in other environments keep the demo rows they already have
+- Demo devices and energy readings are seeded only in Development. The demo rules are gone, because they could not run. Databases created earlier in other environments keep the demo rows they already have
 - Docker Compose uses the `ASPNETCORE_ENVIRONMENT` set in `.env`; the override file always forced Development
 - Device identifiers containing `+` or `#` are rejected with `400`, because MQTT cannot publish to them
 - Shutting down no longer waits for a pending MQTT connection attempt
