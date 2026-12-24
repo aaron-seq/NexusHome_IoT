@@ -497,6 +497,7 @@ public sealed class TelemetryIntervalTests
             await context.Database.EnsureCreatedAsync();
             await context.Database.ExecuteSqlRawAsync(
                 """
+                DROP TABLE "UserSessions";
                 DROP TABLE "EnergyConsumptions";
                 CREATE TABLE "EnergyConsumptions" (
                     "Id" INTEGER NOT NULL CONSTRAINT "PK_EnergyConsumptions" PRIMARY KEY AUTOINCREMENT,
@@ -592,10 +593,7 @@ public sealed class TelemetryIntervalTests
             builder.UseSetting("MqttBroker:Port", "1");
             builder.ConfigureTestServices(services =>
             {
-                var options = services.Single(service => service.ServiceType == typeof(DbContextOptions<SmartHomeDbContext>));
-                services.AddScoped(provider => new DbContextOptionsBuilder<SmartHomeDbContext>(
-                    (DbContextOptions<SmartHomeDbContext>)options.ImplementationFactory!(provider))
-                    .AddInterceptors(new CommandRecorder(Commands)).Options);
+                services.AddInterceptor(new CommandRecorder(Commands));
             });
         }
 

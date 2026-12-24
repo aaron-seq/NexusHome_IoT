@@ -73,18 +73,27 @@ Administrators manage accounts at `/api/v1/Accounts`:
 
 ## Database provisioning
 
-[Program.cs](Program.cs) initializes the database before starting the listener: SQL Server applies the checked-in [migrations](Infrastructure/Data/Migrations), while SQLite and InMemory call `EnsureCreated`. [DatabaseSeeder](Infrastructure/Data/DatabaseSeeder.cs) inserts demo entities and the demo administrator only in Development. Initialization errors are logged; check readiness as well as liveness.
+[Program.cs](Program.cs) brings the database up to date before starting the listener: SQL Server applies [these migrations](Infrastructure/Data/Migrations) and SQLite [its own](Infrastructure/Data/SqliteMigrations) ([why](docs/adr/ADR-003-sqlite-migrations.md)). InMemory starts empty each time. [DatabaseSeeder](Infrastructure/Data/DatabaseSeeder.cs) inserts demo entities and the demo administrator only in Development.
 
-`EnsureCreated` does not upgrade an existing SQLite schema. The one exception is the energy table: startup adds its newer column and indexes to an older file and leaves every stored value alone, and earlier versions can still use that file. For anything else, review a provider-specific upgrade/backup plan before changing persisted models ([#40](https://github.com/aaron-seq/NexusHome_IoT/issues/40)). Do not reset databases or delete `.db` files as routine cleanup. A SQLite file from before refresh tokens has no `UserSessions` table, so signing in fails; start with a new file name in `ConnectionStrings__DefaultConnection` and keep the old file.
+If this fails, the reason is in the log, `/health/ready` answers 503 while migrations are missing, and `/health/live` stays healthy.
 
-For deliberate SQL Server schema work, install a `dotnet-ef` tool version matching the project's EF version and specify the target project:
+### Existing SQLite files
+
+A new version upgrades your SQLite file when it starts. Before it changes anything it writes a copy next to the file, such as `nexushome.before-20261224093000123.db`, and logs where. The copy needs as much free space as the file, holds the same password hashes, and is yours to delete. To go back, stop the API and put the name of the copy in `ConnectionStrings__DefaultConnection`.
+
+A file from before these migrations whose tables match no version, for example because you added one, is not changed or written to, and the API stays not ready. Open it with the version that made it, or set `ConnectionStrings__DefaultConnection` to a new file name to start without its data. Do not delete `.db` files as routine cleanup.
+
+### Changing the schema
+
+A changed entity needs a migration for each provider. Install a `dotnet-ef` tool version that matches the project's EF version, then:
 
 ```sh
-dotnet ef migrations add MigrationName --project NexusHome.IoT.csproj --output-dir Infrastructure/Data/Migrations
-dotnet ef migrations script --idempotent --project NexusHome.IoT.csproj --output schema.sql
+dotnet ef migrations add MigrationName --project NexusHome.IoT.csproj --context SmartHomeDbContext
+dotnet ef migrations add MigrationName --project NexusHome.IoT.csproj --context SqliteSmartHomeDbContext
+dotnet ef migrations script --idempotent --project NexusHome.IoT.csproj --context SmartHomeDbContext --output schema.sql
 ```
 
-Review generated SQL, back up existing data, and test migrations/rollback on a disposable database before deployment. Runtime startup currently applies SQL Server migrations automatically; account for that when coordinating production changes.
+Review what they generate. SQLite cannot alter or drop a column or a foreign key, so EF Core copies the whole table instead, and not in one transaction. Avoid that where you can. Back up existing data and test migrations and rollback on a disposable database before deployment: a start applies them automatically, also in production.
 
 ## Energy readings
 
