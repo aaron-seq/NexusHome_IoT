@@ -117,7 +117,7 @@ public class DeviceController : ControllerBase
     /// <returns>The state the device was told to take in <c>isActive</c>, not a confirmation from it</returns>
     /// <response code="200">Command sent</response>
     /// <response code="404">Device not found</response>
-    /// <response code="503">Command not sent; nothing was changed</response>
+    /// <response code="503">Not confirmed by the MQTT broker; the stored state was not changed</response>
     [HttpPost("{deviceId}/toggle")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -138,7 +138,7 @@ public class DeviceController : ControllerBase
             if (isOn == null)
             {
                 return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                    new { error = "The MQTT broker is not reachable. The device was not toggled; try again once it is." });
+                    new { error = "The MQTT broker did not confirm the command, so the stored state was not changed. Check the broker, then try again." });
             }
 
             return Ok(new 
@@ -148,7 +148,7 @@ public class DeviceController : ControllerBase
                 deviceId = deviceId
             });
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not DbUpdateConcurrencyException)
         {
             _logger.LogError(ex, "Error toggling device {DeviceId}", deviceId);
             return StatusCode(500, new { error = "Failed to toggle device" });
@@ -197,7 +197,7 @@ public class DeviceController : ControllerBase
 
             return Accepted(new { message = "Telemetry data accepted", deviceId = request.DeviceId });
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not DbUpdateConcurrencyException)
         {
             _logger.LogError(ex, "Error processing telemetry from device {DeviceId}", request.DeviceId);
             return StatusCode(500, new { error = "Failed to process telemetry" });

@@ -412,7 +412,6 @@ builder.Services.AddOptions<EnergyOptimizationSettings>()
     .BindConfiguration("EnergyOptimization")
     .ValidateDataAnnotations()
     .ValidateOnStart();
-builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHostedService<EnergyOptimizationBackgroundService>();
 builder.Services.AddHostedService<MqttConnectionService>();
 

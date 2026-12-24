@@ -44,7 +44,7 @@ public sealed class DeviceDataCollectionServiceTests
     }
 
     [Fact]
-    public async Task DeviceOfAUser_IsNotSimulated()
+    public async Task DeviceOfAUserAndDeletedDevice_AreNotSimulated()
     {
         var databaseName = $"DataCollection_{Guid.NewGuid()}";
         await using var provider = new ServiceCollection()
@@ -64,9 +64,13 @@ public sealed class DeviceDataCollectionServiceTests
             LastCommunicationTime = lastReport
         };
         var real = Device("real-meter", owner: "1");
+        var deleted = Device("deleted-meter", owner: null);
+        deleted.IsActive = false;
         var demo = Device("demo-meter", owner: null);
         // The service goes through the devices in this order.
         context.SmartDevices.Add(real);
+        await context.SaveChangesAsync();
+        context.SmartDevices.Add(deleted);
         await context.SaveChangesAsync();
         context.SmartDevices.Add(demo);
         await context.SaveChangesAsync();

@@ -162,7 +162,7 @@ public sealed class WebClientFixture : IAsyncLifetime
     }
 
     private SmartHomeDbContext OpenDatabase() =>
-        new(new DbContextOptionsBuilder<SmartHomeDbContext>().UseSqlite(Database).Options);
+        new SqliteSmartHomeDbContext(new DbContextOptionsBuilder<SqliteSmartHomeDbContext>().UseSqlite(Database).Options);
 
     private void Keep(string? line)
     {
