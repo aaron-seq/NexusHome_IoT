@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The energy optimization worker follows `EnergyOptimization__OptimizationIntervalMinutes` and `EnableAutomaticOptimization`; it ignored both ([#48](https://github.com/aaron-seq/NexusHome_IoT/issues/48))
 - Simulated energy readings are written only in Development, and only for the demo devices ([#67](https://github.com/aaron-seq/NexusHome_IoT/issues/67))
 - Energy reports leave out a reading that starts exactly at the end of the period, and small costs are no longer stored as 0 ([#44](https://github.com/aaron-seq/NexusHome_IoT/issues/44))
+- `Cors__AllowedOrigins` works as one comma-separated value. Outside Development, localhost is no longer allowed unless you list it
+- SQLite without a connection string keeps its data in `nexushome.db`. Outside Development it was lost
+- Docker waits 10 minutes for a database upgrade before it calls the container unhealthy
 - Times in responses end in `Z`. Electrical values too large for their columns get `400`
 - A device that is deleted during a request gives `409` instead of `500`
 - The web client opens its dashboard. It stopped with an error on every page, because two pages used the address `/`
@@ -59,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - Signing out, a new password, a new role or disabling an account counts from the next request ([#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37), [#96](https://github.com/aaron-seq/NexusHome_IoT/issues/96))
 - With the Compose broker, a device's login can use only the topics of that device, and messages up to 64 KB. Any login could read and publish every topic ([#60](https://github.com/aaron-seq/NexusHome_IoT/issues/60))
+- A new password also closes the live connections of your other sign-ins
+- Behind a trusted TLS proxy, the API tells browsers to use only HTTPS for its host name, for 30 days
 - `InitialAdmin__Password` over 72 bytes is refused, because BCrypt ignores the rest
 - Access tokens last 15 minutes outside Development. They lasted a day
 - Request limits count for each client address. `ForwardedHeaders__TrustedProxies` names the proxies whose headers are used
@@ -76,6 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The forecast averages the energy of well-measured devices by UTC hour. It says `hasSufficientData: false` when there is too little history, and `confidenceLevel`, `lowerBound` and `upperBound` are gone ([#47](https://github.com/aaron-seq/NexusHome_IoT/issues/47))
 - The API adds a random part to `MqttBroker__ClientId`, unless `MqttBroker__CleanSession` is `false`. The `MqttBroker__Topics` settings are gone
 - User names ignore case when signing in
+- The API does not start if `JwtAuthentication__ExpirationMinutes` is below 1
 - `GET /api/Energy/cost` adds up readings in the database ([#45](https://github.com/aaron-seq/NexusHome_IoT/issues/45))
 - The API, tests and web client run on .NET 10 LTS (10.0.16), supported until 14 November 2028. Support for .NET 8 ended on 10 November 2026. Building needs the .NET 10 SDK, which `global.json` selects. Container images are based on Ubuntu instead of Debian. The database schema is unchanged; see [Upgrading and going back](SETUP.md#upgrading-and-going-back) ([#41](https://github.com/aaron-seq/NexusHome_IoT/issues/41))
 - The README states which features are real, simulated or placeholders ([#56](https://github.com/aaron-seq/NexusHome_IoT/issues/56))
@@ -88,7 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Email, SMS and push methods that reported success and sent nothing ([#94](https://github.com/aaron-seq/NexusHome_IoT/issues/94))
 - Log file settings that did nothing. The API logs to the console ([#97](https://github.com/aaron-seq/NexusHome_IoT/issues/97))
 - `NexusHome.WebApp`, `NexusHome.DeviceSimulator`, the Render, Railway and Vercel templates, and other code that nothing used ([#38](https://github.com/aaron-seq/NexusHome_IoT/issues/38), [#39](https://github.com/aaron-seq/NexusHome_IoT/issues/39), [#43](https://github.com/aaron-seq/NexusHome_IoT/issues/43))
-- Settings that no code read: `SecuritySettings`, `Notifications`, `HealthChecks`, `Performance`, `Features`, `PredictiveMaintenance` and `ConnectionStrings:InfluxDB`
+- Settings that no code read: six of `MqttBroker`, three of `DeviceConfiguration`, `SecuritySettings`, `Notifications`, `HealthChecks`, `Performance`, `Features`, `PredictiveMaintenance` and `ConnectionStrings:InfluxDB`
 
 ### Corrections (2026-12-22)
 
