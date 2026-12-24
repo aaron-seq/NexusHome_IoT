@@ -24,7 +24,7 @@ COPY Directory.Build.props ./
 COPY NexusHome.Simulator/ NexusHome.Simulator/
 RUN dotnet publish NexusHome.Simulator -c Release -o /app/publish
 
-FROM mcr.microsoft.com/dotnet/runtime:10.0 AS simulator
+FROM mcr.microsoft.com/dotnet/runtime:11.0 AS simulator
 WORKDIR /app
 COPY --from=build-simulator /app/publish .
 USER app
