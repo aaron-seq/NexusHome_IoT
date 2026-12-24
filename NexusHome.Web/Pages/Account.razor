@@ -1,51 +1,26 @@
 @page "/account"
-@using System.ComponentModel.DataAnnotations
-@inject ApiClient Api
 @inject Session Session
-@inject IJSRuntime JS
 
 <PageTitle>Account | NexusHome</PageTitle>
 <div class="title">
     <h1 tabindex="-1">Account</h1>
     <button type="button" @onclick="SignOutAsync">Sign out</button>
 </div>
-<p>Signed in as <strong>@Session.UserName</strong>. Signing out also signs you out in other tabs of this browser.</p>
+<p>Signed in as <strong>@Session.UserName</strong>, @(Session.IsAdministrator ? "an administrator" : "a user"). Signing out also signs you out in other tabs of this browser.</p>
 @if (_signOutError is not null)
 {
     <p class="problem" role="alert">You are still signed in. @_signOutError</p>
 }
 
-<EditForm Model="_change" OnValidSubmit="SaveAsync" OnInvalidSubmit="@(async () => await JS.InvokeVoidAsync("nexusHome.focusInvalid"))" class="panel form" novalidate>
-    <DataAnnotationsValidator />
-    <h2>Change password</h2>
-    @if (_error is not null)
-    {
-        <p class="problem" role="alert">The password was not changed. @_error</p>
-    }
-    <p class="done" role="status">@_done</p>
+@if (Session.IsAdministrator)
+{
+    <p class="way"><a href="household">Accounts of your household</a></p>
+}
 
-    <label for="current">Current password</label>
-    <InputText id="current" type="password" @bind-Value="_change.Current" autocomplete="current-password" aria-describedby="current-error" />
-    <div id="current-error"><ValidationMessage For="() => _change.Current" /></div>
-
-    <label for="new">New password</label>
-    <InputText id="new" type="password" @bind-Value="_change.New" autocomplete="new-password" aria-describedby="new-hint new-error" />
-    <p id="new-hint" class="note">At least 12 characters. Several words in a row work well.</p>
-    <div id="new-error"><ValidationMessage For="() => _change.New" /></div>
-
-    <label for="again">New password again</label>
-    <InputText id="again" type="password" @bind-Value="_change.Again" autocomplete="new-password" aria-describedby="again-error" />
-    <div id="again-error"><ValidationMessage For="() => _change.Again" /></div>
-
-    <button type="submit" class="main" aria-disabled="@(_busy ? "true" : null)">@(_busy ? "Changing…" : "Change password")</button>
-</EditForm>
+<PasswordForm Title="Change password" CurrentLabel="Current password" />
 
 @code {
-    private PasswordChange _change = new();
     private string? _signOutError;
-    private string? _error;
-    private string? _done;
-    private bool _busy;
 
     private async Task SignOutAsync()
     {
@@ -58,39 +33,5 @@
         {
             _signOutError = exception.Message;
         }
-    }
-
-    private async Task SaveAsync()
-    {
-        if (_busy)
-        {
-            return;
-        }
-
-        (_busy, _error, _done) = (true, null, null);
-        try
-        {
-            await Api.ChangePasswordAsync(_change.Current, _change.New);
-            (_change, _done) = (new(), "Password changed. Your other devices must sign in again within the hour.");
-        }
-        catch (ApiException exception)
-        {
-            _error = exception.Message;
-        }
-
-        _busy = false;
-    }
-
-    // The length is that of ChangePasswordRequestDto in the API, which also limits it to 72 bytes.
-    private sealed class PasswordChange
-    {
-        [Required(ErrorMessage = "Enter your current password.")]
-        public string Current { get; set; } = "";
-
-        [Required(ErrorMessage = "Enter a new password."), MinLength(12, ErrorMessage = "Use at least 12 characters.")]
-        public string New { get; set; } = "";
-
-        [Compare(nameof(New), ErrorMessage = "This is not the same as the new password.")]
-        public string Again { get; set; } = "";
     }
 }

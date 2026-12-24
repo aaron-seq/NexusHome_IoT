@@ -35,7 +35,10 @@ public class DeviceDto
     
     public string? FirmwareVersion { get; set; }
     
-    public DateTime LastSeen { get; set; }
+    /// <summary>
+    /// When the device last reported. Missing until its first report.
+    /// </summary>
+    public DateTime? LastSeen { get; set; }
 }
 
 /// <summary>

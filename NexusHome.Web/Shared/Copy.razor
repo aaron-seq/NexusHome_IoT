@@ -1,0 +1,21 @@
+@inject IJSRuntime JS
+
+<div class="copy">
+    <code @ref="_text">@Text</code>
+    <button type="button" aria-label="Copy @What" @onclick="CopyAsync">Copy</button>
+    <span class="note" role="status">@_done</span>
+</div>
+
+@code {
+    private ElementReference _text;
+    private string? _done;
+
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+
+    /// <summary>What it is, as in "Copy the address".</summary>
+    [Parameter, EditorRequired] public string What { get; set; } = "";
+
+    // Browsers let a page copy only over HTTPS or on this computer. Elsewhere it selects the text.
+    private async Task CopyAsync() =>
+        _done = await JS.InvokeAsync<bool>("nexusHome.copy", _text) ? "Copied" : "Selected, now copy it";
+}

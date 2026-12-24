@@ -53,6 +53,12 @@ public class DeviceConsumptionBreakdown
 {
     public string DeviceId { get; set; } = string.Empty;
     public string DeviceName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// An electricity meter, which measures what the other devices use a second time
+    /// </summary>
+    public bool IsMeter { get; set; }
+
     public decimal Consumption { get; set; }
     public decimal Percentage { get; set; }
 }
@@ -109,6 +115,16 @@ public class DailyCostBreakdown
     /// The part of the cost from legacy readings, which have no measured period
     /// </summary>
     public decimal? LegacyCost { get; set; }
+
+    /// <summary>
+    /// The part of the consumption from electricity meters, which measure what the other devices use a second time
+    /// </summary>
+    public decimal MeterConsumption { get; set; }
+
+    /// <summary>
+    /// The part of the cost from electricity meters
+    /// </summary>
+    public decimal? MeterCost { get; set; }
 }
 
 /// <summary>

@@ -488,13 +488,21 @@ app.Use((context, next) =>
 
     return next(context);
 });
+var clientSettings = new ConfigurationBuilder()
+    .AddJsonFile(app.Environment.WebRootFileProvider, "appsettings.json", optional: true, reloadOnChange: false)
+    .Build();
+var pagePolicy = SecurityHeadersMiddleware.PagePolicy(clientSettings["ApiBaseUrl"]);
 // ponytail: files are sent uncompressed, MapStaticAssets sends the smaller copies from .NET 9 on
 app.UseStaticFiles(new StaticFileOptions
 {
     // The client cannot start without its .dat and, after a plain build, .pdb files.
     ServeUnknownFileTypes = true,
     // Browsers ask whether a file changed, so an update never mixes old and new ones.
-    OnPrepareResponse = file => file.Context.Response.Headers.CacheControl = "no-cache"
+    OnPrepareResponse = file =>
+    {
+        file.Context.Response.Headers.CacheControl = "no-cache";
+        file.Context.Response.Headers.ContentSecurityPolicy = pagePolicy;
+    }
 });
 
 app.UseRouting();

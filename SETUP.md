@@ -197,6 +197,12 @@ The API is available on host port 5000, with SQL Server on 1433 and Redis on 637
 
 The API sees a reverse proxy on this computer as the gateway of the Compose network, `172.30.37.1`, and trusts it. The proxy must set `X-Forwarded-For` and `X-Forwarded-Proto`; otherwise the refresh cookie is not marked `Secure` and all clients share one allowance of sign-in attempts. If the proxy runs elsewhere, for example in a container, set `ForwardedHeaders__TrustedProxies` in `.env` to its address. Do not publish port 5000 on other interfaces while the gateway is trusted, because Docker may show every client as the gateway. If the Compose network is older than this fixed address, run `docker compose down` once; it keeps the volumes.
 
+[Dockerfile](Dockerfile) builds the API with the [web client](#web-client), includes `curl` for its `/health/live` probe, and runs as a non-root user on port 8080 with writable paths under `/app`. To build the image alone:
+
+```sh
+docker build -t nexushome-iot:dev -f Dockerfile .
+```
+
 ### Upgrading and going back
 
 Compose always builds the image as `nexushome-iot:latest`, so keep the current one under another name first, and [back up the database](https://learn.microsoft.com/sql/linux/tutorial-restore-backup-in-sql-server-container):
@@ -211,13 +217,6 @@ To go back to the previous image with the same data:
 ```sh
 docker tag nexushome-iot:previous nexushome-iot:latest
 docker compose up -d --no-build
-```
-
-
-[Dockerfile](Dockerfile) builds the API with the [web client](#web-client), includes `curl` for its `/health/live` probe, and runs as a non-root user on port 8080 with writable paths under `/app`. To build the image alone:
-
-```sh
-docker build -t nexushome-iot:dev -f Dockerfile .
 ```
 
 ### MQTT logins

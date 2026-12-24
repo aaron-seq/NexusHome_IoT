@@ -64,7 +64,7 @@ public sealed class EnergyCostReportTests
         using var all = new AssertionScope();
         report.Select(property => property.Key).Should().BeEquivalentTo("dailyCosts", "period");
         var day = report["dailyCosts"]!.AsArray().Should().ContainSingle().Subject!.AsObject();
-        day.Select(property => property.Key).Should().BeEquivalentTo("date", "consumption");
+        day.Select(property => property.Key).Should().BeEquivalentTo("date", "consumption", "meterConsumption");
         ((decimal?)day["consumption"]).Should().Be(2m);
     }
 

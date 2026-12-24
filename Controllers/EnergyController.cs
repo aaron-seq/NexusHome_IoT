@@ -89,12 +89,14 @@ public class EnergyController : ControllerBase
                 .GroupBy(e => new
                 {
                     e.SmartHomeDevice.DeviceFriendlyName,
-                    e.SmartHomeDevice.UniqueDeviceIdentifier
+                    e.SmartHomeDevice.UniqueDeviceIdentifier,
+                    e.SmartHomeDevice.DeviceType
                 })
                 .Select(g => new
                 {
                     g.Key.DeviceFriendlyName,
                     g.Key.UniqueDeviceIdentifier,
+                    g.Key.DeviceType,
                     Consumption = g.Sum(e => e.PowerConsumptionKilowattHours)
                 })
                 .ToListAsync();
@@ -104,6 +106,7 @@ public class EnergyController : ControllerBase
                 {
                     DeviceId = d.UniqueDeviceIdentifier,
                     DeviceName = d.DeviceFriendlyName,
+                    IsMeter = d.DeviceType == DeviceCategory.ElectricityMeterDevice,
                     Consumption = d.Consumption,
                     Percentage = totalConsumption > 0 ? (d.Consumption / totalConsumption) * 100 : 0
                 })
@@ -179,6 +182,13 @@ public class EnergyController : ControllerBase
             // a multiple of 15 minutes from UTC, so a quarter of an hour is never part of two local days.
             var quarters = await _context.EnergyConsumptions
                 .Where(e => e.MeasurementTimestamp >= startDate && e.MeasurementTimestamp < endDate)
+                .Select(e => new
+                {
+                    e.MeasurementTimestamp,
+                    e.PowerConsumptionKilowattHours,
+                    IsLegacy = e.IntervalEnd == null,
+                    IsMeter = e.SmartHomeDevice.DeviceType == DeviceCategory.ElectricityMeterDevice
+                })
                 .GroupBy(e => new
                 {
                     e.MeasurementTimestamp.Date,
@@ -191,7 +201,8 @@ public class EnergyController : ControllerBase
                     g.Key.Hour,
                     g.Key.Quarter,
                     Consumption = g.Sum(e => e.PowerConsumptionKilowattHours),
-                    LegacyConsumption = g.Where(e => e.IntervalEnd == null).Sum(e => e.PowerConsumptionKilowattHours)
+                    LegacyConsumption = g.Where(e => e.IsLegacy).Sum(e => e.PowerConsumptionKilowattHours),
+                    MeterConsumption = g.Where(e => e.IsMeter).Sum(e => e.PowerConsumptionKilowattHours)
                 })
                 .ToListAsync(HttpContext.RequestAborted);
 
@@ -210,7 +221,9 @@ public class EnergyController : ControllerBase
                         Date = day.Key,
                         Consumption = day.Sum(q => q.Consumption),
                         Cost = day.Sum(q => q.Consumption) * _price.PerKwh,
-                        LegacyCost = day.Sum(q => q.LegacyConsumption) * _price.PerKwh
+                        LegacyCost = day.Sum(q => q.LegacyConsumption) * _price.PerKwh,
+                        MeterConsumption = day.Sum(q => q.MeterConsumption),
+                        MeterCost = day.Sum(q => q.MeterConsumption) * _price.PerKwh
                     })
                     .ToList(),
                 Period = new DatePeriod { From = startDate, To = endDate }
@@ -241,7 +254,8 @@ public class EnergyController : ControllerBase
     /// A device counts if its intervals cover at least 24 hours, and at least 75% of the time since the
     /// first one; <c>devicesLeftOut</c> is the number of other devices with intervals. If no device counts,
     /// <c>hasSufficientData</c> is false and there is no prediction. Legacy readings, which have no
-    /// measured interval, are not used. All times are UTC.
+    /// measured interval, are not used. Electricity meters are not used either, because they measure what
+    /// the other devices use a second time. All times are UTC.
     /// </remarks>
     /// <param name="hours">Number of hours to forecast (default: 24, max: 168)</param>
     /// <returns>Predicted energy usage</returns>
@@ -263,7 +277,8 @@ public class EnergyController : ControllerBase
             var usage = await ReadMeasuredHoursAsync(
                 _context.EnergyConsumptions
                     .Where(e => e.MeasurementTimestamp > baselineStart - TelemetryInterval.MaxLength
-                        && e.MeasurementTimestamp < baselineEnd && e.IntervalEnd > baselineStart),
+                        && e.MeasurementTimestamp < baselineEnd && e.IntervalEnd > baselineStart
+                        && e.SmartHomeDevice.DeviceType != DeviceCategory.ElectricityMeterDevice),
                 HttpContext.RequestAborted);
 
             var devices = usage

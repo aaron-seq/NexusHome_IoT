@@ -42,10 +42,17 @@
         return;
     }
 
+    @if (report.Shares.Count == 0)
+    {
+        <p>Only your electricity meter has readings in this period.</p>
+        <Meters Readings="report.Meters" />
+        return;
+    }
+
     <div class="split">
         <section class="panel" aria-labelledby="days">
             <h2 id="days">@_period.From.ToString("d MMM yyyy") to @_period.To.ToString("d MMM yyyy")</h2>
-            <p class="amount" data-testid="energy-total">@Show.Energy(report.Cost.DailyCosts.Sum(day => day.Consumption))</p>
+            <p class="amount" data-testid="energy-total">@Show.Energy(report.Total)</p>
             @if (_period.Days > 1)
             {
                 <Columns Title="Energy per day" When="Day" Points="report.Days" />
@@ -55,12 +62,14 @@
 
         <div>
             <section class="panel" aria-labelledby="cost">
-                <h2 id="cost">Estimated cost</h2>
-                <p class="amount" data-testid="energy-cost">@report.Cost.TotalCost.ToString("N2")</p>
+                <h2 id="cost">Rough cost</h2>
+                <p class="amount" data-testid="energy-cost">@report.Cost.DailyCosts.Sum(day => day.DeviceCost).ToString("N2")</p>
                 <p class="note">
-                    @report.Cost.AverageCostPerKwh.ToString("0.####") per kWh, the flat rate built into NexusHome. You cannot set your own tariff or currency yet.
+                    A rough estimate without a currency. It counts @report.Cost.AverageCostPerKwh.ToString("0.####") for each kWh, a price built into NexusHome. You cannot enter your own yet.
                 </p>
             </section>
+
+            <Meters Readings="report.Meters" />
 
             <section class="panel" aria-labelledby="users">
                 <h2 id="users">What used the most</h2>
@@ -69,8 +78,8 @@
                     {
                         <li>
                             <span>@share.DeviceName</span>
-                            <span class="figure">@Show.Energy(share.Consumption), @share.Percentage.ToString("0")%</span>
-                            <span class="bar" aria-hidden="true"><span style="--at:@Show.Css(share.Percentage / 100)"></span></span>
+                            <span class="figure">@Show.Energy(share.Consumption), @report.Part(share).ToString("0%")</span>
+                            <span class="bar" aria-hidden="true"><span style="--at:@Show.Css(report.Part(share))"></span></span>
                         </li>
                     }
                 </ul>
@@ -78,7 +87,7 @@
                 {
                     <p>@(report.Shares.Count - 8) more devices used @Show.Energy(report.Shares.Skip(8).Sum(share => share.Consumption)).</p>
                 }
-                <p class="note">@report.MeterNote</p>
+                <p class="note">@report.MonitorNote</p>
             </section>
 
             <Remote T="Forecast" Load="Api.GetForecastAsync" What="the forecast" Context="forecast">
@@ -153,15 +162,25 @@
         var devices = Api.GetDevicesAsync();
         await Task.WhenAll(cost, consumption, devices);
 
-        var byDay = cost.Result.DailyCosts.ToDictionary(day => DateOnly.FromDateTime(day.Date), day => day.Consumption);
+        var byDay = cost.Result.DailyCosts.ToDictionary(day => DateOnly.FromDateTime(day.Date), day => day.DeviceConsumption);
         var days = Enumerable.Range(0, period.Days)
             .Select(period.From.AddDays)
-            .Select(day => new Columns.Point(day.ToString("d MMM"), byDay.TryGetValue(day, out var total) ? total : null))
+            .Select(day => new Columns.Point(day.ToString("d MMM"), byDay.GetValueOrDefault(day)))
             .ToList();
-        var shares = consumption.Result.DeviceBreakdown;
-        var used = shares.Select(share => share.DeviceId).ToHashSet();
-        return new Report(cost.Result, days, shares, Show.MeterNote(devices.Result.Where(device => used.Contains(device.DeviceId))));
+        var all = consumption.Result.DeviceBreakdown;
+        var used = all.Select(share => share.DeviceId).ToHashSet();
+        return new Report(cost.Result, days,
+            all.Where(share => !share.IsMeter).ToList(),
+            all.Where(share => share.IsMeter).Select(meter => (meter.DeviceName, Show.Energy(meter.Consumption))).ToList(),
+            Show.MonitorNote(devices.Result.Where(device => used.Contains(device.DeviceId))));
     }
 
-    private sealed record Report(CostReport Cost, List<Columns.Point> Days, List<DeviceShare> Shares, string? MeterNote);
+    /// <param name="Shares">Of the devices, without meters.</param>
+    private sealed record Report(
+        CostReport Cost, List<Columns.Point> Days, List<DeviceShare> Shares, List<(string, string)> Meters, string? MonitorNote)
+    {
+        public decimal Total { get; } = Shares.Sum(share => share.Consumption);
+
+        public decimal Part(DeviceShare share) => Total == 0 ? 0 : share.Consumption / Total;
+    }
 }

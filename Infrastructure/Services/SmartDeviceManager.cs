@@ -49,8 +49,11 @@ public class SmartDeviceManager : ISmartDeviceManager
 
     // Callers send these objects to users, so they carry the current status instead
     // of the stored flag. Only for objects that are not saved afterwards.
-    private void ShowCurrentStatus(SmartHomeDevice device) =>
+    private void ShowCurrentStatus(SmartHomeDevice device)
+    {
+        device.LastReport = DeviceConnectivity.LastReport(device);
         device.IsCurrentlyOnline = _connectivity.IsOnline(device);
+    }
 
     public async Task<SmartHomeDevice?> GetDeviceByIdAsync(int deviceId)
     {
@@ -84,6 +87,7 @@ public class SmartDeviceManager : ISmartDeviceManager
         device.IsActive = true;
         // Registering a device is not a report from it, whatever the request says.
         device.IsCurrentlyOnline = false;
+        device.LastReport = null;
         
         var deleted = await _context.SmartDevices
             .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == device.UniqueDeviceIdentifier && !d.IsActive);
@@ -162,13 +166,13 @@ public class SmartDeviceManager : ISmartDeviceManager
         return true;
     }
 
-    public async Task<bool?> ToggleDeviceAsync(int deviceId)
+    public async Task<bool?> ToggleDeviceAsync(int deviceId, bool? on)
     {
         var switchLock = SwitchLocks.GetOrAdd(deviceId, _ => new(1, 1));
         await switchLock.WaitAsync();
         try
         {
-            return await ToggleLockedDeviceAsync(deviceId);
+            return await ToggleLockedDeviceAsync(deviceId, on);
         }
         finally
         {
@@ -176,14 +180,14 @@ public class SmartDeviceManager : ISmartDeviceManager
         }
     }
 
-    private async Task<bool?> ToggleLockedDeviceAsync(int deviceId)
+    private async Task<bool?> ToggleLockedDeviceAsync(int deviceId, bool? on)
     {
         var device = await GetDeviceByIdAsync(deviceId);
         if (device == null)
             return null;
         
         // The wanted state rather than "toggle", so a message that arrives twice does no harm.
-        var turnOn = !device.IsSwitchedOn;
+        var turnOn = on ?? !device.IsSwitchedOn;
         var command = turnOn ? "on" : "off";
 
         // Refused rather than queued while offline: a command that arrives minutes

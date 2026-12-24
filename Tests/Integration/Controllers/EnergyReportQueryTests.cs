@@ -305,6 +305,39 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task Reports_TellElectricityMetersFromTheDevicesTheyMeasure(string provider)
+    {
+        await using var database = await TestDatabase.CreateAsync(provider);
+        var meter = new SmartHomeDevice { UniqueDeviceIdentifier = "meter", DeviceType = DeviceCategory.ElectricityMeterDevice };
+        database.Context.Add(meter);
+        await database.Context.SaveChangesAsync();
+        var end = await CurrentHourAsync();
+        var start = end.AddHours(-48);
+        await database.AddAsync(Enumerable.Range(0, 48)
+            .SelectMany(hour => new[]
+            {
+                Measured(database.Heater, start.AddHours(hour), 60, 1m),
+                Measured(meter.Id, start.AddHours(hour), 60, 5m)
+            })
+            .ToArray());
+
+        var cost = Json(await database.Controller().GetCostAnalysis(start, end));
+        var consumption = Json(await database.Controller().GetConsumption(start, end));
+        var forecast = Json(await database.Controller().GetEnergyForecast());
+
+        using var all = new AssertionScope();
+        var days = cost["dailyCosts"]!.AsArray();
+        days.Sum(d => (decimal)d!["consumption"]!).Should().Be(288m);
+        days.Sum(d => (decimal)d!["meterConsumption"]!).Should().Be(240m);
+        days.Sum(d => (decimal)d!["cost"]!).Should().Be(34.56m);
+        days.Sum(d => (decimal)d!["meterCost"]!).Should().Be(28.8m);
+        consumption["deviceBreakdown"]!.AsArray()
+            .Select(d => ((string)d!["deviceId"]!, (bool)d["isMeter"]!, (decimal)d["consumption"]!))
+            .Should().Equal(("meter", true, 240m), ("heater", false, 48m));
+        ((decimal?)forecast["predictedConsumption"]).Should().Be(24m, "the meter measures the heater a second time");
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
     public async Task Reports_LeaveOutTheReadingThatStartsAtTheEnd(string provider)
     {
         foreach (var minutes in new[] { 60, 1440 })

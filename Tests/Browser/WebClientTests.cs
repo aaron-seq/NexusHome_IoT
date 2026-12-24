@@ -1,4 +1,4 @@
-using System.Net;
+using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -9,222 +9,12 @@ using static Microsoft.Playwright.Assertions;
 
 namespace NexusHome.IoT.Tests.Browser;
 
+/// <summary>What the pages show and do.</summary>
 [Trait("Category", "Browser")]
 [Trait("Component", "WebClient")]
-public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLifetime
+public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase(fixture)
 {
-    private const string Lamp = "Kitchen Smart Light";
-    private readonly WebClientFixture _fixture;
-    private IBrowserContext _context = null!;
-    private IPage _page = null!;
-
-    public WebClientTests(WebClientFixture fixture) => _fixture = fixture;
-
-    public Task InitializeAsync() => OpenBrowserAsync(1280, 800, ColorScheme.Light);
-
-    public async Task DisposeAsync() => await _context.DisposeAsync();
-
-    [Fact]
-    public async Task ClientRoutes_ServeTheClientAndServerRoutesKeepTheirAnswers()
-    {
-        using var anonymous = new HttpClient { BaseAddress = new Uri(_fixture.Address) };
-        foreach (var path in new[] { "/", "/devices", "/devices/1", "/energy", "/automation" })
-        {
-            var response = await anonymous.GetAsync(path);
-            response.StatusCode.Should().Be(HttpStatusCode.OK, "{0} is a page of the web client", path);
-            (await response.Content.ReadAsStringAsync()).Should().Contain("blazor.webassembly.js");
-        }
-
-        foreach (var path in new[] { "/api/nothing", "/hubs/nothing", "/health/nothing", "/swagger/nothing/here", "/missing.js" })
-        {
-            (await anonymous.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Unauthorized, "{0} is not a page", path);
-        }
-
-        (await anonymous.GetStringAsync("/health/live")).Should().Be("Healthy");
-        (await anonymous.GetStringAsync("/swagger/index.html")).Should().Contain("swagger-ui");
-
-        using var signedIn = await _fixture.SignedInHttpClientAsync();
-        (await signedIn.GetAsync("/api/nothing")).StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await signedIn.GetAsync("/api/v1/Auth/login")).StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
-    }
-
-    [Fact]
-    public async Task SignIn_ReturnsToTheRequestedPageAndSurvivesAReload()
-    {
-        await SignInAsync("/devices");
-        await Expect(Heading("Devices")).ToBeVisibleAsync();
-        await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(await DeviceCountAsync());
-
-        await _page.ReloadAsync();
-
-        await Expect(Heading("Devices")).ToBeVisibleAsync();
-        await Expect(_page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToBeVisibleAsync();
-        (await _page.EvaluateAsync<int>("() => Object.values({ ...localStorage, ...sessionStorage }).filter(v => v.includes('eyJ')).length"))
-            .Should().Be(0, "the access token must not be stored where scripts can read it later");
-    }
-
-    [Fact]
-    public async Task SignOut_EndsTheSessionInEveryTab()
-    {
-        await SignInAsync("/devices");
-        var otherTab = await _context.NewPageAsync();
-        await otherTab.GotoAsync("/energy");
-        await Expect(otherTab.GetByRole(AriaRole.Heading, new() { Name = "Energy", Level = 1, Exact = true })).ToBeVisibleAsync();
-
-        await _page.GetByRole(AriaRole.Link, new() { Name = "Account" }).ClickAsync();
-        await _page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
-
-        await Expect(Heading("Sign in")).ToBeVisibleAsync();
-        var otherSignIn = otherTab.GetByRole(AriaRole.Heading, new() { Name = "Sign in", Level = 1, Exact = true });
-        await Expect(otherSignIn).ToBeVisibleAsync();
-        await otherTab.ReloadAsync();
-        await Expect(otherSignIn).ToBeVisibleAsync();
-    }
-
-    [Fact]
-    public async Task RejectedToken_IsRefreshedOnceAndThenEndsTheSession()
-    {
-        await SignInAsync("/");
-        var refreshes = 0;
-        _page.Request += (_, request) => refreshes += request.Url.EndsWith("/api/v1/Auth/refresh") ? 1 : 0;
-        await _page.RouteAsync("**/api/Automation/rules", route => route.FulfillAsync(new() { Status = 401 }));
-
-        await GoToAsync("Rules");
-
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Your session has ended");
-        refreshes.Should().Be(1);
-    }
-
-    // Browsers have no locks on a plain HTTP address, so the sign-out cannot wait for the refresh there.
-    [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    public async Task SignOut_IsNotUndoneByARefreshInFlight(bool browserHasLocks, bool inAnotherTab)
-    {
-        if (!browserHasLocks)
-        {
-            await _context.AddInitScriptAsync("Object.defineProperty(navigator, 'locks', { value: undefined })");
-        }
-
-        await SignInAsync("/");
-        var signOutTab = _page;
-        if (inAnotherTab)
-        {
-            signOutTab = await _context.NewPageAsync();
-            await signOutTab.GotoAsync("/account");
-            await Expect(signOutTab.GetByRole(AriaRole.Button, new() { Name = "Sign out" })).ToBeVisibleAsync();
-        }
-
-        // The server has already renewed the session, but its answer is still on the way.
-        var renewed = new TaskCompletionSource<int>();
-        var deliver = new TaskCompletionSource();
-        var delivered = new TaskCompletionSource();
-        await _page.RouteAsync("**/api/v1/Auth/refresh", async route =>
-        {
-            var answer = await route.FetchAsync();
-            renewed.TrySetResult(answer.Status);
-            await deliver.Task;
-            await route.FulfillAsync(new() { Response = answer });
-            delivered.TrySetResult();
-        });
-        await _page.RouteAsync("**/api/Automation/rules", route => route.FulfillAsync(new() { Status = 401 }), new() { Times = 1 });
-        await GoToAsync("Rules");
-        (await renewed.Task.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be(200);
-
-        if (!inAnotherTab)
-        {
-            await _page.GetByRole(AriaRole.Link, new() { Name = "Account" }).ClickAsync();
-        }
-
-        await signOutTab.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
-        if (!browserHasLocks)
-        {
-            await Expect(Heading("Sign in")).ToBeVisibleAsync();
-        }
-
-        deliver.SetResult();
-        await delivered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-
-        await Expect(Heading("Sign in")).ToBeVisibleAsync();
-        await _page.WaitForTimeoutAsync(500);
-        await Expect(Heading("Sign in")).ToBeVisibleAsync();
-        await _page.UnrouteAllAsync();
-        await _page.ReloadAsync();
-        await Expect(Heading("Sign in")).ToBeVisibleAsync();
-    }
-
-    [Fact]
-    public async Task Refresh_ForAnotherUserEndsTheSessionAndSendsNothingInTheirName()
-    {
-        await SignInAsync("/devices");
-        await Expect(_page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToBeVisibleAsync();
-        await _page.RouteAsync("**/api/v1/Auth/refresh", AnswerAsSomeoneElseAsync);
-        var commands = 0;
-        await _page.RouteAsync("**/toggle", route =>
-        {
-            commands++;
-            return route.FulfillAsync(new() { Status = 401 });
-        });
-
-        await _page.GetByRole(AriaRole.Switch, new() { Name = Lamp }).ClickAsync();
-
-        await Expect(Heading("Sign in")).ToBeVisibleAsync();
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Someone else signed in");
-        await Expect(_page.GetByText(Lamp)).ToHaveCountAsync(0);
-        commands.Should().Be(1, "the command belongs to the first user");
-    }
-
-    [Fact]
-    public async Task SignIn_AsAnotherUserEndsTheSessionInOtherTabs()
-    {
-        await SignInAsync("/devices");
-        await Expect(_page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToBeVisibleAsync();
-        var firstTab = _page;
-        _page = await _context.NewPageAsync();
-        await _page.RouteAsync("**/api/v1/Auth/refresh", route => route.FulfillAsync(new() { Status = 401 }));
-        await _page.RouteAsync("**/api/v1/Auth/login", AnswerAsSomeoneElseAsync);
-
-        await SignInAsync("/account");
-
-        await Expect(_page.GetByText("Signed in as someone-else")).ToBeVisibleAsync();
-        await Expect(firstTab.GetByRole(AriaRole.Alert)).ToContainTextAsync("Someone else signed in");
-        await Expect(firstTab.GetByText(Lamp)).ToHaveCountAsync(0);
-    }
-
-    [Fact]
-    public async Task Password_CanBeChanged()
-    {
-        const string changed = "a longer demo password";
-        await SignInAsync("/account");
-
-        await ChangePasswordAsync("not-the-password", changed);
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("The current password is wrong");
-        await ChangePasswordAsync(_fixture.Password, "too short");
-        await Expect(_page.GetByText("Use at least 12 characters")).ToBeVisibleAsync();
-        await ChangePasswordAsync(_fixture.Password, changed);
-        await Expect(_page.GetByText("Password changed")).ToBeVisibleAsync();
-        _fixture.Password = changed;
-        await ScreenshotAsync("account-desktop-light");
-
-        await _page.ReloadAsync();
-        await Expect(Heading("Account")).ToBeVisibleAsync();
-        await _page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
-        await SubmitSignInAsync();
-        await Expect(Heading("Account")).ToBeVisibleAsync();
-    }
-
-    [Fact]
-    public async Task WrongPassword_IsExplainedAndSignsNobodyIn()
-    {
-        await OpenAsync("/");
-
-        await SubmitSignInAsync("not-the-password");
-
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Wrong user name or password");
-        await Expect(Heading("Sign in")).ToBeVisibleAsync();
-        await ScreenshotAsync("sign-in-wrong-password");
-    }
+    private const string Meter = "Main Power Monitor";
 
     [Fact]
     public async Task Home_ShowsWhatTheApiReports()
@@ -240,18 +30,23 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
             var devices = await client.GetFromJsonAsync<JsonElement[]>("/api/Device");
             var today = DateTime.UtcNow.Date;
             var cost = await client.GetFromJsonAsync<JsonElement>($"/api/Energy/cost?from={today:yyyy-MM-dd}T00:00:00Z");
-            var online = devices!.Where(d => d.GetProperty("isOnline").GetBoolean()).ToList();
-            var watts = online.Sum(d => d.GetProperty("powerConsumption").GetDecimal());
+            var online = devices!.Where(d => d.GetProperty("isOnline").GetBoolean()).ToLookup(d => d.GetProperty("deviceId").GetString() == MeterId);
+            var watts = online[false].Sum(d => d.GetProperty("powerConsumption").GetDecimal());
+            var meterWatts = online[true].Single().GetProperty("powerConsumption").GetDecimal();
 
             await Expect(_page.GetByTestId("power-now")).ToHaveTextAsync($"{watts / 1000m:0.00} kW", new() { Timeout = 3000 });
-            var energy = cost.GetProperty("dailyCosts")[0].GetProperty("consumption").GetDecimal();
+            await Expect(_page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = Meter }))
+                .ToContainTextAsync(meterWatts >= 1000 ? $"{meterWatts / 1000:0.00} kW" : $"{meterWatts:0.#} W", new() { Timeout = 3000 });
+            var costToday = cost.GetProperty("dailyCosts")[0];
+            var energy = costToday.GetProperty("consumption").GetDecimal() - costToday.GetProperty("meterConsumption").GetDecimal();
             await Expect(_page.GetByTestId("energy-today"))
                 .ToHaveTextAsync(energy < 0.1m ? $"{energy * 1000:0.##} Wh" : $"{energy:0.00} kWh", new() { Timeout = 3000 });
         });
 
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Kitchen" })).ToBeVisibleAsync();
-        await Expect(_page.GetByText("Totals include Main Power Monitor")).ToBeVisibleAsync();
-        await ScreenshotAsync("home-desktop-light");
+        await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Electrical Panel" })).ToHaveCountAsync(0);
+        await Expect(_page.GetByText("switches are on. Your devices use")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Costs roughly")).ToBeVisibleAsync();
     }
 
     [Fact]
@@ -259,11 +54,19 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     {
         await SignInAsync("/devices");
 
+        var meter = _page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = Meter });
+        await Expect(meter).ToContainTextAsync("W");
+        await Expect(meter.GetByRole(AriaRole.Switch)).ToHaveCountAsync(0);
+        await _page.GetByLabel("State", new() { Exact = true }).SelectOptionAsync("On");
+        await Expect(meter).ToHaveCountAsync(0);
+        await _page.GetByLabel("State", new() { Exact = true }).SelectOptionAsync("");
+
         await _page.GetByLabel("Search").FillAsync("kitchen");
         await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(1);
         await _page.GetByLabel("Search").FillAsync("nothing like this");
         await Expect(_page.GetByText("No device matches")).ToBeVisibleAsync();
         await _page.GetByRole(AriaRole.Button, new() { Name = "Clear filters" }).ClickAsync();
+        await Expect(Heading("Devices")).ToBeFocusedAsync();
         await _page.GetByLabel("Room", new() { Exact = true }).SelectOptionAsync("Kitchen");
         await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(1);
 
@@ -281,7 +84,78 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await Expect(_page.GetByText("Energy in the last 24 hours")).ToBeVisibleAsync();
         await SwitchLampAsync();
         await SwitchLampAsync();
-        await ScreenshotAsync("device-desktop-light");
+    }
+
+    [Fact]
+    public async Task Switch_TellsTheDeviceAndShowsWhenItCannot()
+    {
+        await _fixture.WaitUntilTheApiIsAtTheBrokerAsync();
+        await SignInAsync("/devices");
+        var lampSwitch = _page.GetByRole(AriaRole.Switch, new() { Name = Lamp });
+        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "true");
+        _fixture.Commands.Clear();
+
+        await PressAsync(lampSwitch, expected: false);
+        await PressAsync(lampSwitch, expected: true);
+        LampCommands().Should().Equal("off", "on");
+
+        await _fixture.StopBrokerAsync();
+        try
+        {
+            await PressAsync(lampSwitch, expected: true);
+            await Expect(_page.GetByRole(AriaRole.Alert)).ToHaveTextAsync(
+                $"The command for {Lamp} could not be sent. NexusHome has no working connection to your devices right now. Try again in a minute.");
+        }
+        finally
+        {
+            await _fixture.StartBrokerAsync();
+        }
+
+        (await LampIsActiveAsync()).Should().BeTrue();
+        LampCommands().Should().Equal("off", "on");
+    }
+
+    [Fact]
+    public async Task Switch_OnAnOldPageSendsWhatThePersonSaw()
+    {
+        await _fixture.WaitUntilTheApiIsAtTheBrokerAsync();
+        await SignInAsync("/devices");
+        var otherPage = await _context.NewPageAsync();
+        await otherPage.GotoAsync("/devices");
+        var switches = new[] { _page, otherPage }.Select(page => page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToList();
+        foreach (var shown in switches)
+        {
+            await Expect(shown).ToHaveAttributeAsync("aria-checked", "true");
+        }
+
+        _fixture.Commands.Clear();
+        foreach (var shown in switches)
+        {
+            await PressAsync(shown, expected: false);
+        }
+
+        (await LampIsActiveAsync()).Should().BeFalse();
+        LampCommands().Should().Equal("off", "off");
+        await PressAsync(switches[0], expected: true);
+    }
+
+    [Fact]
+    public async Task ManyStatusUpdates_LoadTheDevicesOnce()
+    {
+        var connecting = ConnectionToAsync("deviceStatus");
+        await SignInAsync("/devices");
+        await Expect(_page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToBeVisibleAsync();
+        var connection = await connecting;
+        var loads = 0;
+        _page.Request += (_, request) => loads += request.Url.EndsWith("/api/Device") ? 1 : 0;
+
+        for (var i = 0; i < 20; i++)
+        {
+            connection.Send("""{"type":1,"target":"ReceiveStatusUpdate","arguments":["smart-light-01","online"]}""" + "\u001e");
+        }
+
+        await _page.WaitForTimeoutAsync(5000);
+        loads.Should().Be(1);
     }
 
     [Fact]
@@ -291,14 +165,14 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         var lampSwitch = _page.GetByRole(AriaRole.Switch, new() { Name = Lamp });
         await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "true");
         var answer = new TaskCompletionSource<RouteFulfillOptions>();
-        await _page.RouteAsync("**/toggle", async route => await route.FulfillAsync(await answer.Task));
+        await _page.RouteAsync("**/toggle*", async route => await route.FulfillAsync(await answer.Task));
 
         await lampSwitch.PressAsync("Space");
         await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "false");
         await Expect(lampSwitch).ToBeDisabledAsync();
-        answer.SetResult(new() { Status = 503, ContentType = "application/json", Body = """{ "error": "No MQTT broker is connected" }""" });
+        answer.SetResult(new() { Status = 503, ContentType = "application/json", Body = """{ "error": "The connection is down" }""" });
 
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToHaveTextAsync($"The command for {Lamp} could not be sent. No MQTT broker is connected.");
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToHaveTextAsync($"The command for {Lamp} could not be sent. The connection is down.");
         await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "true");
         await Expect(lampSwitch).ToBeEnabledAsync();
         await Expect(lampSwitch).ToBeFocusedAsync();
@@ -317,6 +191,17 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     public async Task AddedDevice_IsStoredOfflineAndCannotBeAddedTwice()
     {
         var id = $"hall-lamp-{Guid.NewGuid():N}";
+        // As many as Home names, so that the new one is missing there if it does not come first.
+        var older = Enumerable.Range(1, 5).Select(_ => $"older-lamp-{Guid.NewGuid():N}").ToList();
+        using var client = await _fixture.SignedInHttpClientAsync();
+        foreach (var other in older)
+        {
+            (await client.PostAsJsonAsync("/api/v1/SmartDevices", new
+            {
+                uniqueDeviceIdentifier = other, deviceFriendlyName = "Older lamp", deviceType = 1, manufacturerName = "Acme", modelNumber = ""
+            })).EnsureSuccessStatusCode();
+        }
+
         await SignInAsync("/devices");
 
         await _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" }).ClickAsync();
@@ -327,11 +212,14 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
 
         await Expect(Heading("Hall lamp")).ToBeVisibleAsync();
-        await Expect(_page.GetByText("No readings in the last 24 hours")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Has not reported yet")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Waiting for the first report")).ToBeVisibleAsync();
 
         await GoToAsync("Home");
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Hall lamp" }).First).ToBeVisibleAsync();
         await Expect(_page.GetByRole(AriaRole.Heading, new() { Name = "Needs attention" })).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Has not reported yet").First).ToBeVisibleAsync();
+        await Expect(_page.GetByText("last seen just now")).ToHaveCountAsync(0);
 
         await GoToAsync("Devices");
         await _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" }).ClickAsync();
@@ -339,6 +227,47 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
         await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("already exists");
         await Expect(_page.GetByLabel("Name", new() { Exact = true })).ToHaveValueAsync("Second lamp");
+
+        foreach (var other in older)
+        {
+            (await client.DeleteAsync($"/api/v1/SmartDevices/{other}")).EnsureSuccessStatusCode();
+        }
+    }
+
+    [Fact]
+    public async Task NewDevice_IsConnectedWithTheExampleOnItsPage()
+    {
+        var id = $"attic-lamp-{Guid.NewGuid():N}";
+        await _context.GrantPermissionsAsync(["clipboard-read", "clipboard-write"]);
+        var connecting = ConnectionToAsync("deviceStatus");
+        await SignInAsync("/devices/new");
+        await FillDeviceAsync("Attic lamp", id);
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
+
+        await Expect(_page.GetByText("Waiting for the first report")).ToBeVisibleAsync();
+        await Expect(_page.GetByText($"{_fixture.Address}/api/Device/telemetry", new() { Exact = true })).ToBeVisibleAsync();
+        (await CopyAsync("the topic")).Should().Be($"nexushome/devices/{id}/telemetry");
+        (await CopyAsync("the message")).Should().Be("""{"powerConsumption": 40}""");
+
+        using var client = await _fixture.SignedInHttpClientAsync();
+        var example = (await CopyAsync("the example")).Replace("TOKEN", client.DefaultRequestHeaders.Authorization!.Parameter);
+        using (var shell = Process.Start("bash", ["-c", $"{example} --silent --fail"]))
+        {
+            await shell.WaitForExitAsync();
+            shell.ExitCode.Should().Be(0, "the example must work as it is, with a token");
+        }
+
+        (await connecting).Send($$"""{"type":1,"target":"ReceiveStatusUpdate","arguments":["{{id}}","online"]}""" + "\u001e");
+        await Expect(_page.GetByText("40 W", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Waiting for the first report")).ToHaveCountAsync(0);
+
+        async Task<string> CopyAsync(string what)
+        {
+            var button = _page.GetByRole(AriaRole.Button, new() { Name = $"Copy {what}", Exact = true });
+            await button.ClickAsync();
+            await Expect(_page.Locator(".copy").Filter(new() { Has = button }).GetByRole(AriaRole.Status)).ToHaveTextAsync("Copied");
+            return await _page.EvaluateAsync<string>("() => navigator.clipboard.readText()");
+        }
     }
 
     [Fact]
@@ -351,14 +280,15 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByLabel("To", new() { Exact = true }).FillAsync("2024-12-31");
         await _page.GetByRole(AriaRole.Button, new() { Name = "Show", Exact = true }).ClickAsync();
 
-        // Seven demo days: 24 h * (150 + 12 + 50 + 1200 W) + 4 devices * 138 Wh = 34.44 kWh a day.
-        await Expect(_page.GetByTestId("energy-total")).ToHaveTextAsync("241.08 kWh");
-        await Expect(_page.GetByTestId("energy-cost")).ToHaveTextAsync("28.93");
+        // Seven demo days: 24 h * (150 + 12 + 50 W) + 3 devices * 138 Wh = 5.502 kWh a day, and the meter 24 h * 1200 W + 138 Wh.
+        await Expect(_page.GetByTestId("energy-total")).ToHaveTextAsync("38.51 kWh");
+        await Expect(_page.GetByTestId("energy-cost")).ToHaveTextAsync("4.62");
+        await Expect(_page.GetByText("A rough estimate without a currency")).ToBeVisibleAsync();
         await Expect(_page.GetByRole(AriaRole.Img, new() { Name = "Energy per day" })).ToBeVisibleAsync();
         await _page.GetByText("Show as a table").ClickAsync();
         await Expect(_page.GetByRole(AriaRole.Table).GetByRole(AriaRole.Row)).ToHaveCountAsync(8);
-        await Expect(_page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = "Main Power Monitor" })).ToContainTextAsync("84%");
-        await ScreenshotAsync("energy-desktop-light");
+        await Expect(_page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = "Living Room Thermostat" })).ToContainTextAsync("68%");
+        await Expect(_page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = Meter })).ToHaveTextAsync($"{Meter}202.57 kWh");
 
         await _page.RouteAsync("**/api/Energy/forecast*", route => route.FulfillAsync(new()
         {
@@ -378,18 +308,35 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     [Fact]
     public async Task Rules_CanBeCreatedChangedAndDeleted()
     {
-        var name = $"Bedtime {Guid.NewGuid():N}"[..20];
-        await SignInAsync("/automation");
-        await Expect(_page.GetByText("Rules are saved, but NexusHome does not run them yet")).ToBeVisibleAsync();
+        var name = $"Laundry {Guid.NewGuid():N}"[..20];
+        var deviceId = $"washer-{Guid.NewGuid():N}";
+        await SignInAsync("/devices/new");
+        await FillDeviceAsync("Washing machine", deviceId);
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
+        await Expect(Heading("Washing machine")).ToBeVisibleAsync();
+        await GoToAsync("Rules");
 
         await _page.GetByRole(AriaRole.Button, new() { Name = "Add a rule" }).ClickAsync();
+        var save = _page.GetByRole(AriaRole.Button, new() { Name = "Save rule" });
+        await save.ClickAsync();
+        foreach (var missing in new[] { "Enter a name", "Choose a device.", "Enter how many watts", "Enter how many minutes" })
+        {
+            await Expect(_page.GetByText(missing)).ToBeVisibleAsync();
+        }
+
         await _page.GetByLabel("Name", new() { Exact = true }).FillAsync(name);
-        await _page.GetByLabel("When").FillAsync("Time == 22:30");
-        await _page.GetByLabel("Do this").FillAsync("TurnOff Lights");
-        await _page.GetByRole(AriaRole.Button, new() { Name = "Save rule" }).ClickAsync();
+        await _page.GetByLabel("Device", new() { Exact = true }).SelectOptionAsync(LampId);
+        await _page.GetByLabel("Watts").FillAsync("5");
+        await _page.GetByLabel("For this many minutes").FillAsync("10");
+        await save.ClickAsync();
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("The rule was not saved. smart-light-01 is a demo device");
+        await _page.GetByLabel("Device", new() { Exact = true }).SelectOptionAsync(deviceId);
+        await save.ClickAsync();
+        await Expect(_page.GetByText($"Rule \"{name}\" is saved.")).ToBeVisibleAsync();
 
         var rule = _page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = name });
-        await Expect(rule).ToContainTextAsync("When Time is 22:30, TurnOff Lights");
+        await Expect(rule).ToContainTextAsync("Alerts you when Washing machine uses less than 5 W for 10 minutes");
+        await Expect(rule).Not.ToContainTextAsync("Does not run");
         var ruleSwitch = rule.GetByRole(AriaRole.Switch);
         await Expect(ruleSwitch).ToHaveAttributeAsync("aria-checked", "true");
         await ruleSwitch.ClickAsync();
@@ -400,14 +347,41 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         (await RuleAsync(name))!.Value.GetProperty("isEnabled").GetBoolean().Should().BeTrue();
 
         await rule.GetByRole(AriaRole.Button, new() { Name = "Edit" }).ClickAsync();
-        await _page.GetByLabel("When").FillAsync("Time == 23:00");
-        await _page.GetByRole(AriaRole.Button, new() { Name = "Save rule" }).ClickAsync();
-        await Expect(rule).ToContainTextAsync("When Time is 23:00");
-        (await RuleAsync(name))!.Value.GetProperty("triggerCondition").GetString().Should().Be("Time == 23:00");
+        await Expect(_page.GetByLabel("Device", new() { Exact = true })).ToHaveValueAsync(deviceId);
+        await _page.GetByLabel("Alert me when it uses").SelectOptionAsync(new SelectOptionValue { Label = "more than" });
+        await _page.GetByLabel("Watts").FillAsync("2000.5");
+        await _page.GetByLabel("For this many minutes").FillAsync("1");
+        await save.ClickAsync();
+        await Expect(rule).ToContainTextAsync("Alerts you when Washing machine uses more than 2000.5 W for 1 minute");
+        var trigger = (await RuleAsync(name))!.Value.GetProperty("trigger");
+        trigger.GetProperty("deviceId").GetString().Should().Be(deviceId);
+        trigger.GetProperty("comparison").GetString().Should().Be("above");
+        trigger.GetProperty("watts").GetDecimal().Should().Be(2000.5m);
+        trigger.GetProperty("minutes").GetInt32().Should().Be(1);
         await ScreenshotAsync("rules-desktop-light");
 
         await rule.GetByRole(AriaRole.Button, new() { Name = "Delete" }).ClickAsync();
+        await rule.GetByRole(AriaRole.Button, new() { Name = "Keep" }).ClickAsync();
+        await Expect(rule.GetByRole(AriaRole.Button, new() { Name = "Delete" })).ToBeFocusedAsync();
+        await rule.GetByRole(AriaRole.Button, new() { Name = "Delete" }).ClickAsync();
         await rule.GetByRole(AriaRole.Button, new() { Name = "Delete rule" }).ClickAsync();
+        await Expect(_page.GetByText($"Rule \"{name}\" is deleted.")).ToBeVisibleAsync();
+        await Expect(rule).ToHaveCountAsync(0);
+        (await RuleAsync(name)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task OldTextRule_DoesNotRunAndCanBeDeleted()
+    {
+        const string name = "Energy Saving Mode";
+        await SignInAsync("/automation");
+
+        var rule = _page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = name });
+        await Expect(rule).ToContainTextAsync("Does not run");
+        await Expect(rule.GetByRole(AriaRole.Switch)).ToHaveCountAsync(0);
+        await rule.GetByRole(AriaRole.Button, new() { Name = "Delete" }).ClickAsync();
+        await rule.GetByRole(AriaRole.Button, new() { Name = "Delete rule" }).ClickAsync();
+
         await Expect(rule).ToHaveCountAsync(0);
         (await RuleAsync(name)).Should().BeNull();
     }
@@ -416,20 +390,21 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     public async Task Alerts_CanBeReadAndMarkedAsSeen()
     {
         await _fixture.RemoveAlertsAsync();
-        await _fixture.AddAlertAsync(Lamp, "The lamp went quiet.");
+        var raised = DateTime.UtcNow;
+        var text = StoppedReporting(raised);
+        await _fixture.AddAlertAsync(Lamp, raised);
         await SignInAsync("/");
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Alerts 1 open", Exact = true })).ToBeVisibleAsync();
 
         await GoToAsync("Alerts");
-        await Expect(_page.GetByText("The lamp went quiet.")).ToBeVisibleAsync();
+        await Expect(_page.GetByText(text)).ToBeVisibleAsync();
         await Expect(_page.GetByText("Warning, raised just now")).ToBeVisibleAsync();
-        await ScreenshotAsync("alerts-desktop-light");
         var markAsSeen = _page.GetByRole(AriaRole.Button, new() { Name = $"Mark as seen: {Lamp}" });
 
         await _page.RouteAsync("**/acknowledge", route => route.FulfillAsync(new() { Status = 500 }), new() { Times = 1 });
         await markAsSeen.ClickAsync();
         await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("was not marked as seen");
-        await Expect(_page.GetByText("The lamp went quiet.")).ToBeVisibleAsync();
+        await Expect(_page.GetByText(text)).ToBeVisibleAsync();
 
         await markAsSeen.ClickAsync();
         await Expect(_page.GetByText("No open alerts")).ToBeVisibleAsync();
@@ -443,115 +418,97 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await Expect(Heading(Lamp)).ToBeVisibleAsync();
     }
 
+    [Fact]
+    public async Task AlertOfARule_SaysWhatTheRuleFound()
+    {
+        const string message = "Laundry: Kitchen Smart Light used less than 5 W for 10 minutes.";
+        await _fixture.RemoveAlertsAsync();
+        await _fixture.AddAlertAsync(Lamp, ruleMessage: message);
+
+        await SignInAsync("/alerts");
+
+        await Expect(_page.GetByText(message)).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Stopped reporting")).ToHaveCountAsync(0);
+    }
+
     // The connection is the real one. Only the message is sent by the test, in the API's own words:
     // OfflineAlertTests covers that the API sends it.
     [Fact]
     public async Task NewAlert_IsShownOnceAndAnnouncedAndNoneIsMissedWhileDisconnected()
     {
         await _fixture.RemoveAlertsAsync();
-        var connected = new TaskCompletionSource<IWebSocketRoute>();
-        await _page.RouteWebSocketAsync(new Regex("/hubs/notifications"), socket =>
-            socket.ConnectToServer().OnMessage(message =>
-            {
-                // The server's first message completes the handshake.
-                socket.Send(message.Text!);
-                connected.TrySetResult(socket);
-            }));
+        var connecting = ConnectionToAsync("notifications");
         await SignInAsync("/alerts");
         await Expect(_page.GetByText("No open alerts")).ToBeVisibleAsync();
-        var connection = await connected.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var connection = await connecting;
 
-        await _fixture.AddAlertAsync(Lamp, "The lamp went quiet.");
+        var raised = DateTime.UtcNow;
+        await _fixture.AddAlertAsync(Lamp, raised);
         using var client = await _fixture.SignedInHttpClientAsync();
         var alerts = await client.GetFromJsonAsync<JsonElement>("/api/v1/Alerts?acknowledged=false");
         connection.Send($$"""{"type":1,"target":"ReceiveDeviceAlert","arguments":{{alerts.GetProperty("items").GetRawText()}}}""" + "\u001e");
 
-        await Expect(_page.GetByText("New alert: The lamp went quiet.")).ToHaveAttributeAsync("role", "status");
+        await Expect(_page.GetByText(new Regex($"^New alert about {Lamp}: {StoppedReporting(raised)}"))).ToHaveAttributeAsync("role", "status");
         await Expect(_page.GetByRole(AriaRole.Button, new() { Name = "Mark as seen" })).ToHaveCountAsync(1);
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Alerts 1 open", Exact = true })).ToBeVisibleAsync();
 
-        await _fixture.AddAlertAsync(Lamp, "The lamp went quiet again.");
+        await _fixture.AddAlertAsync(Lamp);
         await connection.CloseAsync();
 
         await Expect(_page.GetByRole(AriaRole.Button, new() { Name = "Mark as seen" })).ToHaveCountAsync(2);
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Alerts 2 open", Exact = true })).ToBeVisibleAsync();
     }
 
-    [Fact]
-    public async Task StoppedApi_IsReportedAndThePageRecoversWithoutANewSignIn()
+    [Theory]
+    [InlineData(375)]
+    [InlineData(1280)]
+    public async Task NewHome_SaysWhatToDoNextOnEveryPage(int width)
     {
-        await SignInAsync("/");
-        await Expect(_page.GetByTestId("power-now")).ToBeVisibleAsync();
-
-        await _fixture.StopApiAsync();
-        try
+        foreach (var (address, nothing) in new[]
         {
-            await GoToAsync("Devices");
-            await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("NexusHome cannot be reached");
-            await Expect(_page.GetByText("No devices yet")).ToHaveCountAsync(0);
-            await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(0);
-            await ScreenshotAsync("devices-api-stopped");
-        }
-        finally
+            ("**/api/Device", "[]"),
+            ("**/api/Automation/rules", "[]"),
+            ("**/api/v1/Alerts*", """{ "items": [], "totalCount": 0, "pageNumber": 1, "pageSize": 50 }"""),
+            ("**/api/Energy/cost*", """{ "averageCostPerKwh": 0.12, "dailyCosts": [] }"""),
+            ("**/api/Energy/consumption*", """{ "deviceBreakdown": [] }""")
+        })
         {
-            await _fixture.StartApiAsync();
+            await _page.RouteAsync(address, route => route.FulfillAsync(new() { ContentType = "application/json", Body = nothing }));
         }
 
-        // Development signs with a new random key after a restart, so the API refuses the old access token.
-        await _page.GetByRole(AriaRole.Button, new() { Name = "Try again" }).ClickAsync();
-        await Expect(_page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToBeVisibleAsync();
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
-    }
-
-    [Fact]
-    public async Task ExpiredSession_AsksToSignInAndReturnsToThePage()
-    {
-        await SignInAsync("/automation");
-        await Expect(_page.GetByText("Evening Lights On")).ToBeVisibleAsync();
-
-        // Without the cookie nothing can replace the access token, which the restarted API refuses.
-        await _context.ClearCookiesAsync();
-        await _fixture.StopApiAsync();
-        await _fixture.StartApiAsync();
-        await GoToAsync("Energy");
-
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Your session has ended");
-        await ScreenshotAsync("session-ended");
-        await SubmitSignInAsync();
-        await Expect(Heading("Energy")).ToBeVisibleAsync();
-        await Expect(_page.GetByTestId("energy-total")).ToBeVisibleAsync();
-    }
-
-    [Fact]
-    public async Task Theme_FollowsTheSystemUntilOneIsChosenAndIsRemembered()
-    {
-        await _context.DisposeAsync();
-        await OpenBrowserAsync(1280, 800, ColorScheme.Dark);
+        await _page.SetViewportSizeAsync(width, 800);
         await SignInAsync("/");
-        (await ThemeAsync()).Should().Be("dark");
 
-        await _page.GetByLabel("Theme").SelectOptionAsync("light");
-        (await ThemeAsync()).Should().Be("light");
-
-        await _page.ReloadAsync();
-        await Expect(_page.GetByLabel("Theme")).ToHaveValueAsync("light");
-        (await ThemeAsync()).Should().Be("light");
+        foreach (var (link, text, next) in new[]
+        {
+            ("Home", "No devices yet", _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" })),
+            ("Devices", "No devices yet", _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" })),
+            ("Energy", "No readings in this period", _page.GetByLabel("Period")),
+            ("Rules", "No rules yet", _page.GetByRole(AriaRole.Button, new() { Name = "Add a rule" })),
+            ("Alerts", "No open alerts", _page.GetByLabel("Show", new() { Exact = true }))
+        })
+        {
+            await GoToAsync(link);
+            await Expect(_page.GetByText(text)).ToBeVisibleAsync();
+            await Expect(next).ToBeVisibleAsync();
+            await CheckPageAsync($"empty {link}");
+        }
     }
 
     [Theory]
-    [InlineData(320, ColorScheme.Light)]
-    [InlineData(375, ColorScheme.Dark)]
-    [InlineData(1280, ColorScheme.Dark)]
-    public async Task EveryPage_FitsTheScreenAndIsAccessible(int width, ColorScheme colors)
+    [InlineData(320)]
+    [InlineData(375)]
+    // A screen of 1280 px at 200% zoom.
+    [InlineData(640)]
+    [InlineData(1280)]
+    public async Task EveryPage_FitsTheScreenAndIsAccessible(int width)
     {
         await _fixture.RemoveAlertsAsync();
-        await _fixture.AddAlertAsync(Lamp, "The lamp went quiet.");
-        await _context.DisposeAsync();
-        await OpenBrowserAsync(width, 800, colors);
-        var name = $"{width}-{colors}".ToLowerInvariant();
+        await _fixture.AddAlertAsync(Lamp, new DateTime(2026, 1, 3, 5, 43, 0, DateTimeKind.Utc));
+        await _page.SetViewportSizeAsync(width, 800);
         await OpenAsync("/");
         await Expect(Heading("Sign in")).ToBeVisibleAsync();
-        await CheckPageAsync("sign-in");
+        await CheckPageAsync("sign in");
         await SubmitSignInAsync();
 
         foreach (var (link, ready) in new[]
@@ -559,14 +516,13 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
             ("Home", _page.GetByTestId("power-now")),
             ("Devices", _page.GetByRole(AriaRole.Switch, new() { Name = Lamp })),
             ("Energy", _page.GetByTestId("energy-total")),
-            ("Alerts", _page.GetByText("The lamp went quiet.")),
+            ("Alerts", _page.GetByText("Stopped reporting on 3 Jan 2026 at 11:13")),
             ("Rules", _page.GetByText("Evening Lights On"))
         })
         {
             await GoToAsync(link);
             await Expect(ready).ToBeVisibleAsync();
             await CheckPageAsync(link);
-            await ScreenshotAsync($"{link}-{name}".ToLowerInvariant());
         }
 
         await _page.GetByRole(AriaRole.Button, new() { Name = "Add a rule" }).ClickAsync();
@@ -575,6 +531,10 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" }).ClickAsync();
         await Expect(Heading("Add a device")).ToBeVisibleAsync();
         await CheckPageAsync("add a device");
+        await FillDeviceAsync("Cellar lamp", $"cellar-lamp-{Guid.NewGuid():N}");
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
+        await Expect(_page.GetByText("Waiting for the first report")).ToBeVisibleAsync();
+        await CheckPageAsync("new device");
         await GoToAsync("Devices");
         await _page.GetByRole(AriaRole.Link, new() { Name = Lamp }).ClickAsync();
         await Expect(_page.GetByText("Energy in the last 24 hours")).ToBeVisibleAsync();
@@ -582,130 +542,142 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByRole(AriaRole.Link, new() { Name = "Account" }).ClickAsync();
         await Expect(Heading("Account")).ToBeVisibleAsync();
         await CheckPageAsync("account");
+        await _page.GetByRole(AriaRole.Link, new() { Name = "Accounts of your household" }).ClickAsync();
+        await Expect(_page.GetByText("Administrator, this is you")).ToBeVisibleAsync();
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add a person" }).ClickAsync();
+        await CheckPageAsync("household");
+
+        var newcomer = await _fixture.AddUserAsync(TemporaryPassword);
+        await _page.GetByRole(AriaRole.Link, new() { Name = "Account", Exact = true }).ClickAsync();
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
+        await SubmitSignInAsync(TemporaryPassword, newcomer);
+        await Expect(Heading("Choose your own password")).ToBeVisibleAsync();
+        await CheckPageAsync("first password");
     }
 
     // A check of our own instead of the axe-core package. It covers what the design can break
-    // unnoticed: contrast in both themes, names, touch targets, headings, landmarks and overflow.
+    // unnoticed: contrast in both themes, names, touch targets, headings, landmarks, overflow,
+    // broken words, words that only an administrator of servers knows, and use with a keyboard.
     private async Task CheckPageAsync(string page)
     {
-        var problems = await _page.EvaluateAsync<string[]>(
+        foreach (var theme in new[] { "light", "dark" })
+        {
+            await _page.EmulateMediaAsync(new() { ColorScheme = theme == "dark" ? ColorScheme.Dark : ColorScheme.Light });
+            await Expect(_page.Locator("html")).ToHaveAttributeAsync("data-theme", theme);
+            await ScreenshotAsync($"{page}-{_page.ViewportSize!.Width}-{theme}".ToLowerInvariant());
+            var problems = await _page.EvaluateAsync<string[]>(
+                """
+                () => {
+                  const problems = [];
+                  const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
+                  const context = canvas.getContext('2d', { willReadFrequently: true });
+                  const rgba = color => {
+                    context.clearRect(0, 0, 1, 1);
+                    context.fillStyle = color;
+                    context.fillRect(0, 0, 1, 1);
+                    return [...context.getImageData(0, 0, 1, 1).data];
+                  };
+                  const luminance = ([r, g, b]) => [r, g, b]
+                    .map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+                    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+                  const contrast = (a, b) => {
+                    const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+                    return (light + 0.05) / (dark + 0.05);
+                  };
+                  const background = element => {
+                    for (let e = element; e; e = e.parentElement) {
+                      const color = rgba(getComputedStyle(e).backgroundColor);
+                      if (color[3] === 255) return color;
+                      if (color[3] > 0) problems.push(`see-through background on ${label(e)}`);
+                    }
+                    return [255, 255, 255, 255];
+                  };
+                  const label = e => `${e.tagName.toLowerCase()}.${e.getAttribute('class') ?? ''} "${(e.innerText ?? e.id ?? '').trim().slice(0, 30)}"`;
+                  const shown = e => e.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) && e.getClientRects().length > 0;
+
+                  const texts = document.createTreeWalker(document.getElementById('app'), NodeFilter.SHOW_TEXT);
+                  for (let node; node = texts.nextNode();) {
+                    const element = node.parentElement;
+                    if (!node.data.trim() || !shown(element) || element.closest('[aria-hidden=true], option, title, :disabled')) continue;
+                    if (/\bUTC\b|broker/i.test(node.data)) problems.push(`jargon on ${label(element)}`);
+                    for (const word of element.closest('dd, code') ? [] : node.data.matchAll(/[^\s-]+/g)) {
+                      const range = document.createRange();
+                      range.setStart(node, word.index);
+                      range.setEnd(node, word.index + word[0].length);
+                      const lines = new Set([...range.getClientRects()].map(box => Math.round(box.top)));
+                      if (lines.size > 1) problems.push(`"${word[0]}" is broken on ${label(element)}`);
+                    }
+                    const style = getComputedStyle(element);
+                    const size = parseFloat(style.fontSize);
+                    const needed = size >= 24 || (size >= 18.66 && style.fontWeight >= 700) ? 3 : 4.5;
+                    const color = element instanceof SVGElement ? style.fill : style.color;
+                    const ratio = contrast(rgba(color), background(element));
+                    if (ratio < needed) problems.push(`contrast ${ratio.toFixed(2)} on ${label(element)}`);
+                  }
+
+                  for (const control of document.querySelectorAll('a[href], button, input, select, summary')) {
+                    if (!shown(control) || control.closest('.skip')) continue;
+                    const named = control.getAttribute('aria-label') || control.getAttribute('aria-labelledby')
+                      || control.innerText?.trim() && control.tagName !== 'SELECT' || control.labels?.length;
+                    if (!named) problems.push(`no name on ${label(control)}`);
+                    const box = control.getBoundingClientRect();
+                    if (box.height < 43.5 || box.width < 43.5) problems.push(`${Math.round(box.width)}x${Math.round(box.height)} target ${label(control)}`);
+                  }
+
+                  if (document.querySelectorAll('h1').length !== 1) problems.push('not exactly one h1');
+                  if (document.querySelectorAll('main').length !== 1) problems.push('not exactly one main');
+                  const ids = [...document.querySelectorAll('[id]')].map(e => e.id);
+                  ids.filter((id, i) => ids.indexOf(id) !== i).forEach(id => problems.push(`id ${id} is used twice`));
+                  if (document.documentElement.scrollWidth > innerWidth) problems.push(`page is ${document.documentElement.scrollWidth}px wide on a ${innerWidth}px screen`);
+                  return problems;
+                }
+                """);
+            problems.Should().BeEmpty("the {0} page must be usable by everyone in the {1} theme", page, theme);
+        }
+
+        var stops = await _page.EvaluateAsync<int>(
             """
             () => {
-              const problems = [];
-              const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
-              const context = canvas.getContext('2d', { willReadFrequently: true });
-              const rgba = color => {
-                context.clearRect(0, 0, 1, 1);
-                context.fillStyle = color;
-                context.fillRect(0, 0, 1, 1);
-                return [...context.getImageData(0, 0, 1, 1).data];
-              };
-              const luminance = ([r, g, b]) => [r, g, b]
-                .map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
-                .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
-              const contrast = (a, b) => {
-                const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-                return (light + 0.05) / (dark + 0.05);
-              };
-              const background = element => {
-                for (let e = element; e; e = e.parentElement) {
-                  const color = rgba(getComputedStyle(e).backgroundColor);
-                  if (color[3] === 255) return color;
-                  if (color[3] > 0) problems.push(`see-through background on ${label(e)}`);
-                }
-                return [255, 255, 255, 255];
-              };
-              const label = e => `${e.tagName.toLowerCase()}.${e.getAttribute('class') ?? ''} "${(e.innerText ?? e.id ?? '').trim().slice(0, 30)}"`;
-              const shown = e => e.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) && e.getClientRects().length > 0;
-
-              const texts = document.createTreeWalker(document.getElementById('app'), NodeFilter.SHOW_TEXT);
-              for (let node; node = texts.nextNode();) {
-                const element = node.parentElement;
-                if (!node.data.trim() || !shown(element) || element.closest('[aria-hidden=true], option, title, :disabled')) continue;
-                const style = getComputedStyle(element);
-                const size = parseFloat(style.fontSize);
-                const needed = size >= 24 || (size >= 18.66 && style.fontWeight >= 700) ? 3 : 4.5;
-                const color = element instanceof SVGElement ? style.fill : style.color;
-                const ratio = contrast(rgba(color), background(element));
-                if (ratio < needed) problems.push(`contrast ${ratio.toFixed(2)} on ${label(element)}`);
-              }
-
-              for (const control of document.querySelectorAll('a[href], button, input, select, summary')) {
-                if (!shown(control) || control.closest('.skip')) continue;
-                const named = control.getAttribute('aria-label') || control.getAttribute('aria-labelledby')
-                  || control.innerText?.trim() && control.tagName !== 'SELECT' || control.labels?.length;
-                if (!named) problems.push(`no name on ${label(control)}`);
-                const box = control.getBoundingClientRect();
-                if (box.height < 43.5 || box.width < 43.5) problems.push(`${Math.round(box.width)}x${Math.round(box.height)} target ${label(control)}`);
-              }
-
-              if (document.querySelectorAll('h1').length !== 1) problems.push('not exactly one h1');
-              if (document.querySelectorAll('main').length !== 1) problems.push('not exactly one main');
-              const ids = [...document.querySelectorAll('[id]')].map(e => e.id);
-              ids.filter((id, i) => ids.indexOf(id) !== i).forEach(id => problems.push(`id ${id} is used twice`));
-              if (document.documentElement.scrollWidth > innerWidth) problems.push(`page is ${document.documentElement.scrollWidth}px wide on a ${innerWidth}px screen`);
-              return problems;
+              window.stops = [...document.querySelectorAll('a[href], button, input, select, summary, [tabindex="0"]')]
+                .filter(e => e.checkVisibility({ checkVisibilityCSS: true }));
+              stops[0].focus();
+              return stops.length;
             }
             """);
-        problems.Should().BeEmpty("the {0} page must be usable by everyone", page);
-    }
-
-    private async Task OpenBrowserAsync(int width, int height, ColorScheme colors)
-    {
-        _context = await _fixture.Browser.NewContextAsync(new()
+        for (var stop = 1; stop < stops; stop++)
         {
-            BaseURL = _fixture.Address,
-            ColorScheme = colors,
-            Locale = "en-GB",
-            TimezoneId = "Asia/Kolkata",
-            ViewportSize = new() { Width = width, Height = height }
-        });
-        _context.SetDefaultTimeout(15_000);
-        _page = await _context.NewPageAsync();
+            await _page.Keyboard.PressAsync("Tab");
+            (await _page.EvaluateAsync<string>(
+                """
+                expected => {
+                  const e = document.activeElement;
+                  const box = e.getBoundingClientRect();
+                  const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+                  const style = getComputedStyle(e);
+                  const name = e.getAttribute('aria-label') ?? e.innerText ?? e.id;
+                  return e !== stops[expected] ? `goes to "${name}" instead of "${stops[expected].innerText || stops[expected].id}"`
+                    : style.outlineStyle === 'none' || parseFloat(style.outlineWidth) < 2 ? `does not show on "${name}"`
+                    : !e.contains(top) ? `is covered on "${name}"` : '';
+                }
+                """, stop)).Should().BeEmpty("the keyboard focus must be easy to follow on the {0} page", page);
+        }
     }
 
-    private async Task OpenAsync(string path)
+    private IEnumerable<string?> LampCommands() =>
+        _fixture.Commands.Where(sent => sent.Topic.Split('/').Contains(LampId)).Select(sent => sent.Command);
+
+    /// <summary>Call this before the page connects. The connection is the real one, and the test can add messages to it.</summary>
+    private async Task<IWebSocketRoute> ConnectionToAsync(string hub)
     {
-        var response = await _page.GotoAsync(path);
-        response!.Status.Should().Be(200, "the API serves the web client");
-    }
-
-    private async Task SignInAsync(string path)
-    {
-        await OpenAsync(path);
-        await SubmitSignInAsync();
-        await Expect(_page.GetByRole(AriaRole.Navigation)).ToBeVisibleAsync();
-    }
-
-    private async Task SubmitSignInAsync(string? password = null)
-    {
-        await _page.GetByLabel("User name").FillAsync("admin");
-        await _page.GetByLabel("Password").FillAsync(password ?? _fixture.Password);
-        await _page.GetByRole(AriaRole.Button, new() { Name = "Sign in" }).ClickAsync();
-    }
-
-    private async Task ChangePasswordAsync(string current, string replacement)
-    {
-        await _page.GetByLabel("Current password").FillAsync(current);
-        await _page.GetByLabel("New password", new() { Exact = true }).FillAsync(replacement);
-        await _page.GetByLabel("New password again").FillAsync(replacement);
-        await _page.GetByRole(AriaRole.Button, new() { Name = "Change password" }).ClickAsync();
-    }
-
-    // The API may refuse a command, for example without an MQTT broker. The page must agree with it either way.
-    private async Task SwitchLampAsync()
-    {
-        var before = await LampIsActiveAsync();
-        var lampSwitch = _page.GetByRole(AriaRole.Switch, new() { Name = Lamp });
-        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", before ? "true" : "false");
-
-        var response = await _page.RunAndWaitForResponseAsync(() => lampSwitch.ClickAsync(), "**/toggle");
-        await Expect(lampSwitch).ToBeEnabledAsync();
-
-        var after = await LampIsActiveAsync();
-        after.Should().Be(response.Ok ? !before : before);
-        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", after ? "true" : "false");
-        await Expect(_page.GetByText($"The command for {Lamp} could not be sent")).ToHaveCountAsync(response.Ok ? 0 : 1);
+        var connected = new TaskCompletionSource<IWebSocketRoute>();
+        await _page.RouteWebSocketAsync(new Regex($"/hubs/{hub}"), socket =>
+            socket.ConnectToServer().OnMessage(message =>
+            {
+                // The server's first message completes the handshake.
+                socket.Send(message.Text!);
+                connected.TrySetResult(socket);
+            }));
+        return await connected.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     private async Task FillDeviceAsync(string name, string id)
@@ -717,36 +689,8 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByLabel("Manufacturer").FillAsync("Acme");
     }
 
-    // Development has only one account, so the real answer gets another name.
-    private static async Task AnswerAsSomeoneElseAsync(IRoute route)
-    {
-        var answer = await route.FetchAsync();
-        await route.FulfillAsync(new()
-        {
-            Response = answer,
-            Body = Regex.Replace(await answer.TextAsync(), "\"username\":\"[^\"]*\"", "\"username\":\"someone-else\"")
-        });
-    }
-
-    // Not exact: the name of Alerts includes how many are open.
-    private Task GoToAsync(string page) =>
-        _page.GetByRole(AriaRole.Navigation).GetByRole(AriaRole.Link, new() { Name = page }).ClickAsync();
-
-    private ILocator Heading(string name) => _page.GetByRole(AriaRole.Heading, new() { Name = name, Level = 1, Exact = true });
-
-    private Task<string> ThemeAsync() => _page.EvaluateAsync<string>("() => document.documentElement.dataset.theme");
-
-    private async Task<int> DeviceCountAsync()
-    {
-        using var client = await _fixture.SignedInHttpClientAsync();
-        return (await client.GetFromJsonAsync<JsonElement[]>("/api/Device"))!.Length;
-    }
-
-    private async Task<bool> LampIsActiveAsync()
-    {
-        using var client = await _fixture.SignedInHttpClientAsync();
-        return (await client.GetFromJsonAsync<JsonElement>("/api/Device/smart-light-01")).GetProperty("isActive").GetBoolean();
-    }
+    // The browser runs in India. Not on the same day there, the text has a date too.
+    private static Regex StoppedReporting(DateTime utc) => new($"Stopped reporting .*at {utc.AddHours(5.5):HH:mm}");
 
     private async Task<JsonElement?> RuleAsync(string name)
     {
@@ -767,18 +711,6 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
             catch (PlaywrightException) when (attempt < 3)
             {
             }
-        }
-    }
-
-    private async Task ScreenshotAsync(string name)
-    {
-        if (Environment.GetEnvironmentVariable("SCREENSHOT_DIRECTORY") is { Length: > 0 } directory)
-        {
-            await _page.ScreenshotAsync(new()
-            {
-                Path = Path.Combine(directory, Regex.Replace(name, "[^a-z0-9-]", "-") + ".png"),
-                FullPage = true
-            });
         }
     }
 }
