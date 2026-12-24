@@ -394,6 +394,7 @@ public sealed class TelemetryIntervalTests
             await context.Database.EnsureCreatedAsync();
             await context.Database.ExecuteSqlRawAsync(
                 """
+                DROP TABLE "UserSessions";
                 DROP TABLE "EnergyConsumptions";
                 CREATE TABLE "EnergyConsumptions" (
                     "Id" INTEGER NOT NULL CONSTRAINT "PK_EnergyConsumptions" PRIMARY KEY AUTOINCREMENT,
