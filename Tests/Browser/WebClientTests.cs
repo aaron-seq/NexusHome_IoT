@@ -47,7 +47,6 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Electrical Panel" })).ToHaveCountAsync(0);
         await Expect(_page.GetByText("switches are on. Your devices use")).ToBeVisibleAsync();
         await Expect(_page.GetByText("Costs roughly")).ToBeVisibleAsync();
-        await ScreenshotAsync("home-desktop-light");
     }
 
     [Fact]
@@ -85,7 +84,6 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await Expect(_page.GetByText("Energy in the last 24 hours")).ToBeVisibleAsync();
         await SwitchLampAsync();
         await SwitchLampAsync();
-        await ScreenshotAsync("device-desktop-light");
     }
 
     [Fact]
@@ -193,6 +191,17 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
     public async Task AddedDevice_IsStoredOfflineAndCannotBeAddedTwice()
     {
         var id = $"hall-lamp-{Guid.NewGuid():N}";
+        // As many as Home names, so that the new one is missing there if it does not come first.
+        var older = Enumerable.Range(1, 5).Select(_ => $"older-lamp-{Guid.NewGuid():N}").ToList();
+        using var client = await _fixture.SignedInHttpClientAsync();
+        foreach (var other in older)
+        {
+            (await client.PostAsJsonAsync("/api/v1/SmartDevices", new
+            {
+                uniqueDeviceIdentifier = other, deviceFriendlyName = "Older lamp", deviceType = 1, manufacturerName = "Acme", modelNumber = ""
+            })).EnsureSuccessStatusCode();
+        }
+
         await SignInAsync("/devices");
 
         await _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" }).ClickAsync();
@@ -218,6 +227,11 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
         await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("already exists");
         await Expect(_page.GetByLabel("Name", new() { Exact = true })).ToHaveValueAsync("Second lamp");
+
+        foreach (var other in older)
+        {
+            (await client.DeleteAsync($"/api/v1/SmartDevices/{other}")).EnsureSuccessStatusCode();
+        }
     }
 
     [Fact]
@@ -234,7 +248,6 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await Expect(_page.GetByText($"{_fixture.Address}/api/Device/telemetry", new() { Exact = true })).ToBeVisibleAsync();
         (await CopyAsync("the topic")).Should().Be($"nexushome/devices/{id}/telemetry");
         (await CopyAsync("the message")).Should().Be("""{"powerConsumption": 40}""");
-        await ScreenshotAsync("device-waiting-desktop-light");
 
         using var client = await _fixture.SignedInHttpClientAsync();
         var example = (await CopyAsync("the example")).Replace("TOKEN", client.DefaultRequestHeaders.Authorization!.Parameter);
@@ -276,7 +289,6 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await Expect(_page.GetByRole(AriaRole.Table).GetByRole(AriaRole.Row)).ToHaveCountAsync(8);
         await Expect(_page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = "Living Room Thermostat" })).ToContainTextAsync("68%");
         await Expect(_page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = Meter })).ToHaveTextAsync($"{Meter}202.57 kWh");
-        await ScreenshotAsync("energy-desktop-light");
 
         await _page.RouteAsync("**/api/Energy/forecast*", route => route.FulfillAsync(new()
         {
@@ -385,7 +397,6 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await GoToAsync("Alerts");
         await Expect(_page.GetByText(text)).ToBeVisibleAsync();
         await Expect(_page.GetByText("Warning, raised just now")).ToBeVisibleAsync();
-        await ScreenshotAsync("alerts-desktop-light");
         var markAsSeen = _page.GetByRole(AriaRole.Button, new() { Name = $"Mark as seen: {Lamp}" });
 
         await _page.RouteAsync("**/acknowledge", route => route.FulfillAsync(new() { Status = 500 }), new() { Times = 1 });
@@ -447,21 +458,55 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
     }
 
     [Theory]
-    [InlineData(320, ColorScheme.Light)]
-    [InlineData(375, ColorScheme.Dark)]
+    [InlineData(375)]
+    [InlineData(1280)]
+    public async Task NewHome_SaysWhatToDoNextOnEveryPage(int width)
+    {
+        foreach (var (address, nothing) in new[]
+        {
+            ("**/api/Device", "[]"),
+            ("**/api/Automation/rules", "[]"),
+            ("**/api/v1/Alerts*", """{ "items": [], "totalCount": 0, "pageNumber": 1, "pageSize": 50 }"""),
+            ("**/api/Energy/cost*", """{ "averageCostPerKwh": 0.12, "dailyCosts": [] }"""),
+            ("**/api/Energy/consumption*", """{ "deviceBreakdown": [] }""")
+        })
+        {
+            await _page.RouteAsync(address, route => route.FulfillAsync(new() { ContentType = "application/json", Body = nothing }));
+        }
+
+        await _page.SetViewportSizeAsync(width, 800);
+        await SignInAsync("/");
+
+        foreach (var (link, text, next) in new[]
+        {
+            ("Home", "No devices yet", _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" })),
+            ("Devices", "No devices yet", _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" })),
+            ("Energy", "No readings in this period", _page.GetByLabel("Period")),
+            ("Rules", "No rules yet", _page.GetByRole(AriaRole.Button, new() { Name = "Add a rule" })),
+            ("Alerts", "No open alerts", _page.GetByLabel("Show", new() { Exact = true }))
+        })
+        {
+            await GoToAsync(link);
+            await Expect(_page.GetByText(text)).ToBeVisibleAsync();
+            await Expect(next).ToBeVisibleAsync();
+            await CheckPageAsync($"empty {link}");
+        }
+    }
+
+    [Theory]
+    [InlineData(320)]
+    [InlineData(375)]
     // A screen of 1280 px at 200% zoom.
-    [InlineData(640, ColorScheme.Light)]
-    [InlineData(1280, ColorScheme.Dark)]
-    public async Task EveryPage_FitsTheScreenAndIsAccessible(int width, ColorScheme colors)
+    [InlineData(640)]
+    [InlineData(1280)]
+    public async Task EveryPage_FitsTheScreenAndIsAccessible(int width)
     {
         await _fixture.RemoveAlertsAsync();
         await _fixture.AddAlertAsync(Lamp, new DateTime(2026, 1, 3, 5, 43, 0, DateTimeKind.Utc));
-        await _context.DisposeAsync();
-        await OpenBrowserAsync(width, 800, colors);
-        var name = $"{width}-{colors}".ToLowerInvariant();
+        await _page.SetViewportSizeAsync(width, 800);
         await OpenAsync("/");
         await Expect(Heading("Sign in")).ToBeVisibleAsync();
-        await CheckPageAsync("sign-in");
+        await CheckPageAsync("sign in");
         await SubmitSignInAsync();
 
         foreach (var (link, ready) in new[]
@@ -475,7 +520,6 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         {
             await GoToAsync(link);
             await Expect(ready).ToBeVisibleAsync();
-            await ScreenshotAsync($"{link}-{name}".ToLowerInvariant());
             await CheckPageAsync(link);
         }
 
@@ -488,21 +532,17 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await FillDeviceAsync("Cellar lamp", $"cellar-lamp-{Guid.NewGuid():N}");
         await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
         await Expect(_page.GetByText("Waiting for the first report")).ToBeVisibleAsync();
-        await ScreenshotAsync($"device-waiting-{name}");
         await CheckPageAsync("new device");
         await GoToAsync("Devices");
         await _page.GetByRole(AriaRole.Link, new() { Name = Lamp }).ClickAsync();
         await Expect(_page.GetByText("Energy in the last 24 hours")).ToBeVisibleAsync();
-        await ScreenshotAsync($"device-{name}");
         await CheckPageAsync("device");
         await _page.GetByRole(AriaRole.Link, new() { Name = "Account" }).ClickAsync();
         await Expect(Heading("Account")).ToBeVisibleAsync();
-        await ScreenshotAsync($"account-{name}");
         await CheckPageAsync("account");
         await _page.GetByRole(AriaRole.Link, new() { Name = "Accounts of your household" }).ClickAsync();
         await Expect(_page.GetByText("Administrator, this is you")).ToBeVisibleAsync();
         await _page.GetByRole(AriaRole.Button, new() { Name = "Add a person" }).ClickAsync();
-        await ScreenshotAsync($"household-{name}");
         await CheckPageAsync("household");
 
         var newcomer = await _fixture.AddUserAsync(TemporaryPassword);
@@ -510,7 +550,6 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await _page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
         await SubmitSignInAsync(TemporaryPassword, newcomer);
         await Expect(Heading("Choose your own password")).ToBeVisibleAsync();
-        await ScreenshotAsync($"first-password-{name}");
         await CheckPageAsync("first password");
     }
 
@@ -519,74 +558,80 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
     // broken words, words that only an administrator of servers knows, and use with a keyboard.
     private async Task CheckPageAsync(string page)
     {
-        var problems = await _page.EvaluateAsync<string[]>(
-            """
-            () => {
-              const problems = [];
-              const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
-              const context = canvas.getContext('2d', { willReadFrequently: true });
-              const rgba = color => {
-                context.clearRect(0, 0, 1, 1);
-                context.fillStyle = color;
-                context.fillRect(0, 0, 1, 1);
-                return [...context.getImageData(0, 0, 1, 1).data];
-              };
-              const luminance = ([r, g, b]) => [r, g, b]
-                .map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
-                .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
-              const contrast = (a, b) => {
-                const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-                return (light + 0.05) / (dark + 0.05);
-              };
-              const background = element => {
-                for (let e = element; e; e = e.parentElement) {
-                  const color = rgba(getComputedStyle(e).backgroundColor);
-                  if (color[3] === 255) return color;
-                  if (color[3] > 0) problems.push(`see-through background on ${label(e)}`);
+        foreach (var theme in new[] { "light", "dark" })
+        {
+            await _page.EmulateMediaAsync(new() { ColorScheme = theme == "dark" ? ColorScheme.Dark : ColorScheme.Light });
+            await Expect(_page.Locator("html")).ToHaveAttributeAsync("data-theme", theme);
+            await ScreenshotAsync($"{page}-{_page.ViewportSize!.Width}-{theme}".ToLowerInvariant());
+            var problems = await _page.EvaluateAsync<string[]>(
+                """
+                () => {
+                  const problems = [];
+                  const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
+                  const context = canvas.getContext('2d', { willReadFrequently: true });
+                  const rgba = color => {
+                    context.clearRect(0, 0, 1, 1);
+                    context.fillStyle = color;
+                    context.fillRect(0, 0, 1, 1);
+                    return [...context.getImageData(0, 0, 1, 1).data];
+                  };
+                  const luminance = ([r, g, b]) => [r, g, b]
+                    .map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+                    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+                  const contrast = (a, b) => {
+                    const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+                    return (light + 0.05) / (dark + 0.05);
+                  };
+                  const background = element => {
+                    for (let e = element; e; e = e.parentElement) {
+                      const color = rgba(getComputedStyle(e).backgroundColor);
+                      if (color[3] === 255) return color;
+                      if (color[3] > 0) problems.push(`see-through background on ${label(e)}`);
+                    }
+                    return [255, 255, 255, 255];
+                  };
+                  const label = e => `${e.tagName.toLowerCase()}.${e.getAttribute('class') ?? ''} "${(e.innerText ?? e.id ?? '').trim().slice(0, 30)}"`;
+                  const shown = e => e.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) && e.getClientRects().length > 0;
+
+                  const texts = document.createTreeWalker(document.getElementById('app'), NodeFilter.SHOW_TEXT);
+                  for (let node; node = texts.nextNode();) {
+                    const element = node.parentElement;
+                    if (!node.data.trim() || !shown(element) || element.closest('[aria-hidden=true], option, title, :disabled')) continue;
+                    if (/\bUTC\b|broker/i.test(node.data)) problems.push(`jargon on ${label(element)}`);
+                    for (const word of element.closest('dd, code') ? [] : node.data.matchAll(/[^\s-]+/g)) {
+                      const range = document.createRange();
+                      range.setStart(node, word.index);
+                      range.setEnd(node, word.index + word[0].length);
+                      const lines = new Set([...range.getClientRects()].map(box => Math.round(box.top)));
+                      if (lines.size > 1) problems.push(`"${word[0]}" is broken on ${label(element)}`);
+                    }
+                    const style = getComputedStyle(element);
+                    const size = parseFloat(style.fontSize);
+                    const needed = size >= 24 || (size >= 18.66 && style.fontWeight >= 700) ? 3 : 4.5;
+                    const color = element instanceof SVGElement ? style.fill : style.color;
+                    const ratio = contrast(rgba(color), background(element));
+                    if (ratio < needed) problems.push(`contrast ${ratio.toFixed(2)} on ${label(element)}`);
+                  }
+
+                  for (const control of document.querySelectorAll('a[href], button, input, select, summary')) {
+                    if (!shown(control) || control.closest('.skip')) continue;
+                    const named = control.getAttribute('aria-label') || control.getAttribute('aria-labelledby')
+                      || control.innerText?.trim() && control.tagName !== 'SELECT' || control.labels?.length;
+                    if (!named) problems.push(`no name on ${label(control)}`);
+                    const box = control.getBoundingClientRect();
+                    if (box.height < 43.5 || box.width < 43.5) problems.push(`${Math.round(box.width)}x${Math.round(box.height)} target ${label(control)}`);
+                  }
+
+                  if (document.querySelectorAll('h1').length !== 1) problems.push('not exactly one h1');
+                  if (document.querySelectorAll('main').length !== 1) problems.push('not exactly one main');
+                  const ids = [...document.querySelectorAll('[id]')].map(e => e.id);
+                  ids.filter((id, i) => ids.indexOf(id) !== i).forEach(id => problems.push(`id ${id} is used twice`));
+                  if (document.documentElement.scrollWidth > innerWidth) problems.push(`page is ${document.documentElement.scrollWidth}px wide on a ${innerWidth}px screen`);
+                  return problems;
                 }
-                return [255, 255, 255, 255];
-              };
-              const label = e => `${e.tagName.toLowerCase()}.${e.getAttribute('class') ?? ''} "${(e.innerText ?? e.id ?? '').trim().slice(0, 30)}"`;
-              const shown = e => e.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) && e.getClientRects().length > 0;
-
-              const texts = document.createTreeWalker(document.getElementById('app'), NodeFilter.SHOW_TEXT);
-              for (let node; node = texts.nextNode();) {
-                const element = node.parentElement;
-                if (!node.data.trim() || !shown(element) || element.closest('[aria-hidden=true], option, title, :disabled')) continue;
-                if (/\bUTC\b|broker/i.test(node.data)) problems.push(`jargon on ${label(element)}`);
-                for (const word of element.closest('dd, code') ? [] : node.data.matchAll(/[^\s-]+/g)) {
-                  const range = document.createRange();
-                  range.setStart(node, word.index);
-                  range.setEnd(node, word.index + word[0].length);
-                  const lines = new Set([...range.getClientRects()].map(box => Math.round(box.top)));
-                  if (lines.size > 1) problems.push(`"${word[0]}" is broken on ${label(element)}`);
-                }
-                const style = getComputedStyle(element);
-                const size = parseFloat(style.fontSize);
-                const needed = size >= 24 || (size >= 18.66 && style.fontWeight >= 700) ? 3 : 4.5;
-                const color = element instanceof SVGElement ? style.fill : style.color;
-                const ratio = contrast(rgba(color), background(element));
-                if (ratio < needed) problems.push(`contrast ${ratio.toFixed(2)} on ${label(element)}`);
-              }
-
-              for (const control of document.querySelectorAll('a[href], button, input, select, summary')) {
-                if (!shown(control) || control.closest('.skip')) continue;
-                const named = control.getAttribute('aria-label') || control.getAttribute('aria-labelledby')
-                  || control.innerText?.trim() && control.tagName !== 'SELECT' || control.labels?.length;
-                if (!named) problems.push(`no name on ${label(control)}`);
-                const box = control.getBoundingClientRect();
-                if (box.height < 43.5 || box.width < 43.5) problems.push(`${Math.round(box.width)}x${Math.round(box.height)} target ${label(control)}`);
-              }
-
-              if (document.querySelectorAll('h1').length !== 1) problems.push('not exactly one h1');
-              if (document.querySelectorAll('main').length !== 1) problems.push('not exactly one main');
-              const ids = [...document.querySelectorAll('[id]')].map(e => e.id);
-              ids.filter((id, i) => ids.indexOf(id) !== i).forEach(id => problems.push(`id ${id} is used twice`));
-              if (document.documentElement.scrollWidth > innerWidth) problems.push(`page is ${document.documentElement.scrollWidth}px wide on a ${innerWidth}px screen`);
-              return problems;
-            }
-            """);
-        problems.Should().BeEmpty("the {0} page must be usable by everyone", page);
+                """);
+            problems.Should().BeEmpty("the {0} page must be usable by everyone in the {1} theme", page, theme);
+        }
 
         var stops = await _page.EvaluateAsync<int>(
             """

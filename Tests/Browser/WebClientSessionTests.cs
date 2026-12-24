@@ -239,7 +239,6 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
         await ChangePasswordAsync(_fixture.Password, changed);
         await Expect(_page.GetByText("Password changed")).ToBeVisibleAsync();
         _fixture.Password = changed;
-        await ScreenshotAsync("account-desktop-light");
 
         await _page.ReloadAsync();
         await Expect(Heading("Account")).ToBeVisibleAsync();
