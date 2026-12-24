@@ -81,6 +81,7 @@ public class EnergyController : ControllerBase
             var coveredTicks = measuredHours.Sum(hour => hour.CoveredTicks);
             var peak = measuredHours
                 .Select(hour => new { hour.Hour, Consumption = hour.Energy * TimeSpan.TicksPerHour / hour.CoveredTicks })
+                .OrderBy(hour => hour.Hour) // The first of several equal hours, not the one that the database reads first.
                 .MaxBy(hour => hour.Consumption);
 
             // Device breakdown. SmartHomeDevice is the mapped navigation; the
@@ -110,7 +111,7 @@ public class EnergyController : ControllerBase
                     Consumption = d.Consumption,
                     Percentage = totalConsumption > 0 ? (d.Consumption / totalConsumption) * 100 : 0
                 })
-                .OrderByDescending(d => d.Consumption)
+                .OrderByDescending(d => d.Consumption).ThenBy(d => d.DeviceId)
                 .ToList();
 
             var summary = new EnergyConsumptionSummaryDto
