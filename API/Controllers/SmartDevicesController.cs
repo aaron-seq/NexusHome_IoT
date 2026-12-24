@@ -171,7 +171,7 @@ public class SmartDevicesController : ControllerBase
     /// </summary>
     /// <remarks>
     /// Accepted means that the MQTT broker has the command, not that the device obeyed. The on/off
-    /// state that the API shows follows the toggle endpoints only.
+    /// state that the API shows follows the toggle endpoints and what the device publishes over MQTT.
     /// </remarks>
     [HttpPost("{deviceId}/commands")]
     [Authorize(Policy = "AdminAccess")]

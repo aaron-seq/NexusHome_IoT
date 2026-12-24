@@ -32,4 +32,7 @@ public interface ISmartDeviceManager
     /// different one of this device.
     /// </returns>
     Task<bool?> SaveTelemetryAsync(DeviceTelemetryRequest telemetry);
+    /// <summary>Records that the device itself says it is on or off.</summary>
+    /// <returns>False when the device is unknown</returns>
+    Task<bool> ConfirmStateAsync(string deviceId, bool isOn);
 }

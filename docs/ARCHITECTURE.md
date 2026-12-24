@@ -28,7 +28,7 @@ Consult development Swagger and controller attributes for exact models and opera
 | [PredictionController](../API/Controllers/PredictionController.cs) | `/api/Prediction` |
 | [AlertsController](../API/Controllers/AlertsController.cs) | `/api/v1/Alerts`. [OfflineAlertService](../Infrastructure/Services/OfflineAlertService.cs) raises an alert when a device goes offline; `/hubs/notifications` sends new ones as `ReceiveDeviceAlert` |
 
-Controllers and hubs require `UserAccess`, except `change-password`, which any signed-in role may use. Accounts, and changes to devices and rules, require `AdminAccess`; see [household accounts](../SETUP.md#household-accounts). Only login, refresh, logout, the health probes and, in Development, Swagger are anonymous; refresh and logout identify the sign-in by its cookie. Login verifies BCrypt passwords, and [UserSession](../Core/Domain/UserSession.cs) holds one row per sign-in; see [first API use](../SETUP.md#first-api-use). [Program.cs](../Program.cs) maps `/hubs/deviceStatus`, `/hubs/energy`, and `/hubs/notifications`. Without Redis, SignalR remains local and device-shadow persistence is disabled. It also maps `/hubs/maintenance`, `/health/live` (independent of external services), and `/health/ready` (database check); see [setup details](../SETUP.md).
+Controllers and hubs require `UserAccess`, except `change-password`, which any signed-in role may use. Accounts, and changes to devices and rules, require `AdminAccess`; see [household accounts](../SETUP.md#household-accounts). Only login, refresh, logout, the health probes and, in Development, Swagger are anonymous; refresh and logout identify the sign-in by its cookie. Login verifies BCrypt passwords, and [UserSession](../Core/Domain/UserSession.cs) holds one row per sign-in; see [first API use](../SETUP.md#first-api-use). [Program.cs](../Program.cs) maps `/hubs/deviceStatus`, `/hubs/energy`, and `/hubs/notifications`. Without Redis, SignalR remains local and device shadows are kept in memory, so they are lost when the API stops. It also maps `/hubs/maintenance`, `/health/live` (independent of external services), and `/health/ready` (database check); see [setup details](../SETUP.md).
 
 ## Device and background work
 
@@ -43,16 +43,36 @@ sequenceDiagram
     C->>A: POST /api/v1/SmartDevices/{id}/toggle
     A->>M: ToggleDeviceAsync
     alt Broker connected
-        M->>B: nexushome/commands/{id}
+        M->>B: nexushome/devices/{id}/cmd
         A-->>C: 202 Accepted
     else No broker
         A-->>C: 503, nothing sent or queued
     end
 ```
 
-[SmartDeviceManager](../Infrastructure/Services/SmartDeviceManager.cs) uses the EF context and the MQTT client directly.
+[SmartDeviceManager](../Infrastructure/Services/SmartDeviceManager.cs) uses the EF context and the MQTT client directly. [MqttIntakeService](../Infrastructure/Services/MqttIntakeService.cs) takes in what devices publish.
 
-[ADR-002](adr/ADR-002-mqtt-protocol.md) records the MQTT choice and trade-offs. [EnhancedMqttClientService](../Infrastructure/Services/EnhancedMqttClientService.cs) implements the client, [MqttConnectionService](../Infrastructure/Services/MqttConnectionService.cs) owns startup connection work, and [MqttBrokerSettings](../Infrastructure/Configuration/MqttBrokerSettings.cs) defines topic defaults. Matter handlers and adapters are implementation scaffolding, not certification or evidence of hardware interoperability.
+[ADR-002](adr/ADR-002-mqtt-protocol.md) records the MQTT choice and trade-offs. [EnhancedMqttClientService](../Infrastructure/Services/EnhancedMqttClientService.cs) implements the client, [MqttConnectionService](../Infrastructure/Services/MqttConnectionService.cs) owns startup connection work, and [DeviceTopics](../Core/Services/DeviceTopics.cs) builds the topics. Matter handlers and adapters are implementation scaffolding, not certification or evidence of hardware interoperability.
+
+### MQTT topics
+
+There is one scheme, `nexushome/devices/{id}/{telemetry|status|cmd}`, where `{id}` is the device's identifier in the API, in the same upper and lower case. Nobody publishes on a topic that they read.
+
+| Topic | Published by | Payload |
+| --- | --- | --- |
+| `nexushome/devices/{id}/telemetry` | Device | `{"powerConsumption": 42.5}`, `{"interval": {"start": "2026-01-01T10:00:00Z", "end": "2026-01-01T10:15:00Z", "averageWatts": 40}}`, or both |
+| `nexushome/devices/{id}/status` | Device | `{"state": "on"}` or `{"state": "off"}`, which replaces the state the API assumed after its last command |
+| `nexushome/devices/{id}/cmd` | API, QoS 1, not retained | `{"Command": "on", "Timestamp": "..."}`; commands sent through the API also have `ExecutionId`, `Parameters`, `Priority`, `TimeoutSeconds` and `RequireConfirmation` |
+
+Telemetry has the same shape and limits as `POST /api/Device/telemetry`: power only updates the current power, and only a measured interval records energy, once even if it arrives twice. Both kinds of message show that the device is online. `{}` on the telemetry topic is enough for that.
+
+- The identifier in the topic decides. One in the payload is ignored. A device whose identifier contains `/`, which new ones cannot, can only use HTTP.
+- A message is dropped if it is larger than 4096 bytes, not valid, for an unknown or deleted device, or overlaps an interval that is already stored. It is also dropped if the device sends more than 5 a second after a first 300, or if 1000 are already waiting for the database. The log says why, without the payload and at most once a minute for each reason.
+- MQTT does not tell the device that a message was dropped. Use HTTP for readings that must not get lost.
+- Retained messages from before the API connected are ignored, because they do not show that a device is alive now. For the same reason, do not let the broker publish a valid status as the device's last will.
+- Keep `MqttBroker__CleanSession` at its default of `true`. Otherwise the broker saves up messages while the API is away, and they count as sent when they arrive.
+
+After saving a message, the API updates the device's shadow and sends `ReceiveStatusUpdate(deviceId, status)` to every signed-in client on `/hubs/deviceStatus`. The status is `online` after telemetry, or the `on` or `off` that the device confirmed. No message is sent when a device goes silent; read `isOnline` from the API for that.
 
 Hosted services cover data collection, energy monitoring/optimization, automation, and maintenance. Inspect registrations and implementations before changing lifetimes or removing seemingly unused types. [PredictionController](../API/Controllers/PredictionController.cs) and [AutomationRuleEngine](../Core/Services/AutomationRuleEngine.cs) share one simulated [prediction service](../Core/Services/PredictiveMaintenanceService.cs).
 

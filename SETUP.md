@@ -163,14 +163,25 @@ docker build -t nexushome-iot:dev -f Dockerfile .
 
 `MqttBroker__Username` and `MqttBroker__Password` in `.env` are the API's own login. Compose gives them to both the API and the broker, which will not start while either is empty or the password is still a `CHANGE_ME` value. After changing the password, start the stack again with the same `docker compose` command as before. In production that includes both `-f` files; without them Compose publishes the broker port again.
 
-Give every other client, such as a device, its own login. The first command asks for a password:
+Give every device its own login, named exactly like the device's identifier in the API. The first command asks for a password:
 
 ```sh
 docker compose exec mqtt-broker mosquitto_passwd /mosquitto/data/passwords lamp-1
 docker compose restart mqtt-broker
 ```
 
-To remove one, use `mosquitto_passwd -D` with the same file and name, then restart the broker. Do the same for the old name after changing `MqttBroker__Username`. Any login can read and publish every topic.
+To remove one, use `mosquitto_passwd -D` with the same file and name, then restart the broker. Do the same for the old name after changing `MqttBroker__Username`.
+
+A device's login can publish only that device's [telemetry and status](docs/ARCHITECTURE.md#mqtt-topics) and read only its commands. The API's login can use every `nexushome/` topic, so give it to nobody else. For a gateway that speaks for several devices, or an identifier with a colon, which a login cannot have, add the login's rights to [mosquitto.acl](Configuration/mosquitto.acl) and restart the broker:
+
+```text
+user gateway-1
+topic write nexushome/devices/aa:bb:cc/telemetry
+topic write nexushome/devices/aa:bb:cc/status
+topic read nexushome/devices/aa:bb:cc/cmd
+```
+
+With your own broker, set up the same rights there. The API cannot tell who sent a message; it trusts the identifier in the topic.
 
 The [production overlay](docker-compose.prod.yml) publishes no broker port, so only containers on the Compose network can connect. Before you publish one for real devices, add a TLS listener to [mosquitto.conf](Configuration/mosquitto.conf).
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
@@ -6,22 +7,20 @@ namespace NexusHome.IoT.Core.Services;
 
 /// <summary>
 /// Manages the "Shadow State" (Device Twin) for all devices.
-/// Persists state to Redis to ensure resilience across restarts.
+/// Kept in Redis so that it survives restarts, or in memory when no Redis is configured.
 /// Structure:
 /// - Desired: What the user/system wants the device to be.
 /// - Reported: What the device actually is.
 /// </summary>
 public class DeviceShadowService
 {
+    private const string KeyPrefix = "device:shadow:";
     private readonly ILogger<DeviceShadowService> _logger;
     private readonly IConnectionMultiplexer? _redis;
-    private const string KeyPrefix = "device:shadow:";
+    private readonly ConcurrentDictionary<(string DeviceId, string Field), string> _memory = new();
 
-    /// <summary>
-    /// Creates the shadow service. <paramref name="redis"/> is optional so the
-    /// platform still starts when no Redis backplane is configured (local
-    /// development); shadow persistence is disabled in that case.
-    /// </summary>
+    /// <param name="logger">Logs the changes</param>
+    /// <param name="redis">Missing when no Redis is configured</param>
     public DeviceShadowService(ILogger<DeviceShadowService> logger, IConnectionMultiplexer? redis = null)
     {
         _logger = logger;
@@ -29,41 +28,20 @@ public class DeviceShadowService
     }
 
     /// <summary>
-    /// Whether shadow state can be persisted. False when Redis is not configured.
-    /// </summary>
-    public bool IsPersistenceEnabled => _redis is not null;
-
-    private IDatabase? TryGetDatabase(string operation, string deviceId)
-    {
-        if (_redis is null)
-        {
-            _logger.LogWarning(
-                "Device shadow persistence is disabled (no Redis configured); skipping {Operation} for {DeviceId}",
-                operation, deviceId);
-            return null;
-        }
-
-        return _redis.GetDatabase();
-    }
-
-    /// <summary>
-    /// Updates the "Reported" state (from the Device).
+    /// Updates the "Reported" state (from the Device). Properties that are not given keep their last value.
     /// </summary>
     public async Task UpdateReportedStateAsync(string deviceId, Dictionary<string, object> properties)
     {
-        var db = TryGetDatabase(nameof(UpdateReportedStateAsync), deviceId);
-        if (db is null)
+        // Not atomic, which is enough while only the MQTT intake reports, one message after the other.
+        var reported = await ReadAsync(deviceId, "reported");
+        foreach (var (name, value) in properties)
         {
-            return;
+            reported[name] = value;
         }
 
-        var key = $"{KeyPrefix}{deviceId}";
+        await WriteAsync(deviceId, "reported", JsonSerializer.Serialize(reported));
+        await WriteAsync(deviceId, "lastUpdated", DateTime.UtcNow.ToString("o"));
 
-        // We store reported properties in a Hash field "reported"
-        var json = JsonSerializer.Serialize(properties);
-        await db.HashSetAsync(key, "reported", json);
-        await db.HashSetAsync(key, "lastUpdated", DateTime.UtcNow.ToString("o"));
-        
         _logger.LogDebug("Updated shadow reported state for {DeviceId}", deviceId);
     }
 
@@ -72,44 +50,34 @@ public class DeviceShadowService
     /// </summary>
     public async Task UpdateDesiredStateAsync(string deviceId, Dictionary<string, object> properties)
     {
-        var db = TryGetDatabase(nameof(UpdateDesiredStateAsync), deviceId);
-        if (db is null)
-        {
-            return;
-        }
-
-        var key = $"{KeyPrefix}{deviceId}";
-
         var json = JsonSerializer.Serialize(properties);
-        await db.HashSetAsync(key, "desired", json);
-        
+        await WriteAsync(deviceId, "desired", json);
+
         _logger.LogInformation("Updated shadow desired state for {DeviceId}: {State}", deviceId, json);
     }
 
     /// <summary>
     /// Gets the full shadow state (Reported + Desired).
     /// </summary>
-    public async Task<(Dictionary<string, object> Reported, Dictionary<string, object> Desired)> GetShadowAsync(string deviceId)
+    public async Task<(Dictionary<string, object> Reported, Dictionary<string, object> Desired)> GetShadowAsync(string deviceId) =>
+        (await ReadAsync(deviceId, "reported"), await ReadAsync(deviceId, "desired"));
+
+    private async Task<Dictionary<string, object>> ReadAsync(string deviceId, string field)
     {
-        var db = TryGetDatabase(nameof(GetShadowAsync), deviceId);
-        if (db is null)
+        string? json = _redis == null
+            ? _memory.GetValueOrDefault((deviceId, field))
+            : await _redis.GetDatabase().HashGetAsync(KeyPrefix + deviceId, field);
+        return json == null ? new() : JsonSerializer.Deserialize<Dictionary<string, object>>(json) ?? new();
+    }
+
+    private async Task WriteAsync(string deviceId, string field, string value)
+    {
+        if (_redis == null)
         {
-            return (new Dictionary<string, object>(), new Dictionary<string, object>());
+            _memory[(deviceId, field)] = value;
+            return;
         }
 
-        var key = $"{KeyPrefix}{deviceId}";
-
-        var reportedJson = await db.HashGetAsync(key, "reported");
-        var desiredJson = await db.HashGetAsync(key, "desired");
-
-        var reported = reportedJson.HasValue 
-            ? JsonSerializer.Deserialize<Dictionary<string, object>>(reportedJson!) 
-            : new Dictionary<string, object>();
-
-        var desired = desiredJson.HasValue 
-            ? JsonSerializer.Deserialize<Dictionary<string, object>>(desiredJson!) 
-            : new Dictionary<string, object>();
-
-        return (reported ?? new(), desired ?? new());
+        await _redis.GetDatabase().HashSetAsync(KeyPrefix + deviceId, field, value);
     }
 }

@@ -1,0 +1,7 @@
+# What each MQTT login may do. docker-compose.yml puts the API's own login in front of
+# this at each start. See "MQTT logins" in SETUP.md.
+
+# %u is the login of a device, which must be the device's identifier.
+pattern write nexushome/devices/%u/telemetry
+pattern write nexushome/devices/%u/status
+pattern read nexushome/devices/%u/cmd

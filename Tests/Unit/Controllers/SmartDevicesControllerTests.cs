@@ -232,8 +232,7 @@ public class SmartDevicesControllerTests : IDisposable
         command.Should().BeOfType<AcceptedResult>();
         restored.Result.Should().BeOfType<CreatedAtActionResult>();
         using var all = new AssertionScope();
-        mqtt.Invocations.Select(call => call.Arguments[0]).Should().Equal(
-            "nexushome/commands/Hallway-Lamp", "nexushome/devices/Kitchen-Lamp/status");
+        mqtt.Invocations.Select(call => call.Arguments[0]).Should().Equal("nexushome/devices/Hallway-Lamp/cmd");
         (await context.SmartDevices.AsNoTracking().Select(d => d.UniqueDeviceIdentifier).ToListAsync())
             .Should().BeEquivalentTo("Hallway-Lamp", "Kitchen-Lamp");
     }
