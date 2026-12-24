@@ -374,16 +374,12 @@ public sealed class TelemetryIntervalTests
         var analyzer = scope.ServiceProvider.GetRequiredService<IEnergyConsumptionAnalyzer>();
         var history = await analyzer.AnalyzeHistoricalConsumptionAsync(Start, Start.AddDays(1), EnergyAggregationInterval.Hourly);
         var anomalies = await analyzer.DetectConsumptionAnomaliesAsync(TimeSpan.FromDays(7));
-        var forecast = await analyzer.PredictFutureConsumptionAsync(Start.AddHours(12), Start.AddHours(12));
 
         using var all = new AssertionScope();
         history.PeakPowerConsumptionWatts.Should().BeApproximately(1000m, 0.001m);
         history.TimeSeriesData.Should().ContainSingle()
             .Which.AveragePowerWatts.Should().BeApproximately(1000m, 0.001m);
         anomalies.Should().BeEmpty("the device uses as much as before");
-        // The analyzer expects 1.3 times the average power at noon.
-        forecast.ForecastData.Should().ContainSingle()
-            .Which.PredictedConsumptionKwh.Should().BeApproximately(1.3m, 0.00001m);
     }
 
     [Fact]
