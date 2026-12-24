@@ -18,13 +18,8 @@ public class MatterService : IMatterService, IDisposable
     private readonly IMqttClientService _mqttService;
     private readonly Dictionary<ulong, MatterDevice> _commissionedDevices;
     private readonly Dictionary<string, MatterClusterHandler> _clusterHandlers;
-    private bool _isStarted;
     private readonly CancellationTokenSource _cancellationTokenSource;
     private readonly Timer _discoveryTimer;
-
-    public event EventHandler<MatterDeviceEventArgs>? DeviceCommissioned;
-    public event EventHandler<MatterDeviceEventArgs>? DeviceDecommissioned;
-    public event EventHandler<MatterAttributeEventArgs>? AttributeChanged;
 
     private readonly ulong _fabricId;
     private readonly ulong _nodeId;
@@ -70,14 +65,12 @@ public class MatterService : IMatterService, IDisposable
     public async Task StartAsync()
     {
         // Ported StartAsync logic
-        _isStarted = true;
         await LoadCommissionedDevicesAsync();
         _logger.LogInformation("Matter service started");
     }
 
     public async Task StopAsync()
     {
-        _isStarted = false;
         _cancellationTokenSource.Cancel();
         _logger.LogInformation("Matter service stopped");
     }

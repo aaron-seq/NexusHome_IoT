@@ -29,6 +29,7 @@ public abstract class ClusterHandlerBase
     /// </summary>
     /// <param name="commandId">Matter command ID</param>
     /// <param name="payload">Command payload</param>
+    /// <param name="cancellationToken">Cancels the call</param>
     /// <returns>Response payload if any</returns>
     public abstract Task<ClusterCommandResult> HandleCommandAsync(uint commandId, byte[]? payload, CancellationToken cancellationToken = default);
 

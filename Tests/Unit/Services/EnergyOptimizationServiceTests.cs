@@ -139,7 +139,7 @@ public class EnergyOptimizationServiceTests : IDisposable
             l => l.Log(
                 LogLevel.Information,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("Starting energy optimization")),
+                It.Is<It.IsAnyType>((v, t) => $"{v}".Contains("Starting energy optimization")),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
@@ -166,129 +166,6 @@ public class EnergyOptimizationServiceTests : IDisposable
         // Assert
         result.Should().NotBeNull();
         result.OptimizationPeriod.Should().NotBeNull();
-    }
-
-    #endregion
-
-    #region GenerateLoadShiftingRecommendationsAsync Tests
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    [Trait("Component", "EnergyOptimization")]
-    public async Task GenerateLoadShiftingRecommendationsAsync_ShouldReturnRecommendation()
-    {
-        // Arrange
-        SetupConfigurationDefaults();
-        SetupInMemoryDbContext();
-        var service = CreateService();
-
-        // Act
-        var result = await service.GenerateLoadShiftingRecommendationsAsync();
-
-        // Assert
-        result.Should().NotBeNull();
-        result.GeneratedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
-        result.Actions.Should().NotBeNull();
-        result.OptimizationHorizon.Should().Be(TimeSpan.FromHours(24));
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    [Trait("Component", "EnergyOptimization")]
-    public async Task GenerateLoadShiftingRecommendationsAsync_ShouldCalculateTotalSavings()
-    {
-        // Arrange
-        SetupConfigurationDefaults();
-        SetupInMemoryDbContext();
-        var service = CreateService();
-
-        // Act
-        var result = await service.GenerateLoadShiftingRecommendationsAsync();
-
-        // Assert
-        result.TotalPotentialSavings.Should().BeGreaterThanOrEqualTo(0);
-    }
-
-    #endregion
-
-    #region Battery and Solar Optimization Tests
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    [Trait("Component", "EnergyOptimization")]
-    public async Task OptimizeBatteryUsageAsync_ShouldReturnPlan()
-    {
-        // Arrange
-        SetupConfigurationDefaults();
-        var service = CreateService();
-
-        // Act
-        var result = await service.OptimizeBatteryUsageAsync();
-
-        // Assert
-        result.Should().NotBeNull();
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    [Trait("Component", "EnergyOptimization")]
-    public async Task OptimizeSolarEnergyUsageAsync_ShouldReturnPlan()
-    {
-        // Arrange
-        SetupConfigurationDefaults();
-        var service = CreateService();
-
-        // Act
-        var result = await service.OptimizeSolarEnergyUsageAsync();
-
-        // Assert
-        result.Should().NotBeNull();
-    }
-
-    #endregion
-
-    #region Cost Optimization Tests
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    [Trait("Component", "EnergyOptimization")]
-    public async Task OptimizeEnergyCostsAsync_ShouldReturnCostResult()
-    {
-        // Arrange
-        SetupConfigurationDefaults();
-        var service = CreateService();
-
-        // Act
-        var result = await service.OptimizeEnergyCostsAsync();
-
-        // Assert
-        result.Should().NotBeNull();
-    }
-
-    #endregion
-
-    #region Demand Response Tests
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    [Trait("Component", "EnergyOptimization")]
-    public async Task HandleDemandResponseEventAsync_WithValidEvent_ShouldReturnResult()
-    {
-        // Arrange
-        SetupConfigurationDefaults();
-        var service = CreateService();
-        var demandEvent = new DemandResponseEvent
-        {
-            EventId = "DR-001",
-            StartTime = DateTime.UtcNow.AddHours(2),
-            Duration = TimeSpan.FromHours(4)
-        };
-
-        // Act
-        var result = await service.HandleDemandResponseEventAsync(demandEvent);
-
-        // Assert
-        result.Should().NotBeNull();
     }
 
     #endregion

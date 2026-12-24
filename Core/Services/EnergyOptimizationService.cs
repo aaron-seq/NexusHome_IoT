@@ -117,62 +117,6 @@ public class EnergyOptimizationService : IEnergyOptimizationService
         }
     }
 
-    public async Task<LoadShiftingRecommendation> GenerateLoadShiftingRecommendationsAsync()
-    {
-        using var scope = _serviceProvider.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
-
-        try
-        {
-            // Porting DeviceType mapping
-            var deferrableDevices = await context.SmartDevices
-                .Where(d => d.DeviceType == DeviceCategory.LaundryWashingMachine ||
-                           d.DeviceType == DeviceCategory.ClothesDryingMachine ||
-                           d.DeviceType == DeviceCategory.DishwashingAppliance ||
-                           d.DeviceType == DeviceCategory.ElectricVehicleCharger)
-                .Where(d => d.CurrentStatus == DeviceOperationalStatus.ActiveAndRunning)
-                .ToListAsync();
-
-            var recommendations = new List<LoadShiftingAction>();
-
-            foreach (var device in deferrableDevices)
-            {
-                var currentSchedule = await GetDeviceCurrentScheduleAsync(context, device.Id);
-                var optimalSchedule = CalculateOptimalSchedule(device, currentSchedule);
-
-                if (optimalSchedule != null) // Check not null
-                {
-                    var potentialSavings = await CalculateLoadShiftingSavingsAsync(context, device, currentSchedule, optimalSchedule);
-
-                    recommendations.Add(new LoadShiftingAction
-                    {
-                        DeviceId = device.Id,
-                        DeviceName = device.DeviceFriendlyName,
-                        CurrentSchedule = currentSchedule,
-                        RecommendedSchedule = optimalSchedule,
-                        PotentialSavings = potentialSavings,
-                        ShiftReason = DetermineShiftReason(currentSchedule, optimalSchedule),
-                        Priority = potentialSavings > 5 ? LoadShiftingPriority.High : LoadShiftingPriority.Medium
-                    });
-                }
-            }
-
-            return new LoadShiftingRecommendation
-            {
-                GeneratedAt = DateTime.UtcNow,
-                Actions = recommendations.OrderByDescending(r => r.PotentialSavings).ToList(),
-                TotalPotentialSavings = recommendations.Sum(r => r.PotentialSavings),
-                OptimizationHorizon = TimeSpan.FromHours(24),
-                Confidence = CalculateLoadShiftingConfidence(recommendations)
-            };
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error generating load shifting recommendations");
-            throw;
-        }
-    }
-
     // ... Stub implementations for missing methods ...
 
     private async Task<OptimizationStrategy> GenerateLoadShiftingStrategyAsync(SmartHomeDbContext context, DateTime start, DateTime end)
@@ -214,12 +158,6 @@ public class EnergyOptimizationService : IEnergyOptimizationService
     
     private List<string> GenerateActionRecommendations(List<OptimizationStrategy> strategies) => new List<string> { "Action 1" };
 
-    private Task<object> GetDeviceCurrentScheduleAsync(SmartHomeDbContext context, int deviceId) => Task.FromResult((object)new { });
-    private object CalculateOptimalSchedule(SmartHomeDevice device, object current) => new { };
-    private Task<decimal> CalculateLoadShiftingSavingsAsync(SmartHomeDbContext context, SmartHomeDevice device, object current, object optimal) => Task.FromResult(0.0m);
-    private string DetermineShiftReason(object current, object optimal) => "Cost";
-    private double CalculateLoadShiftingConfidence(List<LoadShiftingAction> actions) => 0.8;
-
     private async Task<decimal> GetCurrentEnergyConsumptionAsync(SmartHomeDbContext context)
     {
          return await context.EnergyConsumptions
@@ -249,13 +187,5 @@ public class EnergyOptimizationService : IEnergyOptimizationService
 
     private decimal GetCurrentEnergyRate() => 0.15m;
 
-    // Remaining public methods stubs
-    public Task<BatteryOptimizationPlan> OptimizeBatteryUsageAsync() => Task.FromResult(new BatteryOptimizationPlan());
-    public Task<SolarOptimizationPlan> OptimizeSolarEnergyUsageAsync() => Task.FromResult(new SolarOptimizationPlan());
-    public Task<CostOptimizationResult> OptimizeEnergyCostsAsync() => Task.FromResult(new CostOptimizationResult());
-    public Task<DemandResponseResult> HandleDemandResponseEventAsync(DemandResponseEvent demandEvent) => Task.FromResult(new DemandResponseResult());
-    public Task<EnergyForecast> ForecastEnergyDemandAsync(DateTime startDate, int forecastDays) => Task.FromResult(new EnergyForecast());
     public Task ExecuteOptimizationPlanAsync(OptimizationPlan plan) => Task.CompletedTask;
-    public Task<ComfortOptimizationResult> OptimizeComfortVsEfficiencyAsync(ComfortPreferences preferences) => Task.FromResult(new ComfortOptimizationResult());
-
 }

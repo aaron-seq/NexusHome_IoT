@@ -140,7 +140,7 @@ public class AutomationRuleEngineTests : IDisposable
             l => l.Log(
                 LogLevel.Information,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("Executing rule")),
+                It.Is<It.IsAnyType>((v, t) => $"{v}".Contains("Executing rule")),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Never);
@@ -176,7 +176,7 @@ public class AutomationRuleEngineTests : IDisposable
             l => l.Log(
                 LogLevel.Information,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("Executing rule")),
+                It.Is<It.IsAnyType>((v, t) => $"{v}".Contains("Executing rule")),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Exactly(executes ? 1 : 0));
@@ -208,7 +208,7 @@ public class AutomationRuleEngineTests : IDisposable
             l => l.Log(
                 LogLevel.Error,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("Error evaluating automation rules")),
+                It.Is<It.IsAnyType>((v, t) => $"{v}".Contains("Error evaluating automation rules")),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
@@ -235,7 +235,7 @@ public class AutomationRuleEngineTests : IDisposable
             l => l.Log(
                 LogLevel.Information,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("Executing rule")),
+                It.Is<It.IsAnyType>((v, t) => $"{v}".Contains("Executing rule")),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
@@ -257,7 +257,7 @@ public class AutomationRuleEngineTests : IDisposable
             l => l.Log(
                 LogLevel.Information,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("Executing rule")),
+                It.Is<It.IsAnyType>((v, t) => $"{v}".Contains("Executing rule")),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Never);

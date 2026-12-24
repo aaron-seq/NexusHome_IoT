@@ -35,7 +35,6 @@ public class ThermostatClusterHandler : ClusterHandlerBase
 
     // Current state (temperatures in 0.01 degrees Celsius)
     private short _localTemperature = 2200; // 22.00°C
-    private short? _outdoorTemperature;
     private short _occupiedCoolingSetpoint = 2600; // 26.00°C
     private short _occupiedHeatingSetpoint = 2000; // 20.00°C
     private short _minHeatSetpointLimit = 700;  // 7.00°C
@@ -113,7 +112,7 @@ public class ThermostatClusterHandler : ClusterHandlerBase
         ClusterAttributeValue result = attributeId switch
         {
             ATTR_LOCAL_TEMPERATURE => new() { AttributeId = attributeId, Value = _localTemperature, Type = ClusterAttributeType.Int16, Success = true },
-            ATTR_OUTDOOR_TEMPERATURE => new() { AttributeId = attributeId, Value = _outdoorTemperature, Type = ClusterAttributeType.Int16, Success = true },
+            ATTR_OUTDOOR_TEMPERATURE => new() { AttributeId = attributeId, Value = null, Type = ClusterAttributeType.Int16, Success = true },
             ATTR_OCCUPIED_COOLING_SETPOINT => new() { AttributeId = attributeId, Value = _occupiedCoolingSetpoint, Type = ClusterAttributeType.Int16, Success = true },
             ATTR_OCCUPIED_HEATING_SETPOINT => new() { AttributeId = attributeId, Value = _occupiedHeatingSetpoint, Type = ClusterAttributeType.Int16, Success = true },
             ATTR_MIN_HEAT_SETPOINT_LIMIT => new() { AttributeId = attributeId, Value = _minHeatSetpointLimit, Type = ClusterAttributeType.Int16, Success = true },
