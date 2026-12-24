@@ -1,0 +1,35 @@
+@* How to connect a device that has never reported. *@
+@inject HttpClient Http
+
+<section class="panel" aria-labelledby="connect">
+    <h2 id="connect">Waiting for the first report</h2>
+    <p>Let @Device.Name send its power in watts in one of these two ways. This page changes by itself when the first report arrives.</p>
+
+    <h3>Over HTTP</h3>
+    <p>Send it to this address:</p>
+    <Copy Text="@Address("api/Device/telemetry")" What="the address" />
+    <p>For example, 40 watts from a command line:</p>
+    <Copy Text="@Example" What="the example" />
+    <p class="note">
+        Replace TOKEN with an access token. The device gets one by sending a user name and password to
+        <code>@Address("api/v1/Auth/login")</code>, and a new one when that expires.
+    </p>
+
+    <h3>Over MQTT</h3>
+    <p>Publish on this topic, on the MQTT server that NexusHome uses:</p>
+    <Copy Text="@($"nexushome/devices/{Device.DeviceId}/telemetry")" What="the topic" />
+    <p>For example, 40 watts:</p>
+    <Copy Text="@("{\"powerConsumption\": 40}")" What="the message" />
+    <p class="note">The device signs in there with a login of its own. Its user name is the device ID.</p>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Device Device { get; set; } = null!;
+
+    // These quotes work on Linux, macOS and in the Windows command prompt.
+    private string Example =>
+        $"curl {Address("api/Device/telemetry")} -H \"Authorization: Bearer TOKEN\" -H \"Content-Type: application/json\" "
+        + $"-d \"{{\\\"deviceId\\\":\\\"{Device.DeviceId}\\\",\\\"powerConsumption\\\":40}}\"";
+
+    private string Address(string path) => new Uri(Http.BaseAddress!, path).AbsoluteUri;
+}

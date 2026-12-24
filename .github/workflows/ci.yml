@@ -134,7 +134,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Proves the published entry point starts, can create its database, and serves the web client.
+      # Proves the published entry point starts, can create its database and serves the web client.
       - name: Smoke test the image
         run: |
           docker run -d --name nexushome-ci -p 8080:8080 \

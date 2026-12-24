@@ -10,7 +10,7 @@
 | Application | [DTOs](../Application/DTOs) and [device status hub](../Application/Hubs/SmartDeviceStatusHub.cs). |
 | Core | [Domain entities](../Core/Domain), [services and interfaces](../Core/Services) for automation, energy, shadows, and maintenance. |
 | Infrastructure | [SmartHomeDbContext](../Infrastructure/Data/SmartHomeDbContext.cs), MQTT services, Matter clusters, and device adapters. |
-| Client | [NexusHome.Web](../NexusHome.Web/NexusHome.Web.csproj) is a Blazor WebAssembly app that the API serves at `/`. [Browser tests](../Tests/Browser) cover it. |
+| Client | [NexusHome.Web](../NexusHome.Web/NexusHome.Web.csproj) is a Blazor WebAssembly app that the API serves at `/`. The [browser tests](../Tests/Browser) use it in Chrome. |
 | Tests | [Tests](../Tests/NexusHome.IoT.Tests.csproj) contains unit tests and HTTP integration fixtures. |
 
 ## HTTP and real-time contracts

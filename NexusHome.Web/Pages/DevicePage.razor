@@ -16,35 +16,48 @@
         <div>
             <section class="panel" aria-label="State">
                 <div class="now">
-                    <DeviceSwitch Device="device" />
-                    @if (device.IsOnline)
+                    @if (Show.CanSwitch(device))
+                    {
+                        <DeviceSwitch Device="device" />
+                    }
+                    @if (device is { IsOnline: true, LastSeen: { } reported })
                     {
                         <p class="amount">@Show.Power(device.PowerConsumption)</p>
-                        <p>Reported @Show.Ago(device.LastSeen)</p>
+                        <p>Reported @Show.Ago(reported)</p>
                     }
                     else
                     {
-                        <p class="trouble">Offline, last seen @Show.Ago(device.LastSeen)</p>
+                        <p class="trouble">@Show.Offline(device)</p>
                     }
                 </div>
-                <p class="note">@DeviceSwitch.Meaning</p>
+                @if (Show.CanSwitch(device))
+                {
+                    <p class="note">@DeviceSwitch.Meaning</p>
+                }
             </section>
 
-            <section class="panel" aria-labelledby="energy">
-                <h2 id="energy">Energy in the last 24 hours</h2>
-                @* On its own, so that the switch still works when the readings cannot be loaded. *@
-                <Remote T="List<Columns.Point>" Load="() => LoadHoursAsync(device.DeviceId)" KeepFresh What="its readings" Context="hours">
-                    @if (hours.Count == 0)
-                    {
-                        <p>No readings in the last 24 hours.</p>
-                    }
-                    else
-                    {
-                        <p class="amount">@Show.Energy(hours.Sum(hour => hour.Value ?? 0))</p>
-                        <Columns Title="Energy per hour" When="Hour" Points="hours" />
-                    }
-                </Remote>
-            </section>
+            @if (device.LastSeen is null)
+            {
+                <FirstReport Device="device" />
+            }
+            else
+            {
+                <section class="panel" aria-labelledby="energy">
+                    <h2 id="energy">Energy in the last 24 hours</h2>
+                    @* On its own, so that the switch still works when the readings cannot be loaded. *@
+                    <Remote T="List<Columns.Point>" Load="() => LoadHoursAsync(device.DeviceId)" KeepFresh What="its readings" Context="hours">
+                        @if (hours.Count == 0)
+                        {
+                            <p>No readings in the last 24 hours.</p>
+                        }
+                        else
+                        {
+                            <p class="amount">@Show.Energy(hours.Sum(hour => hour.Value ?? 0))</p>
+                            <Columns Title="Energy per hour" When="Hour" Points="hours" />
+                        }
+                    </Remote>
+                </section>
+            }
         </div>
 
         <section class="panel" aria-labelledby="about">

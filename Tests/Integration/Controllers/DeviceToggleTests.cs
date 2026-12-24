@@ -51,6 +51,26 @@ public sealed class DeviceToggleTests : IDisposable
     [Theory]
     [InlineData(OldRoute)]
     [InlineData(V1Route)]
+    public async Task Toggle_WithAWantedState_GivesThatStateHoweverOftenItIsSent(string route)
+    {
+        await RegisterAsync();
+        var states = new List<bool>();
+
+        foreach (var on in new[] { "false", "false", "true", "true" })
+        {
+            var response = await _client.PostAsync($"{route}/{DeviceId}/toggle?on={on}", content: null);
+            response.IsSuccessStatusCode.Should().BeTrue();
+            states.Add(await ReadIsOnAsync());
+        }
+
+        states.Should().Equal(false, false, true, true);
+        SentCommands().Should().Equal("off", "off", "on", "on");
+        (await _client.PostAsync($"{route}/{DeviceId}/toggle?on=maybe", content: null)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Theory]
+    [InlineData(OldRoute)]
+    [InlineData(V1Route)]
     public async Task Toggle_WhenTheCommandCannotBeSent_FailsAndChangesNothing(string route)
     {
         await RegisterAsync();
@@ -63,7 +83,7 @@ public sealed class DeviceToggleTests : IDisposable
         var response = await ToggleAsync(route);
 
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
-        (await response.Content.ReadAsStringAsync()).Should().Contain("MQTT broker");
+        (await response.Content.ReadAsStringAsync()).Should().Contain(route == V1Route ? "MQTT broker" : "no working connection to your devices");
         (await ReadStoredDeviceAsync()).Should().BeEquivalentTo(before);
     }
 

@@ -10,6 +10,8 @@ namespace NexusHome.Web.Services;
 public sealed class LiveUpdates(Session session, HttpClient http, ILogger<LiveUpdates> logger)
 {
     private static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan AtMostEvery = TimeSpan.FromSeconds(2);
+    private bool _willTell;
 
     public event Action? Changed;
 
@@ -22,7 +24,7 @@ public sealed class LiveUpdates(Session session, HttpClient http, ILogger<LiveUp
     public async Task RunAsync(CancellationToken gone)
     {
         await using var devices = Create("hubs/deviceStatus");
-        devices.On<string, string>("ReceiveStatusUpdate", (_, _) => TellChanged());
+        devices.On<string, string>("ReceiveStatusUpdate", (_, _) => { _ = TellSoonAsync(); });
         await using var notifications = Create("hubs/notifications");
         notifications.On<Alert>("ReceiveDeviceAlert", alert =>
         {
@@ -46,6 +48,20 @@ public sealed class LiveUpdates(Session session, HttpClient http, ILogger<LiveUp
         {
             // The user signed out.
         }
+    }
+
+    // Every report of every device sends an update, and each load covers all that came before it.
+    private async Task TellSoonAsync()
+    {
+        if (_willTell)
+        {
+            return;
+        }
+
+        _willTell = true;
+        await Task.Delay(AtMostEvery);
+        _willTell = false;
+        TellChanged();
     }
 
     private HubConnection Create(string path)

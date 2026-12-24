@@ -22,6 +22,10 @@ public sealed class DeviceConnectivity(TimeProvider clock, TimeSpan maxSilence)
         device.IsCurrentlyOnline = true;
     }
 
+    /// <summary>When the device last reported, or null if it never did.</summary>
+    public static DateTime? LastReport(SmartHomeDevice device) =>
+        device.IsCurrentlyOnline ? device.LastCommunicationTime : null;
+
     /// <summary>
     /// Whether the device is online now. Server clocks can disagree a little, so a
     /// report from the near future counts; one further ahead than the limit does not.

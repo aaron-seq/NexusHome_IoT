@@ -1,7 +1,11 @@
 @inject Session Session
 @implements IDisposable
 
-@if (Session.Token is not null)
+@if (Session is { Token: not null, MustChangePassword: true })
+{
+    <FirstPassword />
+}
+else if (Session.Token is not null)
 {
     <Router AppAssembly="@typeof(App).Assembly">
         <Found Context="routeData">

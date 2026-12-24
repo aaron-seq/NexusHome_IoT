@@ -152,13 +152,18 @@ public class SmartDevicesController : ControllerBase
         return NoContent();
     }
     
+    /// <summary>
+    /// Tell a device to switch on or off
+    /// </summary>
+    /// <param name="deviceId">Unique device identifier</param>
+    /// <param name="on">The wanted state. Sending the same one again is harmless. Without it, the device switches off if it is on, and on if it is off</param>
     [HttpPost("{deviceId}/toggle")]
-    public async Task<IActionResult> ToggleDeviceAsync(string deviceId)
+    public async Task<IActionResult> ToggleDeviceAsync(string deviceId, [FromQuery] bool? on = null)
     {
         var existing = await _deviceManager.GetDeviceByIdAsync(deviceId);
         if (existing == null) return DeviceNotFound(deviceId);
 
-        if (await _deviceManager.ToggleDeviceAsync(existing.Id) == null)
+        if (await _deviceManager.ToggleDeviceAsync(existing.Id, on) == null)
         {
             return CommandNotAccepted("The MQTT broker did not confirm the command, so the stored state was not changed. Check the broker, then try again.");
         }

@@ -7,9 +7,9 @@ public sealed class ApiClient(Session session)
 {
     public Task<List<Device>> GetDevicesAsync() => session.SendAsync<List<Device>>(HttpMethod.Get, "api/Device");
 
-    /// <summary>Asks for the other state and returns the one that the API then holds.</summary>
-    public async Task<bool> ToggleDeviceAsync(string deviceId) =>
-        (await session.SendAsync<Toggled>(HttpMethod.Post, $"api/Device/{Uri.EscapeDataString(deviceId)}/toggle")).IsActive;
+    /// <summary>Tells the device to take a state and returns the one that the API then holds.</summary>
+    public async Task<bool> SwitchDeviceAsync(string deviceId, bool on) =>
+        (await session.SendAsync<Toggled>(HttpMethod.Post, $"api/Device/{Uri.EscapeDataString(deviceId)}/toggle?on={(on ? "true" : "false")}")).IsActive;
 
     /// <summary>Returns the number of the new device.</summary>
     public async Task<int> AddDeviceAsync(string id, string name, int type, string? room, string manufacturer, string? model) =>
@@ -36,11 +36,11 @@ public sealed class ApiClient(Session session)
 
     public Task<List<Rule>> GetRulesAsync() => session.SendAsync<List<Rule>>(HttpMethod.Get, "api/Automation/rules");
 
-    public Task AddRuleAsync(string name, string triggerCondition, string actionCommand) =>
-        session.SendWithoutAnswerAsync(HttpMethod.Post, "api/Automation/rules", new { name, triggerCondition, actionCommand });
+    public Task AddRuleAsync(string name, PowerTrigger trigger) =>
+        session.SendWithoutAnswerAsync(HttpMethod.Post, "api/Automation/rules", new { name, trigger });
 
-    public Task ChangeRuleAsync(int id, string name, string triggerCondition, string actionCommand) =>
-        session.SendWithoutAnswerAsync(HttpMethod.Put, $"api/Automation/rules/{id}", new { name, triggerCondition, actionCommand });
+    public Task ChangeRuleAsync(int id, string name, PowerTrigger trigger) =>
+        session.SendWithoutAnswerAsync(HttpMethod.Put, $"api/Automation/rules/{id}", new { name, trigger });
 
     public Task EnableRuleAsync(int id, bool isEnabled) =>
         session.SendWithoutAnswerAsync(HttpMethod.Put, $"api/Automation/rules/{id}", new { isEnabled });
@@ -53,8 +53,16 @@ public sealed class ApiClient(Session session)
 
     public Task MarkAlertAsSeenAsync(int id) => session.SendWithoutAnswerAsync(HttpMethod.Post, $"api/v1/Alerts/{id}/acknowledge");
 
-    public Task ChangePasswordAsync(string currentPassword, string newPassword) =>
-        session.SendWithoutAnswerAsync(HttpMethod.Post, "api/v1/Auth/change-password", new { currentPassword, newPassword });
+    public Task<List<HouseholdAccount>> GetAccountsAsync() => session.SendAsync<List<HouseholdAccount>>(HttpMethod.Get, "api/v1/Accounts");
+
+    public Task AddAccountAsync(string username, string temporaryPassword, string role) =>
+        session.SendWithoutAnswerAsync(HttpMethod.Post, "api/v1/Accounts", new { username, temporaryPassword, role });
+
+    public Task EnableAccountAsync(int id, bool isActive) =>
+        session.SendWithoutAnswerAsync(HttpMethod.Patch, $"api/v1/Accounts/{id}", new { isActive });
+
+    public Task ChangeRoleAsync(int id, string role) =>
+        session.SendWithoutAnswerAsync(HttpMethod.Patch, $"api/v1/Accounts/{id}", new { role });
 
     // The API groups readings into UTC days, so a period is made of whole UTC days.
     private static string Query(Period period) => $"from={period.From:yyyy-MM-dd}T00:00:00Z&to={period.To:yyyy-MM-dd}T23:59:59.999Z";
@@ -78,27 +86,36 @@ public sealed class Device
     public string? Manufacturer { get; set; }
     public string? Model { get; set; }
     public string? FirmwareVersion { get; set; }
-    public DateTime LastSeen { get; set; }
+
+    /// <summary>Null until the first report.</summary>
+    public DateTime? LastSeen { get; set; }
 
     public string Room => string.IsNullOrWhiteSpace(Location) ? "No room" : Location;
-    public string State => !IsOnline ? "Offline" : IsActive ? "On" : "Off";
 }
 
 public sealed record Alert(
-    int Id, string DeviceId, string DeviceName, string Severity, string Message, DateTime CreatedAt, bool IsAcknowledged, DateTime? AcknowledgedAt);
+    int Id, string DeviceId, string DeviceName, string Type, string Severity, string Message, DateTime CreatedAt, bool IsAcknowledged, DateTime? AcknowledgedAt);
 
 /// <param name="TotalCount">Of all matching alerts, not only of the ones sent.</param>
 public sealed record AlertPage(List<Alert> Items, int TotalCount);
 
 public sealed record Reading(DateTime Timestamp, decimal PowerConsumptionKwh);
 
-public sealed record CostReport(decimal TotalCost, decimal AverageCostPerKwh, List<DailyCost> DailyCosts);
+public sealed record CostReport(decimal AverageCostPerKwh, List<DailyCost> DailyCosts);
 
-public sealed record DailyCost(DateTime Date, decimal Consumption, decimal Cost);
+/// <param name="MeterConsumption">The part that electricity meters measured, which is what the devices use a second time.</param>
+public sealed record DailyCost(DateTime Date, decimal Consumption, decimal Cost, decimal MeterConsumption, decimal MeterCost)
+{
+    /// <summary>Null if only a meter has readings.</summary>
+    public decimal? DeviceConsumption =>
+        Consumption == MeterConsumption && MeterConsumption > 0 ? null : Consumption - MeterConsumption;
 
-public sealed record ConsumptionReport(decimal TotalConsumption, List<DeviceShare> DeviceBreakdown);
+    public decimal DeviceCost => Cost - MeterCost;
+}
 
-public sealed record DeviceShare(string DeviceId, string DeviceName, decimal Consumption, decimal Percentage);
+public sealed record ConsumptionReport(List<DeviceShare> DeviceBreakdown);
+
+public sealed record DeviceShare(string DeviceId, string DeviceName, bool IsMeter, decimal Consumption);
 
 /// <summary>An API without the first value invents the prediction (#47), so it must not be shown then.</summary>
 public sealed record Forecast(bool? HasSufficientData, decimal? PredictedConsumption);
@@ -108,8 +125,33 @@ public sealed class Rule
     public int Id { get; set; }
     public string Name { get; set; } = "";
     public bool IsEnabled { get; set; }
+    public bool IsRunnable { get; set; }
+
+    /// <summary>A sentence, if the rule is not runnable.</summary>
+    public string? NotRunnableReason { get; set; }
+
+    /// <summary>Null for a rule from an earlier version, which was free text.</summary>
+    public PowerTrigger? Trigger { get; set; }
+
     public string TriggerCondition { get; set; } = "";
     public string ActionCommand { get; set; } = "";
+    public DateTime? LastExecuted { get; set; }
+}
+
+/// <param name="DeviceId">Null if the device was deleted.</param>
+/// <param name="Comparison">"below" or "above"</param>
+public sealed record PowerTrigger(string? DeviceId, string Comparison, decimal? Watts, int? Minutes);
+
+public sealed class HouseholdAccount
+{
+    public int Id { get; set; }
+    public string Username { get; set; } = "";
+
+    /// <summary>User or Administrator.</summary>
+    public string Role { get; set; } = "";
+
+    public bool IsActive { get; set; }
+    public bool MustChangePassword { get; set; }
 }
 
 /// <summary>Whole UTC days, both included.</summary>

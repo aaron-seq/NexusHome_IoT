@@ -1,10 +1,14 @@
 @page "/devices"
 @inject ApiClient Api
+@inject Session Session
 
 <PageTitle>Devices | NexusHome</PageTitle>
 <div class="title">
     <h1 tabindex="-1">Devices</h1>
-    <a class="main" href="devices/new">Add a device</a>
+    @if (Session.IsAdministrator)
+    {
+        <a class="main" href="devices/new">Add a device</a>
+    }
 </div>
 
 <Remote T="List<Device>" Load="Api.GetDevicesAsync" KeepFresh What="your devices" Context="devices">
@@ -12,7 +16,7 @@
     {
         <section class="panel empty">
             <h2>No devices yet</h2>
-            <p>Add the first one, then let it send its readings to NexusHome.</p>
+            <p>@(Session.IsAdministrator ? "Add the first one, then let it send its readings to NexusHome." : "An administrator of your household can add them.")</p>
         </section>
         return;
     }
@@ -70,21 +74,27 @@
                                 <span class="note">@Show.Kind(device)</span>
                                 @if (!device.IsOnline)
                                 {
-                                    <span class="trouble">Offline, last seen @Show.Ago(device.LastSeen)</span>
+                                    <span class="trouble">@Show.Offline(device)</span>
                                 }
                             </div>
                             @if (device.IsOnline)
                             {
                                 <span class="figure">@Show.Power(device.PowerConsumption)</span>
                             }
-                            <DeviceSwitch Device="device" />
+                            @if (Show.CanSwitch(device))
+                            {
+                                <DeviceSwitch Device="device" />
+                            }
                         </li>
                     }
                 </ul>
             </section>
         }
     </div>
-    <p class="note">@DeviceSwitch.Meaning</p>
+    @if (found.Exists(Show.CanSwitch))
+    {
+        <p class="note">@DeviceSwitch.Meaning</p>
+    }
 </Remote>
 
 @code {
@@ -94,7 +104,7 @@
 
     private bool Matches(Device device) =>
         (string.IsNullOrEmpty(Room) || device.Room == Room)
-        && (string.IsNullOrEmpty(State) || device.State == State)
+        && (string.IsNullOrEmpty(State) || Show.State(device) == State)
         && (string.IsNullOrWhiteSpace(Search)
             || $"{device.Name} {device.Room} {Show.Kind(device)} {device.Manufacturer}".Contains(Search.Trim(), StringComparison.CurrentCultureIgnoreCase));
 }
