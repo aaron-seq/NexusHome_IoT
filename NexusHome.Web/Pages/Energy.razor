@@ -36,7 +36,7 @@
 </form>
 
 <Remote @key="_request" T="Report" Load="LoadAsync" What="your energy use" Context="report">
-    @if (report.Cost.DailyCosts.Count == 0)
+    @if (report is { Shares.Count: 0, Production.Count: 0, Batteries.Count: 0, Meters.Count: 0 })
     {
         <section class="panel empty">
             <h2>No readings in this period</h2>
@@ -48,7 +48,7 @@
     @if (report.Shares.Count == 0)
     {
         <p>Nothing that uses power has readings in this period.</p>
-        <Meters Readings="report.Meters" />
+        <Apart Production="report.Production" Batteries="report.Batteries" Meters="report.Meters" />
         return;
     }
 
@@ -81,7 +81,7 @@
                 }
             </section>
 
-            <Meters Readings="report.Meters" />
+            <Apart Production="report.Production" Batteries="report.Batteries" Meters="report.Meters" />
 
             <section class="panel" aria-labelledby="users">
                 <h2 id="users">What used the most</h2>
@@ -185,14 +185,20 @@
         var all = consumption.Result.DeviceBreakdown;
         var used = all.Select(share => share.DeviceId).ToHashSet();
         return new Report(cost.Result, days,
-            all.Where(share => share.CountsAsUse).ToList(),
+            all.Where(share => !share.IsMeter).ToList(),
+            Rows(consumption.Result.Production),
+            Rows(consumption.Result.Batteries),
             all.Where(share => share.IsMeter).Select(meter => (meter.DeviceName, Show.Energy(meter.Consumption))).ToList(),
             Show.MonitorNote(devices.Result.Where(device => used.Contains(device.DeviceId))));
     }
 
+    private static List<(string, string)> Rows(List<DeviceEnergy> devices) =>
+        devices.Select(device => (device.DeviceName, Show.Energy(device.Energy))).ToList();
+
     /// <param name="Shares">Of the devices whose power counts as use.</param>
     private sealed record Report(
-        CostReport Cost, List<Columns.Point> Days, List<DeviceShare> Shares, List<(string, string)> Meters, string? MonitorNote)
+        CostReport Cost, List<Columns.Point> Days, List<DeviceShare> Shares, List<(string, string)> Production,
+        List<(string, string)> Batteries, List<(string, string)> Meters, string? MonitorNote)
     {
         public decimal Total { get; } = Shares.Sum(share => share.Consumption);
 
