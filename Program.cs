@@ -444,7 +444,7 @@ foreach (var proxy in CorsOrigins.Resolve(builder.Configuration, TrustedProxiesP
     {
         forwardedHeaders.KnownProxies.Add(address);
     }
-    else if (IPNetwork.TryParse(proxy, out var network))
+    else if (System.Net.IPNetwork.TryParse(proxy, out var network))
     {
         forwardedHeaders.KnownIPNetworks.Add(network);
     }
