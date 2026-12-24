@@ -4,6 +4,7 @@ using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
+using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 
@@ -12,6 +13,10 @@ namespace NexusHome.IoT.Infrastructure.Services;
 public class SmartDeviceManager : ISmartDeviceManager
 {
     private static readonly JsonSerializerOptions TelemetryJson = new(JsonSerializerDefaults.Web);
+
+    // One per device. A toggle holds it from sending the command to storing the state that it
+    // assumes, so what the device answers meanwhile is stored after that and wins.
+    private static readonly ConcurrentDictionary<int, SemaphoreSlim> SwitchLocks = new();
 
     private readonly SmartHomeDbContext _context;
     private readonly ILogger<SmartDeviceManager> _logger;
@@ -151,6 +156,20 @@ public class SmartDeviceManager : ISmartDeviceManager
 
     public async Task<bool?> ToggleDeviceAsync(int deviceId)
     {
+        var switchLock = SwitchLocks.GetOrAdd(deviceId, _ => new(1, 1));
+        await switchLock.WaitAsync();
+        try
+        {
+            return await ToggleLockedDeviceAsync(deviceId);
+        }
+        finally
+        {
+            switchLock.Release();
+        }
+    }
+
+    private async Task<bool?> ToggleLockedDeviceAsync(int deviceId)
+    {
         var device = await GetDeviceByIdAsync(deviceId);
         if (device == null)
             return null;
@@ -213,17 +232,25 @@ public class SmartDeviceManager : ISmartDeviceManager
         return await _context.SaveTelemetryAsync(device, telemetry);
     }
 
-    public async Task<bool> ConfirmStateAsync(string deviceId, bool isOn)
+    public async Task<bool> ConfirmStateAsync(int deviceId, bool isOn)
     {
-        var device = await _context.SmartDevices
-            .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == deviceId && d.IsActive);
-        if (device == null)
-            return false;
+        var switchLock = SwitchLocks.GetOrAdd(deviceId, _ => new(1, 1));
+        await switchLock.WaitAsync();
+        try
+        {
+            var device = await GetDeviceByIdAsync(deviceId);
+            if (device == null)
+                return false;
 
-        _connectivity.RecordReport(device);
-        device.CurrentStatus = isOn ? DeviceOperationalStatus.ActiveAndRunning : DeviceOperationalStatus.InactiveOrIdle;
-        await _context.SaveChangesAsync();
-        return true;
+            _connectivity.RecordReport(device);
+            device.CurrentStatus = isOn ? DeviceOperationalStatus.ActiveAndRunning : DeviceOperationalStatus.InactiveOrIdle;
+            await _context.SaveChangesAsync();
+            return true;
+        }
+        finally
+        {
+            switchLock.Release();
+        }
     }
 
     public async Task ProcessTelemetryDataAsync(int deviceId, object telemetryData)
