@@ -476,7 +476,10 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
             await context.SaveChangesAsync();
         }
 
-        /// <summary>A reading a minute for 30 days, for the devices called meter-0 to meter-9.</summary>
+        /// <summary>
+        /// A reading a minute for 30 days, for the devices called meter-0 to meter-9. Each uses a
+        /// different amount, and twice as much in one hour, so that no report has to choose among equals.
+        /// </summary>
         public async Task AddMonthAsync(DateTime start)
         {
             await using var context = CreateContext();
@@ -489,7 +492,8 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
             var sql = "INSERT INTO EnergyConsumptions (SmartHomeDeviceId, PowerConsumptionKilowattHours, CalculatedCostAmount, " +
                 "MeasurementTimestamp, IntervalEnd, VoltageReading, CurrentReading, PowerFactorReading, FrequencyReading, " +
                 "EnergySource, CarbonFootprintGrams, PowerQualityIndicator, CreatedAt, UpdatedAt, IsActive) " +
-                $"SELECT devices.Id, 0.015625, 0.00390625, {string.Format(time, 0)}, {string.Format(time, 1)}, " +
+                "SELECT devices.Id, (16 + devices.Id) * 0.0009765625 * CASE WHEN minutes.i / 60 = 100 THEN 2 ELSE 1 END, " +
+                $"0.00390625, {string.Format(time, 0)}, {string.Format(time, 1)}, " +
                 $"230, 4, 0.95, 50, 0, 0, 0, {{0}}, {{0}}, 1 FROM SmartDevices devices CROSS JOIN {minutes} minutes " +
                 "WHERE devices.UniqueDeviceIdentifier LIKE 'meter-%' ORDER BY minutes.i, devices.Id";
             await context.Database.ExecuteSqlRawAsync(sql, start);
