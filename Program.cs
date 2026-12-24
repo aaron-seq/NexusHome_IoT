@@ -249,7 +249,7 @@ builder.Services.AddCors(options =>
 });
 
 // ---------------------------------------------------------------------------
-// Caching, SignalR and the Redis backplane
+// SignalR and the Redis backplane
 //
 // The multiplexer is registered as a lazy factory. Connecting eagerly here
 // would take the whole process down whenever Redis is briefly unavailable.
@@ -264,8 +264,6 @@ var signalRBuilder = builder.Services.AddSignalR(options =>
     options.ClientTimeoutInterval = TimeSpan.FromSeconds(30);
 });
 
-builder.Services.AddMemoryCache();
-
 if (!string.IsNullOrWhiteSpace(redisConnectionString))
 {
     var redisOptions = ConfigurationOptions.Parse(redisConnectionString);
@@ -276,12 +274,6 @@ if (!string.IsNullOrWhiteSpace(redisConnectionString))
     {
         options.Configuration.AbortOnConnectFail = false;
         options.Configuration.ChannelPrefix = RedisChannel.Literal("NexusHome");
-    });
-
-    builder.Services.AddStackExchangeRedisCache(options =>
-    {
-        options.Configuration = redisConnectionString;
-        options.InstanceName = "NexusHomeIoT";
     });
 }
 

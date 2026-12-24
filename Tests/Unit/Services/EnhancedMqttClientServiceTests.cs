@@ -43,8 +43,7 @@ public class EnhancedMqttClientServiceTests : IDisposable
             Username = "testuser",
             Password = "testpassword",
             KeepAlivePeriod = 60,
-            CleanSession = true,
-            ConnectionTimeoutSeconds = 30
+            CleanSession = true
         };
 
         _mockOptions.Setup(options => options.Value).Returns(_testMqttSettings);
@@ -335,22 +334,6 @@ public class EnhancedMqttClientServiceTests : IDisposable
 
         // Verify appropriate log message was written
         VerifyLogMessage(LogLevel.Information, "MQTT client is already disconnected");
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    [Trait("Component", "MqttClient")]
-    public async Task UnsubscribeAsync_WithValidTopicPattern_ShouldCompleteWithoutThrow()
-    {
-        // Arrange
-        const string topicPattern = "test/+/telemetry";
-
-        // Act & Assert
-        // Should not throw exception even when not connected (managed client handles this gracefully)
-        await _mqttClientService.UnsubscribeAsync(topicPattern, _cancellationTokenSource.Token);
-        
-        // Verify log message indicates successful unsubscription
-        VerifyLogMessage(LogLevel.Information, $"Successfully unsubscribed from topic pattern {topicPattern}");
     }
 
     private void VerifyLogMessage(LogLevel logLevel, string message)

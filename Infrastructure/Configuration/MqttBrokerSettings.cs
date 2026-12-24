@@ -55,38 +55,4 @@ public class MqttBrokerSettings
     /// Whether to use TLS/SSL encryption for MQTT connection
     /// </summary>
     public bool UseTls { get; set; } = false;
-
-    /// <summary>
-    /// Connection timeout in seconds
-    /// </summary>
-    [Range(5, 300)]
-    public int ConnectionTimeoutSeconds { get; set; } = 30;
-
-    /// <summary>
-    /// Maximum number of message retries for QoS 1 and 2 messages
-    /// </summary>
-    [Range(1, 10)]
-    public int MaxRetryAttempts { get; set; } = 3;
-
-    /// <summary>
-    /// Delay between reconnection attempts in seconds
-    /// </summary>
-    [Range(1, 300)]
-    public int ReconnectDelaySeconds { get; set; } = 10;
-
-    /// <summary>
-    /// Whether to enable automatic reconnection on connection loss
-    /// </summary>
-    public bool EnableAutoReconnect { get; set; } = true;
-
-    /// <summary>
-    /// Maximum number of pending messages to queue when disconnected
-    /// </summary>
-    [Range(100, 50000)]
-    public int MaxPendingMessages { get; set; } = 10000;
-
-    /// <summary>
-    /// Whether to log detailed MQTT protocol messages for debugging
-    /// </summary>
-    public bool EnableDetailedLogging { get; set; } = false;
 }

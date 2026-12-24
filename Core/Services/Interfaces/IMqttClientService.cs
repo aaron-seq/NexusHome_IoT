@@ -51,13 +51,6 @@ public interface IMqttClientService
                        int qualityOfService = 1, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Unsubscribes from previously subscribed MQTT topic pattern
-    /// </summary>
-    /// <param name="topicPattern">MQTT topic pattern to unsubscribe from</param>
-    /// <param name="cancellationToken">Cancellation token for unsubscribe timeout</param>
-    Task UnsubscribeAsync(string topicPattern, CancellationToken cancellationToken = default);
-
-    /// <summary>
     /// Checks current connection status to MQTT broker
     /// </summary>
     bool IsConnected { get; }
@@ -71,9 +64,4 @@ public interface IMqttClientService
     /// Event triggered when connection to MQTT broker is established
     /// </summary>
     event Func<Task> ConnectionEstablished;
-
-    /// <summary>
-    /// Event triggered when connection to MQTT broker is lost
-    /// </summary>
-    event Func<Task> ConnectionLost;
 }
