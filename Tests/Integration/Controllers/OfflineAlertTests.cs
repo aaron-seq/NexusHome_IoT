@@ -356,7 +356,12 @@ public sealed class OfflineAlertTests : IDisposable
             builder.ConfigureServices(services =>
             {
                 services.AddSingleton<TimeProvider>(_clock);
-                services.RemoveAll<DbContextOptions<SmartHomeDbContext>>();
+                // EF Core 9 and later register more than DbContextOptions for a context.
+                foreach (var options in services.Where(s => s.ServiceType.IsGenericType
+                    && s.ServiceType.GenericTypeArguments[0] == typeof(SmartHomeDbContext)).ToList())
+                {
+                    services.Remove(options);
+                }
                 services.AddDbContext<SmartHomeDbContext>(options =>
                     options.UseSqlite($"Data Source={_databaseFile}").AddInterceptors(_deviceQuery));
                 configure?.Invoke(services);
