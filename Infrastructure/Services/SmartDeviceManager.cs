@@ -172,7 +172,7 @@ public class SmartDeviceManager : ISmartDeviceManager
         await switchLock.WaitAsync();
         try
         {
-            return await ToggleLockedDeviceAsync(deviceId);
+            return await ToggleLockedDeviceAsync(deviceId, on);
         }
         finally
         {
@@ -180,7 +180,7 @@ public class SmartDeviceManager : ISmartDeviceManager
         }
     }
 
-    private async Task<bool?> ToggleLockedDeviceAsync(int deviceId)
+    private async Task<bool?> ToggleLockedDeviceAsync(int deviceId, bool? on)
     {
         var device = await GetDeviceByIdAsync(deviceId);
         if (device == null)
