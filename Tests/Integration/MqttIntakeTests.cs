@@ -10,6 +10,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -23,10 +24,12 @@ using MQTTnet.Client;
 using MQTTnet.Protocol;
 using MQTTnet.Server;
 using NexusHome.IoT.Application.DTOs;
+using NexusHome.IoT.Application.Hubs;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
+using NexusHome.IoT.Infrastructure.Services;
 using NexusHome.IoT.Tests.Integration.Controllers;
 using StackExchange.Redis;
 using Xunit;
@@ -236,10 +239,96 @@ public sealed class MqttIntakeTests : IAsyncLifetime
         await EventuallyAsync(() => Read(host, Meter).CurrentPowerConsumption == 1, "telemetry must arrive");
 
         _subscriptions.Clear();
-        await _broker.DisconnectClientAsync(ApiClientId, MqttDisconnectReasonCode.AdministrativeAction);
+        await _broker.DisconnectClientAsync(
+            host.Services.GetRequiredService<IMqttClientService>().ClientIdentifier, MqttDisconnectReasonCode.AdministrativeAction);
         await EventuallyAsync(IsSubscribed, "the API must subscribe again after a reconnect", seconds: 30);
         await PublishAsync(Meter, "telemetry", """{ "powerConsumption": 2 }""");
         await EventuallyAsync(() => Read(host, Meter).CurrentPowerConsumption == 2, "telemetry must arrive again");
+    }
+
+    // From .NET 10 on, the host may connect before the background part of the intake runs.
+    [Fact]
+    public async Task IntakeThatStartsAfterTheConnection_SubscribesThenAndAtTheNextOne()
+    {
+        var topics = new ConcurrentQueue<string>();
+        var mqtt = new Mock<IMqttClientService>();
+        mqtt.SetupGet(client => client.IsConnected).Returns(true);
+        mqtt.Setup(client => client.SubscribeAsync(It.IsAny<string>(),
+                It.IsAny<Func<string, ReadOnlyMemory<byte>, bool, Task>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Callback((string topic, Func<string, ReadOnlyMemory<byte>, bool, Task> _, int _, CancellationToken _) => topics.Enqueue(topic))
+            .Returns(Task.CompletedTask);
+        using var intake = new MqttIntakeService(mqtt.Object, new ServiceCollection().BuildServiceProvider(),
+            Mock.Of<IHubContext<SmartDeviceStatusHub>>(), _clock, NullLogger<MqttIntakeService>.Instance);
+
+        await intake.StartAsync(CancellationToken.None);
+        var atStart = topics.ToArray();
+        await mqtt.RaiseAsync(client => client.ConnectionEstablished += null);
+        await intake.StopAsync(CancellationToken.None);
+
+        atStart.Should().BeEquivalentTo("nexushome/devices/+/telemetry", "nexushome/devices/+/status");
+        topics.Should().HaveCount(4);
+    }
+
+    [Fact]
+    public async Task SubscriptionThatTheBrokerRefuses_IsLogged_AndTheOtherOneStillWorks()
+    {
+        _broker.InterceptingSubscriptionAsync += args =>
+        {
+            if (args.TopicFilter.Topic.EndsWith("/status", StringComparison.Ordinal))
+            {
+                args.Response.ReasonCode = MqttSubscribeReasonCode.UnspecifiedError;
+                args.ProcessSubscription = false;
+            }
+
+            return Task.CompletedTask;
+        };
+        await using var host = await StartHostAsync(waitForSubscriptions: false);
+        await SeedAsync(host, Meter);
+
+        await EventuallyAsync(() => _subscriptions.Contains("nexushome/devices/+/telemetry"), "one subscription is allowed");
+        await PublishAsync(Meter, "telemetry", """{ "powerConsumption": 3 }""");
+        await EventuallyAsync(() => Read(host, Meter).CurrentPowerConsumption == 3, "a refusal must not end the connection");
+        await EventuallyAsync(() => _log.Warnings.Any(line => line.Contains("refused") && line.Contains("+/status")),
+            "a subscription that brings nothing must not look successful", seconds: 5);
+        _log.All.Should().ContainSingle(line => line.Contains("accepted the subscription"))
+            .Which.Should().Contain("+/telemetry");
+    }
+
+    [Fact]
+    public async Task SecondInstanceWithTheSameConfiguration_DoesNotReplaceTheFirst()
+    {
+        await using var host = await StartHostAsync();
+        await SeedAsync(host, Meter);
+        using var second = new MqttFactory().CreateMqttClient();
+        await second.ConnectAsync(new MqttClientOptionsBuilder().WithClientId(ApiClientId).WithTcpServer("127.0.0.1", _port).Build());
+
+        await PublishAsync(Meter, "telemetry", """{ "powerConsumption": 3 }""");
+
+        await EventuallyAsync(() => Read(host, Meter).CurrentPowerConsumption == 3, "the first must still be connected", seconds: 5);
+    }
+
+    [Fact]
+    public async Task StateThatTheDeviceConfirms_WinsOverTheOneThatAToggleAssumes()
+    {
+        await using var host = await StartHostAsync();
+        await SeedAsync(host, Lamp);
+        _broker.InterceptingPublishAsync += async args =>
+        {
+            if (args.ApplicationMessage.Topic.EndsWith("/cmd", StringComparison.Ordinal))
+            {
+                // It stays on, and says so before the API knows that the broker has the command.
+                await PublishAsync(Lamp, "status", """{ "state": "on" }""");
+                await Task.Delay(500);
+            }
+        };
+        using var scope = host.Services.CreateScope();
+
+        var toldToBeOn = await scope.ServiceProvider.GetRequiredService<ISmartDeviceManager>()
+            .ToggleDeviceAsync(Read(host, Lamp).Id);
+
+        toldToBeOn.Should().BeFalse();
+        await EventuallyAsync(() => Reported(host, Lamp).GetValueOrDefault("state")?.ToString() == "on", "the answer must be saved");
+        Read(host, Lamp).IsSwitchedOn.Should().BeTrue("the device knows better than the API");
     }
 
     [Fact]
@@ -403,7 +492,29 @@ public sealed class MqttIntakeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RedisOutage_LosesNoReadingAndClientsStillHearOfIt()
+    public async Task UpdatesThatNobodyTakes_AreDroppedWithALogLine()
+    {
+        var hub = new Mock<IHubContext<SmartDeviceStatusHub>>();
+        hub.Setup(context => context.Clients.All.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
+            .Returns(new TaskCompletionSource().Task);
+        await using var host = await StartHostAsync(services =>
+        {
+            services.AddSingleton(hub.Object);
+            services.AddScoped(_ => Manager(_ => Task.CompletedTask));
+        });
+
+        for (var i = 0; i < 1100; i++)
+        {
+            await PublishAsync($"device-{i}", "telemetry", "{}");
+        }
+
+        await EventuallyAsync(() => _log.Warnings.Any(line => line.Contains("too many updates are waiting")), "it must not go unnoticed");
+        _log.Warnings.Should().ContainSingle(line => line.Contains("too many updates are waiting"));
+    }
+
+    // Without the Redis backplane of SignalR. With it, clients hear nothing either while Redis is away.
+    [Fact]
+    public async Task ShadowFailure_LosesNoReadingAndClientsStillHearOfIt()
     {
         var redis = new Mock<IConnectionMultiplexer>();
         redis.Setup(connection => connection.GetDatabase(It.IsAny<int>(), It.IsAny<object>()))
@@ -416,7 +527,7 @@ public sealed class MqttIntakeTests : IAsyncLifetime
 
         await PublishAsync(Meter, "telemetry", """{ "powerConsumption": 5 }""");
 
-        await EventuallyAsync(() => !updates.IsEmpty, "clients must hear about it without Redis");
+        await EventuallyAsync(() => !updates.IsEmpty, "clients must hear about it without the shadow");
         Read(host, Meter).CurrentPowerConsumption.Should().Be(5);
     }
 
@@ -517,7 +628,7 @@ public sealed class MqttIntakeTests : IAsyncLifetime
         };
         broker.InterceptingPublishAsync += args =>
         {
-            if (args.ClientId == ApiClientId)
+            if (args.ClientId.StartsWith(ApiClientId, StringComparison.Ordinal))
             {
                 _topicsFromTheApi.Enqueue(args.ApplicationMessage.Topic);
             }
@@ -657,8 +768,10 @@ public sealed class MqttIntakeTests : IAsyncLifetime
 
         public IEnumerable<string> All => _lines.Select(line => line.Text);
 
-        public IEnumerable<string> Dropped =>
-            _lines.Where(line => line.Level >= LogLevel.Warning && line.Text.Contains("was dropped")).Select(line => line.Text);
+        public IEnumerable<string> Warnings =>
+            _lines.Where(line => line.Level >= LogLevel.Warning).Select(line => line.Text);
+
+        public IEnumerable<string> Dropped => Warnings.Where(line => line.Contains("was dropped"));
 
         public ILogger CreateLogger(string categoryName) => this;
 
