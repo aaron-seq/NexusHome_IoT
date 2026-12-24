@@ -99,14 +99,13 @@ public class EnergyOptimizationService : IEnergyOptimizationService
                 CurrentConsumption = currentConsumption,
                 Strategies = rankedStrategies,
                 TotalPotentialSavings = rankedStrategies.Sum(s => s.PotentialSavings),
-                EstimatedCostSavings = rankedStrategies.Sum(s => s.PotentialSavings * GetCurrentEnergyRate()),
                 ComfortScore = CalculateOverallComfortScore(rankedStrategies),
                 EnvironmentalImpact = CalculateEnvironmentalImpact(rankedStrategies),
                 RecommendedActions = GenerateActionRecommendations(rankedStrategies),
                 ImplementationPriority = rankedStrategies.Take(3).ToList()
             };
 
-            _logger.LogInformation("Energy optimization completed. Potential savings: {Savings:C}", result.EstimatedCostSavings);
+            _logger.LogInformation("Energy optimization completed");
             
             return result;
         }
@@ -184,8 +183,6 @@ public class EnergyOptimizationService : IEnergyOptimizationService
          // Simple stub logic or ported logic from original
          return weather.Select(w => new SolarGenerationForecast { Timestamp = w.Timestamp, PredictedGeneration = 5.0m, Confidence = 0.9 }).ToList();
     }
-
-    private decimal GetCurrentEnergyRate() => 0.15m;
 
     public Task ExecuteOptimizationPlanAsync(OptimizationPlan plan) => Task.CompletedTask;
 }

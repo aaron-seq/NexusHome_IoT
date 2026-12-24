@@ -1,5 +1,6 @@
 @page "/"
 @inject ApiClient Api
+@inject IJSRuntime JS
 @inject Session Session
 
 <PageTitle>Home | NexusHome</PageTitle>
@@ -64,16 +65,18 @@
 
             <section class="panel" aria-labelledby="today">
                 <h2 id="today">Energy today</h2>
-                @if (home.Today is { DeviceConsumption: { } energy } today)
+                @if (home.Today.DailyCosts.FirstOrDefault()?.DeviceConsumption is { } energy)
                 {
                     <p class="amount" data-testid="energy-today">@Show.Energy(energy)</p>
-                    <p>Costs roughly @today.DeviceCost.ToString("N2"), without a currency</p>
+                    @if (home.Today is { Currency: { } currency, PricePerKwh: { } price })
+                    {
+                        <p>Costs @Show.Money(JS, energy * price, currency)</p>
+                    }
                 }
                 else
                 {
                     <p>No readings yet today.</p>
                 }
-                <p class="note">@Show.UtcDayNote()</p>
             </section>
         </div>
 
@@ -106,10 +109,10 @@
         var devices = Api.GetDevicesAsync();
         var today = Api.GetCostAsync(Period.LastDays(1));
         await Task.WhenAll(devices, today);
-        return new Overview(devices.Result, today.Result.DailyCosts.FirstOrDefault());
+        return new Overview(devices.Result, today.Result);
     }
 
-    private sealed class Overview(List<Device> devices, DailyCost? today)
+    private sealed class Overview(List<Device> devices, CostReport today)
     {
         public List<Device> Devices { get; } = devices;
 
@@ -120,7 +123,7 @@
         public List<Device> Offline { get; } = devices.Where(device => !device.IsOnline)
             .OrderByDescending(device => device.LastSeen).ThenByDescending(device => device.Id).ToList();
 
-        public DailyCost? Today { get; } = today;
+        public CostReport Today { get; } = today;
 
         public List<(string, string)> Meters { get; } = devices.Where(Show.IsMeter)
             .Select(meter => (meter.Name, meter.IsOnline ? Show.Power(meter.PowerConsumption) : "Offline"))

@@ -89,8 +89,9 @@
 
     private async Task<List<Columns.Point>> LoadHoursAsync(string deviceId)
     {
+        // 24 hours of the clock here. In some time zones, they start at half past in UTC.
         var now = DateTime.UtcNow;
-        var first = now.Date.AddHours(now.Hour - 23);
+        var first = now.AddHours(-23).AddTicks(-(now.ToLocalTime().Ticks % TimeSpan.TicksPerHour));
         var totals = (await Api.GetReadingsAsync(deviceId, first))
             .GroupBy(reading => (int)(reading.Timestamp - first).TotalHours)
             .ToDictionary(hour => hour.Key, hour => hour.Sum(reading => reading.PowerConsumptionKwh));

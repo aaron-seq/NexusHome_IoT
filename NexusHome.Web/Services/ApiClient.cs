@@ -27,7 +27,7 @@ public sealed class ApiClient(Session session)
         session.SendAsync<List<Reading>>(HttpMethod.Get, $"api/Device/{Uri.EscapeDataString(deviceId)}/energy?from={from:O}");
 
     public Task<CostReport> GetCostAsync(Period period) =>
-        session.SendAsync<CostReport>(HttpMethod.Get, $"api/Energy/cost?{Query(period)}");
+        session.SendAsync<CostReport>(HttpMethod.Get, $"api/Energy/cost?{Query(period)}&timeZone={Uri.EscapeDataString(TimeZoneInfo.Local.Id)}");
 
     public Task<ConsumptionReport> GetConsumptionAsync(Period period) =>
         session.SendAsync<ConsumptionReport>(HttpMethod.Get, $"api/Energy/consumption?{Query(period)}");
@@ -64,8 +64,17 @@ public sealed class ApiClient(Session session)
     public Task ChangeRoleAsync(int id, string role) =>
         session.SendWithoutAnswerAsync(HttpMethod.Patch, $"api/v1/Accounts/{id}", new { role });
 
-    // The API groups readings into UTC days, so a period is made of whole UTC days.
-    private static string Query(Period period) => $"from={period.From:yyyy-MM-dd}T00:00:00Z&to={period.To:yyyy-MM-dd}T23:59:59.999Z";
+    private static string Query(Period period) => $"from={Start(period.From)}&to={Start(period.To.AddDays(1))}";
+
+    private static string Start(DateOnly day)
+    {
+        var midnight = day.ToDateTime(TimeOnly.MinValue);
+        // Where the clocks go back to midnight, it comes twice, and the day starts at the first.
+        var start = TimeZoneInfo.Local.IsAmbiguousTime(midnight)
+            ? midnight - TimeZoneInfo.Local.GetAmbiguousTimeOffsets(midnight).Max()
+            : midnight.ToUniversalTime();
+        return $"{start:s}Z";
+    }
 
     private sealed record Toggled(bool IsActive);
 }
@@ -101,16 +110,15 @@ public sealed record AlertPage(List<Alert> Items, int TotalCount);
 
 public sealed record Reading(DateTime Timestamp, decimal PowerConsumptionKwh);
 
-public sealed record CostReport(decimal AverageCostPerKwh, List<DailyCost> DailyCosts);
+/// <summary>Without a price, there is no currency either.</summary>
+public sealed record CostReport(string? Currency, decimal? PricePerKwh, List<DailyCost> DailyCosts);
 
 /// <param name="MeterConsumption">The part that electricity meters measured, which is what the devices use a second time.</param>
-public sealed record DailyCost(DateTime Date, decimal Consumption, decimal Cost, decimal MeterConsumption, decimal MeterCost)
+public sealed record DailyCost(DateOnly Date, decimal Consumption, decimal MeterConsumption)
 {
     /// <summary>Null if only a meter has readings.</summary>
     public decimal? DeviceConsumption =>
         Consumption == MeterConsumption && MeterConsumption > 0 ? null : Consumption - MeterConsumption;
-
-    public decimal DeviceCost => Cost - MeterCost;
 }
 
 public sealed record ConsumptionReport(List<DeviceShare> DeviceBreakdown);
@@ -154,14 +162,14 @@ public sealed class HouseholdAccount
     public bool MustChangePassword { get; set; }
 }
 
-/// <summary>Whole UTC days, both included.</summary>
+/// <summary>Whole days where the browser is, both included.</summary>
 public sealed record Period(DateOnly From, DateOnly To)
 {
     public int Days => To.DayNumber - From.DayNumber + 1;
 
     public static Period LastDays(int days)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = DateOnly.FromDateTime(DateTime.Now);
         return new(today.AddDays(1 - days), today);
     }
 }

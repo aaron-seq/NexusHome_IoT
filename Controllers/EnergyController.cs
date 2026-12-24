@@ -351,9 +351,20 @@ public class EnergyController : ControllerBase
     private static bool TryFindTimeZone(string name, [NotNullWhen(true)] out TimeZoneInfo? zone)
     {
         zone = null;
-        return name.Length <= 64
-            && Regex.IsMatch(name, @"\A[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}\z")
-            && TimeZoneInfo.TryFindSystemTimeZoneById(name, out zone);
+        if (name.Length > 64 || !Regex.IsMatch(name, @"\A[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}\z"))
+        {
+            return false;
+        }
+
+        // Chrome still uses old names such as Asia/Calcutta, and Ubuntu keeps those in a package of their own.
+        // Without it, a zone that Windows counts as the same one takes its place.
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(name, out zone) && TimeZoneInfo.TryConvertIanaIdToWindowsId(name, out var windowsId))
+        {
+            zone = TimeZoneInfo.GetSystemTimeZones()
+                .FirstOrDefault(other => TimeZoneInfo.TryConvertIanaIdToWindowsId(other.Id, out var otherId) && otherId == windowsId);
+        }
+
+        return zone != null;
     }
 
     /// <summary>
