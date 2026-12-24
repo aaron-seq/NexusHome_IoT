@@ -243,11 +243,11 @@ jobs:
         run: |
           cd "$(dirname "$DEMO_SECRETS")/.."
           cp demo/secrets.env "$RUNNER_TEMP/old.env"
-          remove=$(grep -o 'docker compose [^`]*down -v' README.md)
+          remove=$(grep -o 'docker compose [^`]*down -v[^`]*' README.md)
           echo "$remove"
           $remove
           filter="name=nexushome-demo"
-          left=$(docker ps -aq --filter "$filter"; docker volume ls -q; docker network ls -q --filter "$filter")
+          left=$(docker ps -aq --filter "$filter"; docker volume ls -q; docker network ls -q --filter "$filter"; docker image ls -q "nexushome-demo-*")
           [ -z "$left" ] || { echo "::error::Left behind: $left"; exit 1; }
           # What stays is the copy of the old secrets, which the next start must replace.
           docker compose -f demo/compose.yml run --rm setup

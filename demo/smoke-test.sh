@@ -29,6 +29,7 @@ sign_in() {
   token=$(jq -n --arg password "$password" '{username: "demo", $password}' \
     | curl -fsS "$url/api/v1/Auth/login" --json @- | jq -r .token)
   echo "::add-mask::$token"
+  wait_for 30 "the terminal shows the password" grep -qF "$password" "$work/demo.log"
 }
 
 # Windows line endings and a space in the path, because a clone on Windows often has both.

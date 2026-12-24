@@ -3,7 +3,8 @@
 name: nexushome-demo
 
 services:
-  # Makes the secrets at the first start. They stay in a volume that only these services mount.
+  # Makes the secrets at the first start. They stay in a volume that only these services mount, and in a
+  # copy that Git ignores.
   setup:
     image: eclipse-mosquitto:2.0
     network_mode: none
@@ -29,7 +30,7 @@ services:
           } > /secrets/new
           mv /secrets/new /secrets/secrets.env
         fi
-        # A copy for the owner of this folder, to look up the password. Git ignores it.
+        # The copy is for the owner of this folder, to look up the password.
         umask 077
         cp /secrets/secrets.env /demo/secrets.env
         # Folders of Windows have no such owner.
