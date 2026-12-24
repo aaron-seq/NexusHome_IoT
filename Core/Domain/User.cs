@@ -23,6 +23,8 @@ public class User : BaseEntity
     [EmailAddress]
     public string Email { get; set; } = string.Empty;
 
+    // Two changes at the same moment, each checked against the old password, must not both count.
+    [ConcurrencyCheck]
     [Required]
     [JsonIgnore]
     public string PasswordHash { get; set; } = string.Empty;

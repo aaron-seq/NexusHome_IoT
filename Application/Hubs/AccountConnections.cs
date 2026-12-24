@@ -1,5 +1,8 @@
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using NexusHome.IoT.API.Controllers;
+using NexusHome.IoT.Infrastructure.Data;
 
 namespace NexusHome.IoT.Application.Hubs;
 
@@ -16,6 +19,15 @@ public sealed class AccountConnections : IHubFilter
     {
         await next(context);
         _open[context.Context.ConnectionId] = context.Context;
+
+        // The client decides when it finishes opening the connection, so the sign-in may have ended since it
+        // was checked. Asking after the line above leaves no gap in which Close misses the connection.
+        var sessionId = Guid.Parse(context.Context.User!.FindFirst(AuthController.SessionClaim)!.Value);
+        if (!await context.ServiceProvider.GetRequiredService<SmartHomeDbContext>()
+            .UserSessions.AnyAsync(s => s.Id == sessionId && s.User.IsActive))
+        {
+            context.Context.Abort();
+        }
     }
 
     public Task OnDisconnectedAsync(

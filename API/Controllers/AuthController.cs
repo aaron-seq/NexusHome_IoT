@@ -59,11 +59,19 @@ public class AuthController : ControllerBase
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<LoginResponseDto>> Login([FromBody] LoginRequestDto request)
     {
+        // SQLite compares names by case and SQL Server usually does not, so ask both for any case. The exact
+        // spelling comes first, for older SQLite files with two names that differ only in case, and is asked
+        // for separately because SQLite's lower() leaves letters such as Ä alone.
+        // ponytail: reads every user name. A household has few.
+        var name = request.Username.ToLowerInvariant();
         var user = await _context.Users
-            .FirstOrDefaultAsync(u => u.Username == request.Username);
+            .Where(u => u.Username == request.Username || u.Username.ToLower() == name)
+            .OrderByDescending(u => u.Username == request.Username)
+            .ThenBy(u => u.Id)
+            .FirstOrDefaultAsync();
 
-        // By id where possible, because the database may match several spellings of a name.
-        if (OutOfAttempts(user == null ? $"name {request.Username}" : $"id {user.Id}"))
+        // Every spelling of a name shares one limit, whether the account exists or not.
+        if (OutOfAttempts(user == null ? $"name {name}" : $"id {user.Id}"))
         {
             return StatusCode(StatusCodes.Status429TooManyRequests);
         }
@@ -205,11 +213,14 @@ public class AuthController : ControllerBase
 
         var passwordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword, workFactor: 12);
         var sessionId = Guid.Parse(User.FindFirst(SessionClaim)!.Value);
+        var checkedStamp = user.PasswordStamp;
         string refreshToken;
         do
         {
-            // Ended since the request was let in, for example by an administrator who disabled the account.
-            if (await _context.UserSessions.Include(s => s.User).SingleOrDefaultAsync(s => s.Id == sessionId) is not { } session)
+            // Since the request was let in, an administrator may have disabled the account,
+            // or another request may have changed the password that this one was checked against.
+            var session = await _context.UserSessions.Include(s => s.User).SingleOrDefaultAsync(s => s.Id == sessionId);
+            if (session?.PasswordStamp != checkedStamp || session.User.PasswordStamp != checkedStamp)
             {
                 return Unauthorized();
             }

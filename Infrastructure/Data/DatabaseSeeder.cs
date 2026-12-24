@@ -240,10 +240,11 @@ public static class DatabaseSeeder
             password = "Admin123!";
             logger.LogWarning("Creating the public demo administrator. Never expose this environment to a network");
         }
-        else if (password.Length < ChangePasswordRequestDto.MinimumPasswordLength)
+        else if (password.Length < ChangePasswordRequestDto.MinimumPasswordLength || !new PasswordBytesAttribute().IsValid(password))
         {
-            logger.LogError("InitialAdmin__Password must have at least {MinimumLength} characters. No account was created",
-                ChangePasswordRequestDto.MinimumPasswordLength);
+            logger.LogError(
+                "InitialAdmin__Password must have at least {MinimumLength} characters and at most {MaximumBytes} bytes in UTF-8. No account was created",
+                ChangePasswordRequestDto.MinimumPasswordLength, PasswordBytesAttribute.Maximum);
             return;
         }
 

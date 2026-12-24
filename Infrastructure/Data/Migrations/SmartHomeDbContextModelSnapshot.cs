@@ -584,6 +584,7 @@ namespace NexusHome.IoT.Infrastructure.Data.Migrations
                         .HasColumnType("datetime2");
 
                     b.Property<string>("PasswordHash")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 

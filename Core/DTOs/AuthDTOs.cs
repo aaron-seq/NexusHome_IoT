@@ -25,9 +25,11 @@ public class ChangePasswordRequestDto
 
 /// <summary>BCrypt ignores everything after 72 bytes, so a longer password would be weaker than it looks.</summary>
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class PasswordBytesAttribute() : ValidationAttribute("The field {0} must not be longer than 72 bytes in UTF-8.")
+public sealed class PasswordBytesAttribute() : ValidationAttribute($"The field {{0}} must not be longer than {Maximum} bytes in UTF-8.")
 {
-    public override bool IsValid(object? value) => value is not string password || Encoding.UTF8.GetByteCount(password) <= 72;
+    public const int Maximum = 72;
+
+    public override bool IsValid(object? value) => value is not string password || Encoding.UTF8.GetByteCount(password) <= Maximum;
 }
 
 public class LoginResponseDto
@@ -49,7 +51,7 @@ public class CreateAccountRequestDto
         "The user name must have 1 to 50 letters (a to z), digits or . _ - and start with a letter or digit.")]
     public string Username { get; set; } = string.Empty;
 
-    /// <summary>Works once: the account can only choose its own password with it</summary>
+    /// <summary>Until the account has replaced it with its own password, it can do nothing else</summary>
     [Required]
     [MinLength(ChangePasswordRequestDto.MinimumPasswordLength)]
     [PasswordBytes]
