@@ -23,7 +23,7 @@ dotnet test Tests/NexusHome.IoT.Tests.csproj --filter "FullyQualifiedName~NexusH
 dotnet test NexusHome.IoT.sln --collect:"XPlat Code Coverage" --results-directory ./TestResults
 ```
 
-Coverage output is reproducible and ignored. The integration fixture replaces database/services and creates its in-memory schema; it does not provision the API's SQL Server database. Issue [#35](https://github.com/aaron-seq/NexusHome_IoT/issues/35) tracks the incomplete behavior behind existing skips. Preserve those assertions and their reasons until the behavior is implemented.
+Coverage output is reproducible and ignored. The integration fixture replaces database/services and creates its in-memory schema; it does not provision the API's SQL Server database. The SQL Server tests run only when `TEST_SQLSERVER_CONNECTION` is set, as it is in CI.
 
 `make` is optional. [Makefile](../Makefile) wraps these commands and container tools. `make smoke` uses a POSIX shell to start/probe the API; use the README commands and HTTP probes directly in PowerShell. `make clean` uses `dotnet clean` for the selected configuration and retains persistent data. For API development, use `make run` or `dotnet watch --project NexusHome.IoT.csproj run -- --environment Development`. `dotnet format` is built into the SDK.
 
@@ -36,7 +36,7 @@ Coverage output is reproducible and ignored. The integration fixture replaces da
 
 ## Debugging
 
-In browser DevTools, inspect WebSocket requests to `/hubs/deviceStatus` and `/hubs/energy`, then check CORS and authentication before treating connection failure as a transport bug. [SignalRService.cs](../NexusHome.Web/Services/SignalRService.cs) defines the client's event names and connection behavior.
+In browser DevTools, inspect the WebSocket requests to `/hubs/deviceStatus` and `/hubs/notifications`, and check the sign-in before you look for a transport error. [LiveUpdates.cs](../NexusHome.Web/Services/LiveUpdates.cs) has the event names and reconnects.
 
 For MQTT, subscribe using credentials/TLS matching your development broker. With the Compose broker, `MQTT_PASSWORD` is the value of `MqttBroker__Password` in `.env`:
 

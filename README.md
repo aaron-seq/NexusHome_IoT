@@ -1,6 +1,6 @@
 # NexusHome IoT
 
-A smart-home backend in .NET 10 that you can read end to end: device registry, energy reports, JWT login and MQTT commands in one ASP.NET Core project.
+A smart home in .NET 10 that you can read end to end: devices over MQTT or HTTP, energy reports, alerts, rules and a web app, in one ASP.NET Core project.
 
 [![CI](https://github.com/aaron-seq/NexusHome_IoT/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aaron-seq/NexusHome_IoT/actions/workflows/ci.yml)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
@@ -30,7 +30,9 @@ dotnet build NexusHome.IoT.sln --configuration Release --no-restore
 dotnet run --project NexusHome.IoT.csproj --configuration Release --no-build --no-launch-profile -- --environment Development --urls http://localhost:5000
 ```
 
-**3. Sign in and list the devices** from a second terminal, or explore the API in [Swagger](http://localhost:5000/swagger)
+**3. Open [localhost:5000](http://localhost:5000)** and sign in as `admin` with the password `Admin123!`
+
+The same from a second terminal, or explore the API in [Swagger](http://localhost:5000/swagger):
 
 ```sh
 TOKEN=$(curl -s http://localhost:5000/api/v1/Auth/login -H 'Content-Type: application/json' -d '{"username":"admin","password":"Admin123!"}' | jq -r .token)
@@ -50,7 +52,7 @@ curl -s http://localhost:5000/api/Device -H "Authorization: Bearer $TOKEN" | jq 
   "manufacturer": "NexusHome",
   "model": "TH-2000",
   "firmwareVersion": "2.1.0",
-  "lastSeen": "2026-12-22T14:44:01.5918368"
+  "lastSeen": "2026-12-22T14:44:01.5918368Z"
 }
 ```
 
@@ -81,32 +83,31 @@ energy-monitor-01   Main Power Monitor     ElectricityMeterDevice     True
 | Area | Status | What the code does |
 | --- | --- | --- |
 | Device registry | Real | Stores and updates devices in SQLite or SQL Server. Deleting one marks it inactive ([SmartDeviceManager](Infrastructure/Services/SmartDeviceManager.cs)) |
-| Login and roles | Real | BCrypt passwords and JWTs with roles. No refresh tokens yet ([AuthController](API/Controllers/AuthController.cs), [#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37)) |
-| Energy reports | Real queries, simulated readings in Development | Totals and costs come from stored readings, which devices post over HTTP. In Development only, a worker also invents a reading per online device every minute ([EnergyController](Controllers/EnergyController.cs), [DeviceDataCollectionService](Infrastructure/Services/DeviceDataCollectionService.cs)) |
-| MQTT | Outbound only | Publishes a message when a device is added or toggled through `/api/v1/SmartDevices`; the older `/api/Device` toggle only updates the database. Incoming telemetry is not stored yet ([EnhancedMqttClientService](Infrastructure/Services/EnhancedMqttClientService.cs), [#60](https://github.com/aaron-seq/NexusHome_IoT/issues/60)) |
-| Live updates (SignalR) | Connections only | Clients can connect to the hubs, but nothing sends messages to them yet ([hubs](Application/Hubs), [#60](https://github.com/aaron-seq/NexusHome_IoT/issues/60)) |
-| Automation rules | One condition type | Rules are stored, but only `PredictionConfidence` conditions are evaluated, and matching actions are only logged ([AutomationRuleEngine](Core/Services/AutomationRuleEngine.cs)) |
+| Sign-in and roles | Real | BCrypt passwords, short-lived JWTs and refresh tokens. Administrators add household accounts, which can switch devices but not change them ([AuthController](API/Controllers/AuthController.cs), [AccountsController](API/Controllers/AccountsController.cs)) |
+| Energy reports | Real, with simulated readings for the demo devices | Add up the [intervals](SETUP.md#energy-readings) that devices measured. In Development only, a worker invents a reading for each demo device every minute ([EnergyController](Controllers/EnergyController.cs), [DeviceDataCollectionService](Infrastructure/Services/DeviceDataCollectionService.cs)). Costs use one built-in price |
+| MQTT | Real | Devices [report](docs/ARCHITECTURE.md#mqtt-topics) power and energy and receive commands. A command counts as sent only when the broker confirms it ([MqttIntakeService](Infrastructure/Services/MqttIntakeService.cs)) |
+| Live updates (SignalR) | Real for devices and alerts | `/hubs/deviceStatus` and `/hubs/notifications` send messages. `/hubs/energy` and `/hubs/maintenance` accept connections and send nothing ([hubs](Application/Hubs)) |
+| Alerts | Real | One when a device stops reporting, and one when a power rule matches ([OfflineAlertService](Infrastructure/Services/OfflineAlertService.cs)) |
+| Automation rules | One kind | [Power rules](SETUP.md#power-rules), such as "below 5 watts for 3 minutes", create an alert. Rules do not switch devices ([AutomationRuleEngine](Core/Services/AutomationRuleEngine.cs)) |
 | Matter and BLE | Simulated | Commissioning and device commands are stubs ([MatterService](Infrastructure/Services/MatterService.cs), [BleSimulationService](Infrastructure/Services/BleSimulationService.cs)) |
 | Maintenance predictions | Simulated | The failure probability is a random number; there is no model ([PredictiveMaintenanceService](Core/Services/PredictiveMaintenanceService.cs)) |
 | Energy optimisation | Placeholder | Returns fixed savings, and executing a plan does nothing ([EnergyOptimizationService](Core/Services/EnergyOptimizationService.cs)) |
-| Weather and prices | Sample data | Fixed values, with no external calls ([weather](Infrastructure/Services/OpenWeatherMapProvider.cs), [prices](Infrastructure/Services/UtilityPriceProvider.cs)) |
-| Email and SMS | Placeholder | Logged, never sent ([NotificationDispatcher](Core/Services/NotificationDispatcher.cs)) |
-| Blazor client | Preview | Not yet connected to the API's login and routes ([#42](https://github.com/aaron-seq/NexusHome_IoT/issues/42)) |
+| Web app | Real | Shows only stored data, on phones and computers, in light and dark ([NexusHome.Web](NexusHome.Web)) |
+| Email, SMS and push | Not available | Alerts appear in the web app and the API |
 
 ## How it fits together
 
 ```mermaid
 flowchart LR
-    Client["Swagger or curl"] -->|"HTTP"| API["ASP.NET Core API"]
+    Browser["Web app"] -->|"HTTP"| API["ASP.NET Core API"]
+    API -.->|"live updates (SignalR)"| Browser
+    Device["Devices"] -->|"telemetry over HTTP"| API
+    Device <-->|"telemetry, commands"| Broker["MQTT broker (optional)"]
+    Broker <--> API
     API --> DB[("SQLite or SQL Server")]
-    Workers["Background workers"] -->|"simulated readings, only in Development"| DB
-    API -->|"device added or toggled"| Broker["MQTT broker (optional)"]
-    API -.->|"planned: live updates"| Hubs["SignalR hubs"]
-    Hubs -.->|"optional backplane"| Redis[("Redis")]
-    Broker -.->|"planned: telemetry"| API
-```
-
-Dotted lines are optional or planned. The [architecture guide](docs/ARCHITECTURE.md) has the request flow, routes and design decisions.
+    Workers["Background workers"] -->|"offline alerts, power rules"| DB
+    API -.->|"optional: shared state"| Redis[("Redis")]
+``` The [architecture guide](docs/ARCHITECTURE.md) has the request flow, routes and design decisions.
 
 | Path | Contents |
 | --- | --- |
@@ -116,7 +117,7 @@ Dotted lines are optional or planned. The [architecture guide](docs/ARCHITECTURE
 | [Core/](Core) | Domain models and services |
 | [Infrastructure/](Infrastructure) | Database, MQTT, Matter and background workers |
 | [Tests/](Tests) | xUnit unit and HTTP integration tests |
-| [NexusHome.Web/](NexusHome.Web) | Separate Blazor WebAssembly client |
+| [NexusHome.Web/](NexusHome.Web) | Blazor WebAssembly client, served by the API |
 
 ## Alternatives
 
@@ -136,7 +137,7 @@ Work is grouped into [milestones](https://github.com/aaron-seq/NexusHome_IoT/mil
 ## Documentation
 
 - [Setup and configuration](SETUP.md)
-- [Architecture](docs/ARCHITECTURE.md) and decision records for [layering](docs/adr/ADR-001-clean-architecture.md) and [MQTT](docs/adr/ADR-002-mqtt-protocol.md)
+- [Architecture](docs/ARCHITECTURE.md) and decision records for [layering](docs/adr/ADR-001-clean-architecture.md), [MQTT](docs/adr/ADR-002-mqtt-protocol.md) and [SQLite upgrades](docs/adr/ADR-003-sqlite-migrations.md)
 - [Developer guide](docs/DEVELOPER_GUIDE.md): tests, formatting and common tasks
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Security policy](SECURITY.md) and [changelog](CHANGELOG.md)
