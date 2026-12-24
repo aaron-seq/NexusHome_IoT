@@ -450,7 +450,7 @@ public sealed class RefreshTokenTests : IAsyncLifetime
             builder.UseEnvironment("Testing");
             if (_provider != "InMemory")
             {
-                // The application's own setup: migrations on SQL Server, EnsureCreated on SQLite.
+                // The application's own setup, with the migrations of each provider.
                 builder.UseSetting("JwtAuthentication:SecretKey", "integration-test-signing-key-not-used-in-production");
                 builder.UseSetting("ConnectionStrings:Redis", string.Empty);
                 builder.UseSetting("Database:Provider", _provider);

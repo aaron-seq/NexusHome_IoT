@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using NexusHome.IoT.Core.Domain;
 
@@ -10,6 +11,11 @@ namespace NexusHome.IoT.Infrastructure.Data
     public class SmartHomeDbContext : DbContext
     {
         public SmartHomeDbContext(DbContextOptions<SmartHomeDbContext> options) : base(options)
+        {
+        }
+
+        /// <summary>For <see cref="SqliteSmartHomeDbContext"/>, whose options have its own type.</summary>
+        protected SmartHomeDbContext(DbContextOptions options) : base(options)
         {
         }
 
@@ -112,6 +118,17 @@ namespace NexusHome.IoT.Infrastructure.Data
                         property.SetValueConverter(new ValueConverter<decimal?, double?>(
                             value => value.HasValue ? (double)value.Value : null,
                             value => value.HasValue ? (decimal)value.Value : null));
+                    }
+                    else
+                    {
+                        continue;
+                    }
+
+                    // SQLite ignores the precision of a column type. Without one here, a
+                    // change of precision for SQL Server is no change on SQLite.
+                    if (property.FindAnnotation(RelationalAnnotationNames.ColumnType) != null)
+                    {
+                        property.SetColumnType("decimal");
                     }
                 }
             }
