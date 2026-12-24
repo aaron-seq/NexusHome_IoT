@@ -357,8 +357,8 @@ public sealed class OfflineAlertTests : IDisposable
             {
                 services.AddSingleton<TimeProvider>(_clock);
                 // EF Core 9 and later register more than DbContextOptions for a context.
-                foreach (var options in services.Where(s => s.ServiceType.IsGenericType
-                    && s.ServiceType.GenericTypeArguments[0] == typeof(SmartHomeDbContext)).ToList())
+                foreach (var options in services
+                    .Where(s => s.ServiceType.GenericTypeArguments.Contains(typeof(SmartHomeDbContext))).ToList())
                 {
                     services.Remove(options);
                 }
