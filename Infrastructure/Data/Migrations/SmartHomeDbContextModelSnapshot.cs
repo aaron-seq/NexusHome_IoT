@@ -379,6 +379,7 @@ namespace NexusHome.IoT.Infrastructure.Data.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("SerializedConditions")
+                        .IsConcurrencyToken()
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<int?>("SmartHomeDeviceId")

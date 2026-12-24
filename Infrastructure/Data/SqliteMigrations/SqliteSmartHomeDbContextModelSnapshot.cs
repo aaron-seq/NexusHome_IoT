@@ -359,6 +359,7 @@ namespace NexusHome.IoT.Infrastructure.Data.SqliteMigrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("SerializedConditions")
+                        .IsConcurrencyToken()
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("SmartHomeDeviceId")
