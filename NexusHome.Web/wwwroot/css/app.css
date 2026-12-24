@@ -222,6 +222,7 @@ option { background: var(--panel); color: var(--ink); }
 input[aria-invalid="true"], select[aria-invalid="true"] { border: 2px solid var(--alarm); }
 .validation-message { color: var(--alarm); font-size: 0.875rem; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.actions > p { flex: 1 1 100%; }
 
 .filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin-block: 1rem; }
 .filters > div { flex: 1 1 8rem; max-width: 18rem; }
@@ -231,20 +232,23 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border: 2px solid var(
 .form { display: grid; max-width: 32rem; }
 .form > label { margin-block-start: 1.75rem; font-weight: 500; }
 .form > button, .form > .actions { justify-self: start; margin-block-start: 1.5rem; }
-.form > h2 + label, .form > .problem + label { margin-block-start: 1rem; }
-.form > .done + label, .form > label:first-child { margin-block-start: 0.5rem; }
+.form > h2 + label { margin-block-start: 1rem; }
+.form > label:first-child { margin-block-start: 0.5rem; }
 /* Always there, so that the button does not move away from a click when a message goes */
 .form > [id$="-error"] { min-height: 1.75rem; padding-block-start: 0.25rem; }
 .form > [id$="-error"] + label { margin-block-start: 0; }
-.form > [id$="-error"] + button, .form > [id$="-error"] + .actions { margin-block-start: 0.25rem; }
+.form > :is([id$="-error"], .problem, .done) + :is(button, .actions) { margin-block-start: 0.25rem; }
 .form > .note { margin-block-start: 0.25rem; }
-.form .problem { margin-block-start: 0.75rem; }
+/* Above the button that was pressed, where a phone shows them too */
+.form > .problem { margin-block: 0.5rem 0.75rem; }
+.form > .done { min-height: 0; margin: 0; padding: 0; }
+.form > .done:not(:empty) { margin-block-end: 0.75rem; }
 
 .sign-in { display: grid; gap: 1rem; max-width: 24rem; margin-inline: auto; padding: 12vh 1rem 2rem; }
 .sign-in h1 { margin-block: 1rem 0; }
 .sign-in > .quiet { justify-self: start; margin-inline-start: -0.5rem; }
 .sign-in .form { margin: 0; padding: 0; background: none; border: 0; }
-.sign-in .problem { margin: 0; }
+.sign-in > .problem { margin: 0; }
 .sign-in .bar { background: var(--line); }
 .sign-in .bar > span { width: var(--blazor-load-percentage, 0%); }
 
@@ -258,6 +262,7 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border: 2px solid var(
 .switch[aria-checked="true"] .lever::before { background: #17221e; transform: translateY(calc(-2.25rem + 1rem + 4px)); }
 .switch[aria-disabled="true"] .lever { opacity: 0.6; }
 .position { min-width: 1.75rem; text-align: start; }
+.position > .note { display: block; }
 
 .now { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 1rem; }
 .now .switch { grid-row: span 2; }
