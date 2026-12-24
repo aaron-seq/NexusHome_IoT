@@ -56,7 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Signing out, a new password, a new role or disabling an account counts from the next request ([#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37), [#96](https://github.com/aaron-seq/NexusHome_IoT/issues/96))
-- With the Compose broker, a device's login can use only the topics of that device. Any login could read and publish every topic ([#60](https://github.com/aaron-seq/NexusHome_IoT/issues/60))
+- With the Compose broker, a device's login can use only the topics of that device, and messages up to 64 KB. Any login could read and publish every topic ([#60](https://github.com/aaron-seq/NexusHome_IoT/issues/60))
+- `InitialAdmin__Password` over 72 bytes is refused, because BCrypt ignores the rest
 - Access tokens last 15 minutes outside Development. They lasted a day
 - Request limits count for each client address. `ForwardedHeaders__TrustedProxies` names the proxies whose headers are used
 - Outside Development, the web server no longer logs a line for every request
@@ -71,6 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PUT /api/v1/SmartDevices/{id}` replaces description and maximum power too, so leaving them out clears them. It ignores fields that it does not replace
 - `averageConsumption` and `peakConsumption` are kWh per measured hour, and missing without measured intervals
 - The forecast averages the energy of well-measured devices by UTC hour. It says `hasSufficientData: false` when there is too little history, and `confidenceLevel`, `lowerBound` and `upperBound` are gone ([#47](https://github.com/aaron-seq/NexusHome_IoT/issues/47))
+- The API adds a random part to `MqttBroker__ClientId`, unless `MqttBroker__CleanSession` is `false`. The `MqttBroker__Topics` settings are gone
+- User names ignore case when signing in
 - `GET /api/Energy/cost` adds up readings in the database ([#45](https://github.com/aaron-seq/NexusHome_IoT/issues/45))
 - The API, tests and web client run on .NET 10 LTS (10.0.16), supported until 14 November 2028. Support for .NET 8 ended on 10 November 2026. Building needs the .NET 10 SDK, which `global.json` selects. Container images are based on Ubuntu instead of Debian. The database schema is unchanged; see [Upgrading and going back](SETUP.md#upgrading-and-going-back) ([#41](https://github.com/aaron-seq/NexusHome_IoT/issues/41))
 - The README states which features are real, simulated or placeholders ([#56](https://github.com/aaron-seq/NexusHome_IoT/issues/56))
