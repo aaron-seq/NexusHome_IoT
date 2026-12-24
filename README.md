@@ -99,7 +99,7 @@ energy-monitor-01   Main Power Monitor     ElectricityMeterDevice     True
 flowchart LR
     Client["Swagger or curl"] -->|"HTTP"| API["ASP.NET Core API"]
     API --> DB[("SQLite or SQL Server")]
-    Workers["Background workers"] -->|"simulated readings"| DB
+    Workers["Background workers"] -->|"simulated readings, only in Development"| DB
     API -->|"device added or toggled"| Broker["MQTT broker (optional)"]
     API -.->|"planned: live updates"| Hubs["SignalR hubs"]
     Hubs -.->|"optional backplane"| Redis[("Redis")]

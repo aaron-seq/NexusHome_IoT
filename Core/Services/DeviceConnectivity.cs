@@ -4,7 +4,7 @@ namespace NexusHome.IoT.Core.Services;
 
 /// <summary>
 /// Decides whether a device is online: it has reported, and its last report is
-/// at most <paramref name="maxSilence"/> old.
+/// at most <see cref="MaxSilence"/> old.
 /// </summary>
 /// <remarks>
 /// The stored <see cref="SmartHomeDevice.IsCurrentlyOnline"/> only says that the
@@ -12,6 +12,9 @@ namespace NexusHome.IoT.Core.Services;
 /// </remarks>
 public sealed class DeviceConnectivity(TimeProvider clock, TimeSpan maxSilence)
 {
+    /// <summary>How old the last report of an online device can be.</summary>
+    public TimeSpan MaxSilence { get; } = maxSilence;
+
     /// <summary>Records that the device itself was heard from just now.</summary>
     public void RecordReport(SmartHomeDevice device)
     {
@@ -25,5 +28,5 @@ public sealed class DeviceConnectivity(TimeProvider clock, TimeSpan maxSilence)
     /// </summary>
     public bool IsOnline(SmartHomeDevice device) =>
         device.IsCurrentlyOnline
-        && (clock.GetUtcNow().UtcDateTime - device.LastCommunicationTime).Duration() <= maxSilence;
+        && (clock.GetUtcNow().UtcDateTime - device.LastCommunicationTime).Duration() <= MaxSilence;
 }

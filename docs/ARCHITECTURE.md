@@ -27,6 +27,7 @@ Consult development Swagger and controller attributes for exact models and opera
 | [EnergyController](../Controllers/EnergyController.cs) | `/api/Energy` |
 | [AutomationController](../Controllers/AutomationController.cs) | `/api/Automation` |
 | [PredictionController](../API/Controllers/PredictionController.cs) | `/api/Prediction` |
+| [AlertsController](../API/Controllers/AlertsController.cs) | `/api/v1/Alerts`. [OfflineAlertService](../Infrastructure/Services/OfflineAlertService.cs) raises an alert when a device goes offline; `/hubs/notifications` sends new ones as `ReceiveDeviceAlert` |
 
 Every controller and hub requires `UserAccess`; only login, the health probes and, in Development, Swagger are anonymous. Login verifies BCrypt passwords; token/session limitations remain. [Program.cs](../Program.cs) maps `/hubs/deviceStatus`, `/hubs/energy`, and `/hubs/notifications`. Without Redis, SignalR remains local and device-shadow persistence is disabled. It also maps `/hubs/maintenance`, `/health/live` (independent of external services), and `/health/ready` (database check); see [setup details](../SETUP.md).
 
