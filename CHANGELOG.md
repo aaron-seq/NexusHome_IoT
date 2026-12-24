@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Devices that send only their current power stop adding energy to reports until they send measured intervals. See [energy readings](SETUP.md#energy-readings)
 - Devices that were switched off through `/api/Device` in earlier versions look deleted, because both used one field. Register them again to get them back with their history
 - `GET /api/v1/SmartDevices` returns an object with `items`, not an array. Both `toggle` routes send `on` or `off` instead of `toggle`
+- `GET /api/Energy/cost` returns no costs until you set a price, `date` as a plain date, and at most 367 days. `suggestions`, `averageCostPerKwh` and `costEstimate` in the history of a device are gone
 - Devices receive commands on `nexushome/devices/{id}/cmd` instead of `nexushome/commands/{id}`. With the Compose broker, each device needs a login named like its identifier. See [MQTT topics](docs/ARCHITECTURE.md#mqtt-topics)
 - Rules saved as text by earlier versions are kept but never run. Give them a `trigger`, or delete them
 - An older Compose network may need one `docker compose down` before the start. The volumes stay
@@ -24,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Devices report telemetry and their on/off state over MQTT, and clients hear about it live on `/hubs/deviceStatus` ([#60](https://github.com/aaron-seq/NexusHome_IoT/issues/60))
 - Power rules create an alert, for example when the washing machine stays below 5 watts for 3 minutes ([#95](https://github.com/aaron-seq/NexusHome_IoT/issues/95))
 - Administrators can add, disable and enable household accounts and change their role, at `/api/v1/Accounts` ([#96](https://github.com/aaron-seq/NexusHome_IoT/issues/96))
+- Costs use your own price and currency, `EnergyPrice__PerKwh` and `EnergyPrice__Currency`. Without them no cost is shown ([#108](https://github.com/aaron-seq/NexusHome_IoT/issues/108))
+- Days in energy reports start at midnight where you are. `/api/Energy/cost` takes a `timeZone` ([#109](https://github.com/aaron-seq/NexusHome_IoT/issues/109))
 - Refresh tokens, sign-out, and limits on sign-in attempts for each address and account ([#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37))
 - `POST /api/v1/Auth/change-password` ([#69](https://github.com/aaron-seq/NexusHome_IoT/issues/69))
 - `/api/v1/SmartDevices` has pages, a category filter, `POST …/commands` and `POST …/telemetry`. Deleting a device that is online needs `forceDelete=true` ([#35](https://github.com/aaron-seq/NexusHome_IoT/issues/35))
@@ -52,7 +55,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Without an MQTT broker, `POST /api/v1/SmartDevices` succeeds and its `toggle` route returns `503`; both returned `500` ([#54](https://github.com/aaron-seq/NexusHome_IoT/issues/54))
 - `InitialAdmin__*` settings create the first administrator on an empty database, so a new Production deployment can be signed in to ([#55](https://github.com/aaron-seq/NexusHome_IoT/issues/55))
 - `GET /api/Energy/cost` returns `200` instead of `500` when the readings in the period add up to zero
-- New simulated energy readings have a cost in Development, at $0.12 per kWh. The cost report showed $0 for the demo devices
 - Demo devices and energy readings are seeded only in Development. The demo rules are gone, because they could not run. Databases created earlier in other environments keep the demo rows they already have
 - Docker Compose uses the `ASPNETCORE_ENVIRONMENT` set in `.env`; the override file always forced Development
 - Device identifiers containing `+` or `#` are rejected with `400`, because MQTT cannot publish to them
@@ -91,6 +93,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 - The ML.NET package and a second prediction service that nothing used ([#36](https://github.com/aaron-seq/NexusHome_IoT/issues/36))
+- Savings that were a fixed share of the cost, in reports and logs ([#108](https://github.com/aaron-seq/NexusHome_IoT/issues/108))
 - Weather and price providers with fixed values, the `WeatherApi` settings, and two background workers that did nothing
 - Email, SMS and push methods that reported success and sent nothing ([#94](https://github.com/aaron-seq/NexusHome_IoT/issues/94))
 - Log file settings that did nothing. The API logs to the console ([#97](https://github.com/aaron-seq/NexusHome_IoT/issues/97))

@@ -4,7 +4,6 @@ using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Core.DTOs;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Configuration;
 using System.Linq;
 
 namespace NexusHome.IoT.Core.Services;
@@ -14,40 +13,17 @@ public class EnergyOptimizationService : IEnergyOptimizationService
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<EnergyOptimizationService> _logger;
     private readonly IMqttClientService _mqttService; // Changed to IMqttClientService
-    private readonly IConfiguration _configuration;
-    private readonly Dictionary<string, decimal> _energyRates;
-    private readonly TimeSpan _peakHoursStart;
-    private readonly TimeSpan _peakHoursEnd;
-    private readonly TimeSpan _offPeakStart;
-    private readonly TimeSpan _offPeakEnd;
 
     public EnergyOptimizationService(
         IServiceProvider serviceProvider,
         ILogger<EnergyOptimizationService> logger,
-        IMqttClientService mqttService,
-        IConfiguration configuration)
+        IMqttClientService mqttService)
     {
         // Fail fast at composition time rather than with a NullReferenceException
         // on the first background optimization pass.
         _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _mqttService = mqttService ?? throw new ArgumentNullException(nameof(mqttService));
-        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-
-        // Load energy rates and time periods from configuration
-        // Using safe defaults if config is missing
-        _energyRates = new Dictionary<string, decimal>
-        {
-            ["peak"] = _configuration.GetValue<decimal>("EnergyManagement:EnergyRates:PeakRate", 0.30m),
-            ["standard"] = _configuration.GetValue<decimal>("EnergyManagement:EnergyRates:StandardRate", 0.15m),
-            ["offpeak"] = _configuration.GetValue<decimal>("EnergyManagement:EnergyRates:OffPeakRate", 0.08m),
-            ["solar"] = _configuration.GetValue<decimal>("EnergyManagement:EnergyRates:SolarFeedInRate", 0.05m)
-        };
-
-        TimeSpan.TryParse(_configuration["EnergyManagement:PeakHours:Start"] ?? "17:00", out _peakHoursStart);
-        TimeSpan.TryParse(_configuration["EnergyManagement:PeakHours:End"] ?? "21:00", out _peakHoursEnd);
-        TimeSpan.TryParse(_configuration["EnergyManagement:OffPeakHours:Start"] ?? "23:00", out _offPeakStart);
-        TimeSpan.TryParse(_configuration["EnergyManagement:OffPeakHours:End"] ?? "06:00", out _offPeakEnd);
     }
 
     /* ... Existing logic ported ... */
