@@ -84,6 +84,32 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task ProductionAndUse_StayApart(string provider)
+    {
+        await using var database = new Database(provider);
+        string before;
+        await using (var app = await database.StartAsync())
+        {
+            await database.AddAsync("heater", Hours(3));
+            await database.AddAsync("roof", Hours(2), DeviceCategory.SolarPanelSystem);
+            await database.AddAsync("battery", Hours(1), DeviceCategory.BatteryStorageSystem);
+            before = await ReadPeriodAsync(app, Evening, Evening.AddHours(3));
+        }
+
+        await using var combining = await database.StartAsync(days: 30, dryRun: false);
+        await combining.WaitForPassAsync();
+        var report = await combining.Client.GetFromJsonAsync<JsonObject>(
+            $"/api/Energy/consumption?from={Evening:O}&to={Evening.AddHours(3):O}");
+
+        using var all = new AssertionScope();
+        (await ReadPeriodAsync(combining, Evening, Evening.AddHours(3))).Should().Be(before);
+        (await database.ReadAsync("roof")).Select(Span).Should().Equal("22:00-23:00", "23:00-00:00");
+        ((decimal?)report!["totalConsumption"]).Should().Be(180 / 64m);
+        ((decimal?)report["production"]?[0]?["energy"]).Should().Be(120 / 64m);
+        ((decimal?)report["batteries"]?[0]?["energy"]).Should().Be(60 / 64m);
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
     public async Task CombinedReading_KeepsItsTotalAndTheAverageOfItsMeasurements(string provider)
     {
         await using var database = new Database(provider);
@@ -601,11 +627,11 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
         }
 
         /// <summary>Stores readings for a device, which is registered if it is new.</summary>
-        public async Task AddAsync(string deviceId, IEnumerable<DeviceEnergyConsumption> readings)
+        public async Task AddAsync(string deviceId, IEnumerable<DeviceEnergyConsumption> readings, DeviceCategory type = default)
         {
             await using var context = CreateContext();
             var device = await context.SmartDevices.SingleOrDefaultAsync(d => d.UniqueDeviceIdentifier == deviceId)
-                ?? new SmartHomeDevice { UniqueDeviceIdentifier = deviceId, DeviceFriendlyName = deviceId };
+                ?? new SmartHomeDevice { UniqueDeviceIdentifier = deviceId, DeviceFriendlyName = deviceId, DeviceType = type };
             context.Update(device);
             context.AddRange(readings.Select(reading =>
             {
