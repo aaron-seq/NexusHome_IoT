@@ -45,7 +45,9 @@ ENV ASPNETCORE_ENVIRONMENT=Production \
 
 EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+# The API answers only after it has upgraded the database. That can take long, and a failed check
+# before the first good one does not count during the start period.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=10m --retries=3 \
     CMD curl -fsS http://localhost:8080/health/live || exit 1
 
 ENTRYPOINT ["dotnet", "NexusHome.IoT.dll"]
