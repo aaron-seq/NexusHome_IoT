@@ -14,6 +14,42 @@ public record PagedResponse<T>(IReadOnlyList<T> Items, int TotalCount, int PageN
 }
 
 /// <summary>
+/// What a PUT replaces. Clients may send back everything they read; the other fields are ignored.
+/// </summary>
+public class DeviceUpdateRequestDto
+{
+    /// <summary>
+    /// Must be the device in the URL. It cannot be changed.
+    /// </summary>
+    [Required]
+    public string UniqueDeviceIdentifier { get; set; } = string.Empty;
+
+    [Required]
+    [StringLength(200)]
+    public string DeviceFriendlyName { get; set; } = string.Empty;
+
+    [StringLength(1000)]
+    public string? DeviceDescription { get; set; }
+
+    [StringLength(200)]
+    public string? PhysicalLocation { get; set; }
+
+    [StringLength(100)]
+    public string? RoomAssignment { get; set; }
+
+    public decimal? MaximumPowerRating { get; set; }
+
+    /// <summary>
+    /// Another name of <see cref="MaximumPowerRating"/>. If both are sent, the one that differs from the stored value counts.
+    /// </summary>
+    public decimal? MaximumPowerRatingWatts { get; set; }
+
+    public string? DeviceConfigurationJson { get; set; }
+
+    public string? AdditionalMetadataJson { get; set; }
+}
+
+/// <summary>
 /// Data transfer object for creating or updating smart device information
 /// Used in POST and PUT API requests to manage device data
 /// </summary>

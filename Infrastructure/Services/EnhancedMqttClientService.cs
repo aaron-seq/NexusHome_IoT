@@ -20,6 +20,9 @@ namespace NexusHome.IoT.Infrastructure.Services;
 /// </summary>
 public class EnhancedMqttClientService : IMqttClientService, IDisposable
 {
+    // A healthy broker answers within milliseconds.
+    private static readonly TimeSpan AcknowledgementTimeout = TimeSpan.FromSeconds(5);
+
     private readonly ILogger<EnhancedMqttClientService> _logger;
     private readonly MqttBrokerSettings _mqttConfiguration;
     private readonly IManagedMqttClient _managedMqttClient;
@@ -162,7 +165,7 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
     }
 
     /// <summary>
-    /// Publishes message to MQTT topic with configurable quality of service
+    /// Publishes message to MQTT topic and waits a few seconds for the broker to acknowledge it
     /// </summary>
     /// <param name="topicName">Target MQTT topic path</param>
     /// <param name="messagePayload">Message content (JSON or plain text)</param>
@@ -183,6 +186,9 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
 
         ValidateConnectionState();
 
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(AcknowledgementTimeout);
+
         try
         {
             var innerMessage = new MqttApplicationMessageBuilder()
@@ -192,7 +198,13 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
                 .WithRetainFlag(retainMessage)
                 .Build();
 
-            await _managedMqttClient.EnqueueAsync(innerMessage);
+            // Not EnqueueAsync: it only queues, and a command that leaves once the broker is back
+            // would switch a device when nobody expects it.
+            var result = await _managedMqttClient.InternalClient.PublishAsync(innerMessage, timeout.Token);
+            if (!result.IsSuccess)
+            {
+                throw new InvalidOperationException($"The MQTT broker refused the message: {result.ReasonCode}");
+            }
             
             _logger.LogDebug("Published message to topic {TopicName} with QoS {QualityOfService}, payload length: {PayloadLength} bytes",
                 topicName, qualityOfService, messagePayload.Length);
@@ -403,8 +415,6 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
         return new ManagedMqttClientOptionsBuilder()
             .WithClientOptions(clientOptions)
             .WithAutoReconnectDelay(TimeSpan.FromSeconds(10))
-            .WithMaxPendingMessages(10000)
-            .WithPendingMessagesOverflowStrategy(MQTTnet.Server.MqttPendingMessagesOverflowStrategy.DropOldestQueuedMessage)
             .Build();
     }
 

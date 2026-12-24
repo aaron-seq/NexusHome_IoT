@@ -37,7 +37,7 @@ public class DeviceDataCollectionService : BackgroundService
                 // Only the demo devices, which nobody registered. For a real device, an invented
                 // interval would take the place of the measured one.
                 var devices = await context.SmartDevices
-                    .Where(d => d.IsCurrentlyOnline && d.CreatedByUserId == null)
+                    .Where(d => d.IsCurrentlyOnline && d.IsActive && d.CreatedByUserId == null)
                     .ToListAsync();
 
                 foreach (var device in devices)

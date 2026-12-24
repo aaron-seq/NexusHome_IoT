@@ -245,7 +245,8 @@ public class SmartDevicesControllerTests : IDisposable
         await _context.Database.ExecuteSqlRawAsync(
             "CREATE TRIGGER refuse_updates BEFORE UPDATE ON SmartDevices BEGIN SELECT RAISE(ABORT, 'refused'); END");
 
-        var update = () => _controller.UpdateDeviceAsync("lamp", Device("lamp", "New Name"));
+        var update = () => _controller.UpdateDeviceAsync("lamp",
+            new DeviceUpdateRequestDto { UniqueDeviceIdentifier = "lamp", DeviceFriendlyName = "New Name" });
 
         await update.Should().ThrowAsync<DbUpdateException>();
     }
