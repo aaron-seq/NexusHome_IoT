@@ -81,15 +81,27 @@ public sealed class Session(HttpClient http, IJSRuntime js)
         await SendWithoutAnswerAsync(HttpMethod.Post, "api/v1/Auth/change-password", new { currentPassword, newPassword });
         MustChangePassword = false;
         Changed?.Invoke();
+        await js.InvokeVoidAsync("nexusHome.tellTabs", UserName);
     }
 
-    /// <param name="userName">Who signed in there, or null after a sign-out.</param>
+    /// <param name="userName">Who signed in or changed their password there, or null after a sign-out.</param>
     [JSInvokable]
-    public void ChangedInAnotherTab(string? userName)
+    public async Task ChangedInAnotherTab(string? userName)
     {
         if (userName is null || userName != UserName)
         {
             End(Token is null ? Notice : userName is null ? "You signed out in another tab." : SomeoneElse);
+        }
+        else if (MustChangePassword)
+        {
+            try
+            {
+                await RefreshAsync(Ended);
+            }
+            catch (ApiException)
+            {
+                // This tab asks for the old password until it is loaded again.
+            }
         }
     }
 

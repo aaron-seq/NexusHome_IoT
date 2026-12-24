@@ -47,7 +47,7 @@ window.nexusHome = (() => {
       };
       return navigator.locks ? navigator.locks.request('nexushome-session', send) : send();
     },
-    // The user who signed in here, or null after a sign-out.
+    // The user who signed in or changed the password here, or null after a sign-out.
     tellTabs: userName => tabs.postMessage(userName),
     listenToTabs: session => { tabs.onmessage = message => session.invokeMethodAsync('ChangedInAnotherTab', message.data); },
     theme: () => chosen ?? 'system',

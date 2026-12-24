@@ -4,15 +4,19 @@
 <main class="sign-in">
     <p class="brand">NexusHome</p>
     <h1 tabindex="-1">Sign in</h1>
-    @if ((_error ?? Session.Notice) is { } message)
+    @if (Session.Notice is not null)
     {
-        <p class="problem" role="alert">@message</p>
+        <p class="problem" role="alert">@Session.Notice</p>
     }
     <form class="form" @onsubmit="SubmitAsync">
         <label for="user">User name</label>
         <input id="user" autocomplete="username" autocapitalize="none" spellcheck="false" required @bind="_userName" />
         <label for="password">Password</label>
         <input id="password" type="password" autocomplete="current-password" required @bind="_password" />
+        @if (_error is not null)
+        {
+            <p class="problem" role="alert">@_error</p>
+        }
         <button type="submit" class="main" aria-disabled="@(_busy ? "true" : null)">@(_busy ? "Signing in…" : "Sign in")</button>
     </form>
 </main>
