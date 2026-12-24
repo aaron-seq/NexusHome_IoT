@@ -15,6 +15,7 @@
 **/.env
 .env.*
 !.env.example
+/demo/secrets.env
 
 # Local databases
 *.db

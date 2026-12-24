@@ -28,7 +28,7 @@
       test project. Without these exclusions their sources are compiled into
       the deployed web assembly.
     -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);NexusHome.Web\**;Tests\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);NexusHome.Web\**;NexusHome.Simulator\**;Tests\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

@@ -25,6 +25,7 @@ Tests/
 
 Dockerfile*
 docker-compose*.yml
+demo/
 *.md
 
 # Local worktrees and persistent runtime data are not image inputs

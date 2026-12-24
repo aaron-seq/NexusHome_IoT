@@ -8,6 +8,16 @@ A smart home in .NET 10 that you can read end to end: devices over MQTT or HTTP,
 
 [Quickstart](#quickstart) · [What works today](#what-works-today) · [How it fits together](#how-it-fits-together) · [Alternatives](#alternatives) · [Roadmap](#roadmap) · [Docs](#documentation) · [Contributing](CONTRIBUTING.md)
 
+With Docker, one command starts it with an MQTT broker and five simulated devices:
+
+```sh
+git clone https://github.com/aaron-seq/NexusHome_IoT.git
+cd NexusHome_IoT
+docker compose -f demo/compose.yml up --build
+```
+
+Then open [localhost:5080](http://localhost:5080) and sign in as `demo` with the password that the terminal shows. Within three minutes the washing machine finishes and the garage freezer goes offline, and both raise an alert.
+
 > [!IMPORTANT]
 > This is a learning project, not a finished home hub. Several parts return simulated data, and the table below says which. Do not expose it to the internet or rely on it to control real equipment.
 
