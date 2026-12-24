@@ -19,7 +19,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using NexusHome.IoT.Core.Domain;
-using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
 using Xunit;
 using Xunit.Abstractions;
@@ -376,7 +375,7 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
 
     private static Task<string> ReadMonthAsync(App app, DateTime start) => ReadPeriodAsync(app, start, start.AddDays(30));
 
-    /// <summary>The reports over periods that start and end at a full hour (UTC), and the analysis for each hour.</summary>
+    /// <summary>The reports over periods that start and end at a full hour (UTC).</summary>
     private static async Task<string> ReadReportsAsync(App app)
     {
         var midnight = Evening.AddHours(2);
@@ -390,11 +389,6 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
             reports.Add(await ReadPeriodAsync(app, from, to));
         }
 
-        using var scope = app.Services.CreateScope();
-        var analysis = await scope.ServiceProvider.GetRequiredService<IEnergyConsumptionAnalyzer>()
-            .AnalyzeHistoricalConsumptionAsync(Evening, Evening.AddDays(1), EnergyAggregationInterval.Hourly);
-        reports.AddRange(analysis.TimeSeriesData.OrderBy(hour => hour.Timestamp).Select(hour =>
-            $"{hour.Timestamp:O} {Math.Round(hour.EnergyConsumedKwh, 9):G29} kWh {Math.Round(hour.AveragePowerWatts, 6):G29} W"));
         return string.Join(Environment.NewLine, reports);
     }
 

@@ -348,61 +348,6 @@ public sealed class TelemetryIntervalTests
         Cost(fromManager).Should().Be(0.03m).And.Be(Cost(fromApi));
     }
 
-    [Fact]
-    public async Task PowerHistory_ComesFromTheMeasuredIntervals()
-    {
-        await using var app = await TestApp.StartAsync("Sqlite");
-        await app.RegisterAsync(Meter);
-        for (var minute = 0; minute < 3; minute++)
-        {
-            await app.SendAsync(Meter, Start.AddMinutes(minute), Start.AddMinutes(minute + 1), 1000, powerConsumption: 1000);
-        }
-
-        await using (var context = app.CreateContext())
-        {
-            // Stored before intervals existed, so nobody knows its power.
-            context.EnergyConsumptions.Add(new DeviceEnergyConsumption
-            {
-                SmartHomeDeviceId = (await context.SmartDevices.SingleAsync()).Id,
-                MeasurementTimestamp = Start.AddMinutes(1),
-                PowerConsumptionKilowattHours = 5m
-            });
-            await context.SaveChangesAsync();
-        }
-
-        using var scope = app.Services.CreateScope();
-        var analyzer = scope.ServiceProvider.GetRequiredService<IEnergyConsumptionAnalyzer>();
-        var history = await analyzer.AnalyzeHistoricalConsumptionAsync(Start, Start.AddDays(1), EnergyAggregationInterval.Hourly);
-        var anomalies = await analyzer.DetectConsumptionAnomaliesAsync(TimeSpan.FromDays(7));
-
-        using var all = new AssertionScope();
-        history.PeakPowerConsumptionWatts.Should().BeApproximately(1000m, 0.001m);
-        history.TimeSeriesData.Should().ContainSingle()
-            .Which.AveragePowerWatts.Should().BeApproximately(1000m, 0.001m);
-        anomalies.Should().BeEmpty("the device uses as much as before");
-    }
-
-    [Fact]
-    public async Task Analyzer_LeavesOutTheIntervalThatStartsAtTheEnd()
-    {
-        await using var app = await TestApp.StartAsync("Sqlite");
-        await app.RegisterAsync(Meter);
-        for (var hour = 0; hour < 3; hour++)
-        {
-            await app.SendAsync(Meter, Start.AddHours(hour), Start.AddHours(hour + 1), 1000);
-        }
-
-        using var scope = app.Services.CreateScope();
-        var analyzer = scope.ServiceProvider.GetRequiredService<IEnergyConsumptionAnalyzer>();
-        var history = await analyzer.AnalyzeHistoricalConsumptionAsync(Start, Start.AddHours(2), EnergyAggregationInterval.Hourly);
-        var costs = await analyzer.CalculateEnergyCostsAsync(Start, Start.AddHours(2), new UtilityRateSchedule());
-
-        using var all = new AssertionScope();
-        history.TotalEnergyConsumedKwh.Should().Be(2m);
-        history.TimeSeriesData.Should().HaveCount(2);
-        costs.TotalEnergyCost.Should().Be(0.24m);
-    }
-
     /// <summary>Changing a column rewrites the table, which takes longer than any request may.</summary>
     [Theory, SqlServerData]
     public async Task Migration_HasMoreTimeThanARequest(string provider)

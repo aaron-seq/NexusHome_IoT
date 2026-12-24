@@ -375,7 +375,6 @@ builder.Services.AddHealthChecks()
 // Application services
 // ---------------------------------------------------------------------------
 builder.Services.AddScoped<ISmartDeviceManager, SmartDeviceManager>();
-builder.Services.AddScoped<IEnergyConsumptionAnalyzer, EnergyConsumptionAnalyzer>();
 builder.Services.AddScoped<IAutomationRuleEngine, AutomationRuleEngine>();
 builder.Services.AddScoped<IPredictiveMaintenanceService, PredictiveMaintenanceService>();
 builder.Services.AddScoped<IEnergyOptimizationService, EnergyOptimizationService>();

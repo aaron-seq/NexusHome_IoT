@@ -114,25 +114,6 @@ public sealed class DeviceOnlineStatusTests : IDisposable
         (await ReadStatusEverywhereAsync(client)).Should().OnlyContain(status => status.Value == expected);
     }
 
-    [Fact]
-    public async Task CurrentPowerTotal_LeavesOutExpiredDevices()
-    {
-        using var host = StartHost();
-        using var client = await SignInAsync(host);
-        await RegisterAsync(client, "unplugged-heater");
-        await RegisterAsync(client, DeviceId);
-        await ReportAsync(client, "unplugged-heater", watts: 2000);
-        _clock.Now += TimeSpan.FromMinutes(6);
-        await ReportAsync(client, DeviceId, watts: 40);
-
-        using var scope = host.Services.CreateScope();
-        var snapshot = await scope.ServiceProvider.GetRequiredService<IEnergyConsumptionAnalyzer>()
-            .GetRealTimeEnergyConsumptionAsync();
-
-        snapshot.TotalCurrentPowerWatts.Should().Be(40);
-        snapshot.DeviceConsumptionBreakdown.Select(device => device.DeviceIdentifier).Should().Equal(DeviceId);
-    }
-
     [Theory]
     [InlineData("0")]
     [InlineData("-5")]
