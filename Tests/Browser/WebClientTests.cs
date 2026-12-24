@@ -215,11 +215,12 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
     [Fact]
     public async Task Switch_KeepsTheNewStateOnlyWhenTheCommandWasSent()
     {
+        await _fixture.WaitUntilTheApiIsAtTheBrokerAsync();
         await SignInAsync("/devices");
         var lampSwitch = _page.GetByRole(AriaRole.Switch, new() { Name = Lamp });
         await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "true");
         var answer = new TaskCompletionSource<RouteFulfillOptions>();
-        await _page.RouteAsync("**/toggle*", async route => await route.FulfillAsync(await answer.Task));
+        await _page.RouteAsync("**/toggle*", async route => await route.FulfillAsync(await answer.Task), new() { Times = 1 });
 
         await lampSwitch.PressAsync("Space");
         await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "false");
@@ -232,13 +233,13 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await Expect(lampSwitch).ToBeFocusedAsync();
         await ScreenshotAsync("devices-command-not-sent");
 
-        answer = new();
-        answer.SetResult(new() { Status = 200, ContentType = "application/json", Body = """{ "isActive": false }""" });
-        await lampSwitch.PressAsync("Space");
+        // This time the API gets it, because the page then asks for the stored state.
+        await _page.RunAndWaitForResponseAsync(() => lampSwitch.PressAsync("Space"), new Regex("/toggle"));
 
         await Expect(lampSwitch).ToBeEnabledAsync();
         await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "false");
         await Expect(_page.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
+        await SwitchLampAsync();
     }
 
     [Fact]
