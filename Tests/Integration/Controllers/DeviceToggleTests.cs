@@ -83,7 +83,7 @@ public sealed class DeviceToggleTests : IDisposable
         var response = await ToggleAsync(route);
 
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
-        (await response.Content.ReadAsStringAsync()).Should().Contain("MQTT broker");
+        (await response.Content.ReadAsStringAsync()).Should().Contain(route == V1Route ? "MQTT broker" : "no working connection to your devices");
         (await ReadStoredDeviceAsync()).Should().BeEquivalentTo(before);
     }
 
