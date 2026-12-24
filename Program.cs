@@ -428,7 +428,11 @@ static async Task InitializeDatabaseAsync(WebApplication app)
 
         if (isSqlServer && context.Database.GetMigrations().Any())
         {
+            // Changing a column rewrites its table, which can take longer than a request may.
+            var requestTimeout = context.Database.GetCommandTimeout();
+            context.Database.SetCommandTimeout(TimeSpan.FromHours(1));
             await context.Database.MigrateAsync();
+            context.Database.SetCommandTimeout(requestTimeout);
             logger.LogInformation("Applied database migrations");
         }
         else
