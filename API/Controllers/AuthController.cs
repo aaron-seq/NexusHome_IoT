@@ -22,7 +22,7 @@ namespace NexusHome.IoT.API.Controllers;
 public class AuthController : ControllerBase
 {
     private const string RefreshCookie = "nexushome-refresh";
-    private const string SessionClaim = "session";
+    public const string SessionClaim = "session";
 
     // Stands in for the hash of an account that does not exist.
     private static readonly string NoAccountHash =
@@ -83,7 +83,7 @@ public class AuthController : ControllerBase
             await _context.UserSessions.Where(s => s.UserId == user.Id && s.ExpiresAt <= now).ExecuteDeleteAsync();
         }
 
-        var session = new UserSession { Id = Guid.NewGuid(), User = user, PasswordStamp = Hash(user.PasswordHash) };
+        var session = new UserSession { Id = Guid.NewGuid(), User = user, PasswordStamp = user.PasswordStamp };
         _context.UserSessions.Add(session);
         var refreshToken = RenewRefreshToken(session);
         await _context.SaveChangesAsync();
@@ -108,7 +108,7 @@ public class AuthController : ControllerBase
         {
             var valid = session.RefreshTokenHash == Hash(Request.Cookies[RefreshCookie]!)
                 && session.ExpiresAt > _clock.GetUtcNow().UtcDateTime
-                && session.PasswordStamp == Hash(session.User.PasswordHash)
+                && session.PasswordStamp == session.User.PasswordStamp
                 && session.User.IsActive;
 
             if (!valid)
@@ -140,7 +140,8 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
-    /// Ends the sign-in behind the refresh cookie. Its last access token stays valid until it expires.
+    /// Ends the sign-in behind the refresh cookie, and with it the access token. Live connections
+    /// close when that token would have expired.
     /// </summary>
     [AllowAnonymous]
     [Consumes("application/json")]
@@ -163,9 +164,10 @@ public class AuthController : ControllerBase
 
     /// <summary>
     /// Changes the signed-in user's own password, renews this sign-in's refresh cookie and ends the others.
-    /// Access tokens issued earlier stay valid until they expire.
+    /// The access token stays the same.
     /// </summary>
-    // Plain [Authorize] because the fallback policy shuts out the Technician and Device roles.
+    // Plain [Authorize] because the fallback policy shuts out the Technician and Device roles,
+    // and accounts with a temporary password, which this is for.
     [Authorize]
     [EnableRateLimiting("AttemptLimiter")]
     [HttpPost("change-password")]
@@ -195,25 +197,34 @@ public class AuthController : ControllerBase
             return ValidationProblem(ModelState);
         }
 
-        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword, workFactor: 12);
-        user.UpdatedAt = _clock.GetUtcNow().UtcDateTime;
-        await _context.SaveChangesAsync();
-
-        // From here no session matches the password, so none can be refreshed. Keep this one,
-        // with a new token, so that a copy of the old one is useless too.
-        if (Guid.TryParse(User.FindFirst(SessionClaim)?.Value, out var sessionId)
-            && await _context.UserSessions.FindAsync(sessionId) is { } session)
+        if (user.MustChangePassword && request.NewPassword == request.CurrentPassword)
         {
-            session.PasswordStamp = Hash(user.PasswordHash);
-            var refreshToken = RenewRefreshToken(session);
-            // Fails only if the session was refreshed or ended just now. Then the user signs in again.
-            if (await TrySaveAsync())
-            {
-                SetRefreshCookie(refreshToken);
-            }
+            ModelState.AddModelError(nameof(request.NewPassword), "Choose another password than the temporary one.");
+            return ValidationProblem(ModelState);
         }
 
-        _logger.LogInformation("User {UserId} changed their password", user.Id);
+        var passwordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword, workFactor: 12);
+        var sessionId = Guid.Parse(User.FindFirst(SessionClaim)!.Value);
+        string refreshToken;
+        do
+        {
+            // Ended since the request was let in, for example by an administrator who disabled the account.
+            if (await _context.UserSessions.Include(s => s.User).SingleOrDefaultAsync(s => s.Id == sessionId) is not { } session)
+            {
+                return Unauthorized();
+            }
+
+            // No other session matches the new password, so they all end. This one gets a new refresh token, so
+            // that a copy of the old one is useless too. All in one save, because requests are checked meanwhile.
+            session.User.PasswordHash = passwordHash;
+            session.User.UpdatedAt = _clock.GetUtcNow().UtcDateTime;
+            session.PasswordStamp = session.User.PasswordStamp;
+            refreshToken = RenewRefreshToken(session);
+        }
+        while (!await TrySaveAsync());
+
+        SetRefreshCookie(refreshToken);
+        _logger.LogInformation("User {UserId} changed their password", id);
         return NoContent();
     }
 
@@ -222,6 +233,11 @@ public class AuthController : ControllerBase
         if (string.IsNullOrEmpty(storedHash))
         {
             return false;
+        }
+
+        if (storedHash.StartsWith(Core.Domain.User.TemporaryPasswordPrefix, StringComparison.Ordinal))
+        {
+            storedHash = storedHash[Core.Domain.User.TemporaryPasswordPrefix.Length..];
         }
 
         try
@@ -288,7 +304,8 @@ public class AuthController : ControllerBase
             Token = GenerateJwtToken(session, expiration),
             Username = session.User.Username,
             Role = session.User.Role,
-            Expiration = expiration
+            Expiration = expiration,
+            MustChangePassword = session.User.MustChangePassword
         });
     }
 

@@ -1,7 +1,9 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -12,7 +14,9 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
 using Moq;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services.Interfaces;
@@ -134,6 +138,25 @@ public sealed class HouseholdAccountTests : IAsyncLifetime
         await SendAsync(HttpMethod.Post, $"{Auth}/logout", cookie: owner.Cookie);
 
         (await SendAsync(HttpMethod.Get, Devices, owner)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task TokenWithoutASignIn_IsRefused()
+    {
+        // As versions without refresh tokens issued them, for a whole day.
+        var owner = await SignInAsync();
+        var signedIn = new JwtSecurityTokenHandler().ReadJwtToken(owner.Token);
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(
+            Host.Services.GetRequiredService<IConfiguration>()["JwtAuthentication:SecretKey"]!));
+        string Sign(IEnumerable<Claim> claims) => new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+            signedIn.Issuer, claims: claims, expires: signedIn.ValidTo,
+            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256)));
+
+        var same = await SendAsync(HttpMethod.Get, Devices, owner with { Forged = Sign(signedIn.Claims) });
+        var old = await SendAsync(HttpMethod.Get, Devices, owner with { Forged = Sign(signedIn.Claims.Where(c => c.Type != "session")) });
+
+        same.StatusCode.Should().Be(HttpStatusCode.OK, "only the missing sign-in may make the difference");
+        old.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Theory, InlineData("InMemory"), InlineData("Sqlite"), SqlServerData]
@@ -479,7 +502,9 @@ public sealed class HouseholdAccountTests : IAsyncLifetime
 
     private sealed record SignIn(string Cookie, JsonElement Body)
     {
-        public string? Token => Body.GetProperty("token").GetString();
+        public string? Forged { get; init; }
+
+        public string? Token => Forged ?? Body.GetProperty("token").GetString();
 
         public bool? MustChangePassword => Body.TryGetProperty("mustChangePassword", out var value) ? value.GetBoolean() : null;
     }
