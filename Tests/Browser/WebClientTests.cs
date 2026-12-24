@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -14,7 +15,9 @@ namespace NexusHome.IoT.Tests.Browser;
 public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLifetime
 {
     private const string Lamp = "Kitchen Smart Light";
+    private const string LampId = "smart-light-01";
     private readonly WebClientFixture _fixture;
+    private readonly ConcurrentQueue<string> _blocked = new();
     private IBrowserContext _context = null!;
     private IPage _page = null!;
 
@@ -22,7 +25,11 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
 
     public Task InitializeAsync() => OpenBrowserAsync(1280, 800, ColorScheme.Light);
 
-    public async Task DisposeAsync() => await _context.DisposeAsync();
+    public async Task DisposeAsync()
+    {
+        await _context.DisposeAsync();
+        _blocked.Should().BeEmpty("the content security policy must allow what the pages need");
+    }
 
     [Fact]
     public async Task ClientRoutes_ServeTheClientAndServerRoutesKeepTheirAnswers()
@@ -33,6 +40,8 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
             var response = await anonymous.GetAsync(path);
             response.StatusCode.Should().Be(HttpStatusCode.OK, "{0} is a page of the web client", path);
             (await response.Content.ReadAsStringAsync()).Should().Contain("blazor.webassembly.js");
+            response.Headers.GetValues("Content-Security-Policy").Should().ContainSingle()
+                .Which.Should().Contain("default-src 'self'").And.Contain("script-src 'self' 'wasm-unsafe-eval';").And.Contain("connect-src 'self';");
         }
 
         foreach (var path in new[] { "/api/nothing", "/hubs/nothing", "/health/nothing", "/swagger/nothing/here", "/missing.js" })
@@ -46,6 +55,24 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         using var signedIn = await _fixture.SignedInHttpClientAsync();
         (await signedIn.GetAsync("/api/nothing")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await signedIn.GetAsync("/api/v1/Auth/login")).StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
+    }
+
+    [Fact]
+    public async Task ContentSecurityPolicy_StopsAddedScriptsAndLeavesSwaggerAlone()
+    {
+        await OpenAsync("/");
+        await Expect(Heading("Sign in")).ToBeVisibleAsync();
+
+        await _page.EvaluateAsync(
+            "() => document.head.append(Object.assign(document.createElement('script'), { textContent: 'window.injected = true' }))");
+
+        (await _page.EvaluateAsync<bool>("() => window.injected === true")).Should().BeFalse();
+        await _page.WaitForTimeoutAsync(200);
+        _blocked.Should().ContainSingle();
+        _blocked.Clear();
+
+        await OpenAsync("/swagger/index.html");
+        await Expect(_page.Locator("#operations-tag-Auth")).ToBeVisibleAsync();
     }
 
     [Fact]
@@ -74,7 +101,7 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByRole(AriaRole.Link, new() { Name = "Account" }).ClickAsync();
         await _page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
 
-        await Expect(Heading("Sign in")).ToBeVisibleAsync();
+        await Expect(Heading("Sign in")).ToBeFocusedAsync();
         var otherSignIn = otherTab.GetByRole(AriaRole.Heading, new() { Name = "Sign in", Level = 1, Exact = true });
         await Expect(otherSignIn).ToBeVisibleAsync();
         await otherTab.ReloadAsync();
@@ -93,6 +120,26 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
 
         await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Your session has ended");
         refreshes.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task TooManyRefreshes_AreExplainedAndDoNotEndTheSession()
+    {
+        await SignInAsync("/");
+        await _page.RouteAsync("**/api/Automation/rules", route => route.FulfillAsync(new() { Status = 401 }), new() { Times = 1 });
+        await _page.RouteAsync("**/api/v1/Auth/refresh", route => route.FulfillAsync(new() { Status = 429 }), new() { Times = 1 });
+
+        await GoToAsync("Rules");
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Too many requests. Wait a minute, then try again.");
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Try again" }).ClickAsync();
+        await Expect(_page.GetByText("Evening Lights On")).ToBeVisibleAsync();
+        await Expect(Heading("Rules")).ToBeFocusedAsync();
+
+        await _page.RouteAsync("**/api/v1/Auth/refresh", route => route.FulfillAsync(new() { Status = 429 }), new() { Times = 1 });
+        await _page.ReloadAsync();
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Could not load your session. Too many requests.");
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Try again" }).ClickAsync();
+        await Expect(Heading("Rules")).ToBeVisibleAsync();
     }
 
     // Browsers have no locks on a plain HTTP address, so the sign-out cannot wait for the refresh there.
@@ -264,6 +311,7 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByLabel("Search").FillAsync("nothing like this");
         await Expect(_page.GetByText("No device matches")).ToBeVisibleAsync();
         await _page.GetByRole(AriaRole.Button, new() { Name = "Clear filters" }).ClickAsync();
+        await Expect(Heading("Devices")).ToBeFocusedAsync();
         await _page.GetByLabel("Room", new() { Exact = true }).SelectOptionAsync("Kitchen");
         await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(1);
 
@@ -282,6 +330,77 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await SwitchLampAsync();
         await SwitchLampAsync();
         await ScreenshotAsync("device-desktop-light");
+    }
+
+    [Fact]
+    public async Task Switch_TellsTheDeviceAndShowsWhenItCannot()
+    {
+        await _fixture.WaitUntilTheApiIsAtTheBrokerAsync();
+        await SignInAsync("/devices");
+        var lampSwitch = _page.GetByRole(AriaRole.Switch, new() { Name = Lamp });
+        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "true");
+        _fixture.Commands.Clear();
+
+        await PressAsync(lampSwitch, expected: false);
+        await PressAsync(lampSwitch, expected: true);
+        LampCommands().Should().Equal("off", "on");
+
+        await _fixture.StopBrokerAsync();
+        try
+        {
+            await PressAsync(lampSwitch, expected: true);
+            await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync($"The command for {Lamp} could not be sent.");
+        }
+        finally
+        {
+            await _fixture.StartBrokerAsync();
+        }
+
+        (await LampIsActiveAsync()).Should().BeTrue();
+        LampCommands().Should().Equal("off", "on");
+    }
+
+    [Fact]
+    public async Task Switch_OnAnOldPageSendsWhatThePersonSaw()
+    {
+        await _fixture.WaitUntilTheApiIsAtTheBrokerAsync();
+        await SignInAsync("/devices");
+        var otherPage = await _context.NewPageAsync();
+        await otherPage.GotoAsync("/devices");
+        var switches = new[] { _page, otherPage }.Select(page => page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToList();
+        foreach (var shown in switches)
+        {
+            await Expect(shown).ToHaveAttributeAsync("aria-checked", "true");
+        }
+
+        _fixture.Commands.Clear();
+        foreach (var shown in switches)
+        {
+            await PressAsync(shown, expected: false);
+        }
+
+        (await LampIsActiveAsync()).Should().BeFalse();
+        LampCommands().Should().Equal("off", "off");
+        await PressAsync(switches[0], expected: true);
+    }
+
+    [Fact]
+    public async Task ManyStatusUpdates_LoadTheDevicesOnce()
+    {
+        var connecting = ConnectionToAsync("deviceStatus");
+        await SignInAsync("/devices");
+        await Expect(_page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToBeVisibleAsync();
+        var connection = await connecting;
+        var loads = 0;
+        _page.Request += (_, request) => loads += request.Url.EndsWith("/api/Device") ? 1 : 0;
+
+        for (var i = 0; i < 20; i++)
+        {
+            connection.Send("""{"type":1,"target":"ReceiveStatusUpdate","arguments":["smart-light-01","online"]}""" + "\u001e");
+        }
+
+        await _page.WaitForTimeoutAsync(5000);
+        loads.Should().Be(1);
     }
 
     [Fact]
@@ -327,11 +446,14 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
 
         await Expect(Heading("Hall lamp")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Has not reported yet")).ToBeVisibleAsync();
         await Expect(_page.GetByText("No readings in the last 24 hours")).ToBeVisibleAsync();
 
         await GoToAsync("Home");
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Hall lamp" }).First).ToBeVisibleAsync();
         await Expect(_page.GetByRole(AriaRole.Heading, new() { Name = "Needs attention" })).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Has not reported yet").First).ToBeVisibleAsync();
+        await Expect(_page.GetByText("last seen just now")).ToHaveCountAsync(0);
 
         await GoToAsync("Devices");
         await _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" }).ClickAsync();
@@ -407,6 +529,9 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await ScreenshotAsync("rules-desktop-light");
 
         await rule.GetByRole(AriaRole.Button, new() { Name = "Delete" }).ClickAsync();
+        await rule.GetByRole(AriaRole.Button, new() { Name = "Keep" }).ClickAsync();
+        await Expect(rule.GetByRole(AriaRole.Button, new() { Name = "Delete" })).ToBeFocusedAsync();
+        await rule.GetByRole(AriaRole.Button, new() { Name = "Delete" }).ClickAsync();
         await rule.GetByRole(AriaRole.Button, new() { Name = "Delete rule" }).ClickAsync();
         await Expect(rule).ToHaveCountAsync(0);
         (await RuleAsync(name)).Should().BeNull();
@@ -449,17 +574,10 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     public async Task NewAlert_IsShownOnceAndAnnouncedAndNoneIsMissedWhileDisconnected()
     {
         await _fixture.RemoveAlertsAsync();
-        var connected = new TaskCompletionSource<IWebSocketRoute>();
-        await _page.RouteWebSocketAsync(new Regex("/hubs/notifications"), socket =>
-            socket.ConnectToServer().OnMessage(message =>
-            {
-                // The server's first message completes the handshake.
-                socket.Send(message.Text!);
-                connected.TrySetResult(socket);
-            }));
+        var connecting = ConnectionToAsync("notifications");
         await SignInAsync("/alerts");
         await Expect(_page.GetByText("No open alerts")).ToBeVisibleAsync();
-        var connection = await connected.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var connection = await connecting;
 
         await _fixture.AddAlertAsync(Lamp, "The lamp went quiet.");
         using var client = await _fixture.SignedInHttpClientAsync();
@@ -501,6 +619,7 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByRole(AriaRole.Button, new() { Name = "Try again" }).ClickAsync();
         await Expect(_page.GetByRole(AriaRole.Switch, new() { Name = Lamp })).ToBeVisibleAsync();
         await Expect(_page.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
+        await Expect(Heading("Devices")).ToBeFocusedAsync();
     }
 
     [Fact]
@@ -661,6 +780,13 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
             ViewportSize = new() { Width = width, Height = height }
         });
         _context.SetDefaultTimeout(15_000);
+        _context.Console += (_, message) =>
+        {
+            if (message.Text.Contains("Content Security Policy"))
+            {
+                _blocked.Enqueue(message.Text);
+            }
+        };
         _page = await _context.NewPageAsync();
     }
 
@@ -692,20 +818,40 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByRole(AriaRole.Button, new() { Name = "Change password" }).ClickAsync();
     }
 
-    // The API may refuse a command, for example without an MQTT broker. The page must agree with it either way.
     private async Task SwitchLampAsync()
     {
+        await _fixture.WaitUntilTheApiIsAtTheBrokerAsync();
         var before = await LampIsActiveAsync();
         var lampSwitch = _page.GetByRole(AriaRole.Switch, new() { Name = Lamp });
         await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", before ? "true" : "false");
 
-        var response = await _page.RunAndWaitForResponseAsync(() => lampSwitch.ClickAsync(), "**/toggle");
-        await Expect(lampSwitch).ToBeEnabledAsync();
+        await PressAsync(lampSwitch, expected: !before);
 
-        var after = await LampIsActiveAsync();
-        after.Should().Be(response.Ok ? !before : before);
-        await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", after ? "true" : "false");
-        await Expect(_page.GetByText($"The command for {Lamp} could not be sent")).ToHaveCountAsync(response.Ok ? 0 : 1);
+        (await LampIsActiveAsync()).Should().Be(!before);
+    }
+
+    private static async Task PressAsync(ILocator pressed, bool expected)
+    {
+        await pressed.Page.RunAndWaitForResponseAsync(() => pressed.ClickAsync(), new Regex("/toggle"));
+        await Expect(pressed).ToBeEnabledAsync();
+        await Expect(pressed).ToHaveAttributeAsync("aria-checked", expected ? "true" : "false");
+    }
+
+    private IEnumerable<string?> LampCommands() =>
+        _fixture.Commands.Where(sent => sent.Topic.Split('/').Contains(LampId)).Select(sent => sent.Command);
+
+    /// <summary>Call this before the page connects. The connection is the real one, and the test can add messages to it.</summary>
+    private async Task<IWebSocketRoute> ConnectionToAsync(string hub)
+    {
+        var connected = new TaskCompletionSource<IWebSocketRoute>();
+        await _page.RouteWebSocketAsync(new Regex($"/hubs/{hub}"), socket =>
+            socket.ConnectToServer().OnMessage(message =>
+            {
+                // The server's first message completes the handshake.
+                socket.Send(message.Text!);
+                connected.TrySetResult(socket);
+            }));
+        return await connected.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     private async Task FillDeviceAsync(string name, string id)
@@ -745,7 +891,7 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     private async Task<bool> LampIsActiveAsync()
     {
         using var client = await _fixture.SignedInHttpClientAsync();
-        return (await client.GetFromJsonAsync<JsonElement>("/api/Device/smart-light-01")).GetProperty("isActive").GetBoolean();
+        return (await client.GetFromJsonAsync<JsonElement>($"/api/Device/{LampId}")).GetProperty("isActive").GetBoolean();
     }
 
     private async Task<JsonElement?> RuleAsync(string name)

@@ -76,6 +76,26 @@ public sealed class DeviceOnlineStatusTests : IDisposable
     }
 
     [Fact]
+    public async Task LastReport_IsMissingUntilThereIsOneAndStaysAfterTheDeviceGoesOffline()
+    {
+        using var host = StartHost();
+        using var client = await SignInAsync(host);
+        await RegisterAsync(client, DeviceId);
+        var beforeTheFirst = await ReadLastReportEverywhereAsync(client);
+
+        await ReportAsync(client, DeviceId);
+        var reportedAt = _clock.Now.UtcDateTime;
+        var online = await ReadLastReportEverywhereAsync(client);
+        _clock.Now += TimeSpan.FromHours(2);
+        await ToggleAsync(client);
+        var offline = await ReadLastReportEverywhereAsync(client);
+
+        beforeTheFirst.Should().HaveCount(4).And.OnlyContain(time => time.Value == null);
+        online.Should().OnlyContain(time => time.Value == reportedAt);
+        offline.Should().OnlyContain(time => time.Value == reportedAt);
+    }
+
+    [Fact]
     public async Task PausingADevice_ChangesNeitherAnOnlineNorAnExpiredStatus()
     {
         using var host = StartHost();
@@ -230,6 +250,24 @@ public sealed class DeviceOnlineStatusTests : IDisposable
             ["GET /api/v1/SmartDevices"] = smartList.GetProperty("items")[0].GetProperty("isCurrentlyOnline").GetBoolean(),
             ["GET /api/v1/SmartDevices/{id}"] = smartDetail.GetProperty("isCurrentlyOnline").GetBoolean()
         };
+    }
+
+    /// <summary>The answers leave out a value that is missing.</summary>
+    private static async Task<Dictionary<string, DateTime?>> ReadLastReportEverywhereAsync(HttpClient client)
+    {
+        var list = await client.GetFromJsonAsync<JsonElement>("/api/Device");
+        var smartList = await client.GetFromJsonAsync<JsonElement>("/api/v1/SmartDevices");
+        var smartDetail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/SmartDevices/{DeviceId}");
+        return new Dictionary<string, DateTime?>
+        {
+            ["GET /api/Device"] = Time(list[0], "lastSeen"),
+            ["GET /api/Device/{id}"] = Time(await ReadDeviceAsync(client), "lastSeen"),
+            ["GET /api/v1/SmartDevices"] = Time(smartList.GetProperty("items")[0], "lastCommunicationTime"),
+            ["GET /api/v1/SmartDevices/{id}"] = Time(smartDetail, "lastCommunicationTime")
+        };
+
+        static DateTime? Time(JsonElement device, string name) =>
+            device.TryGetProperty(name, out var time) && time.ValueKind != JsonValueKind.Null ? time.GetDateTime().ToUniversalTime() : null;
     }
 
     public void Dispose() => _factory.Dispose();

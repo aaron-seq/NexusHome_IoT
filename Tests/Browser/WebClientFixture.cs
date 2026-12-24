@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
@@ -5,8 +6,11 @@ using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Playwright;
+using MQTTnet;
+using MQTTnet.Server;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Infrastructure.Data;
 using Xunit;
@@ -15,14 +19,16 @@ namespace NexusHome.IoT.Tests.Browser;
 
 /// <summary>
 /// Runs the built API as its own process, with the Development demo data in a new SQLite
-/// file, and one installed Chrome. A process of its own can be stopped and started again.
+/// file, an MQTT broker, and one installed Chrome. A process of its own can be stopped and started again.
 /// </summary>
 public sealed class WebClientFixture : IAsyncLifetime
 {
     private readonly string _directory = Directory.CreateTempSubdirectory("nexushome-browser-").FullName;
     private readonly StringBuilder _apiOutput = new();
     private IPlaywright? _playwright;
+    private readonly int _brokerPort = FreePort();
     private Process? _api;
+    private MqttServer? _broker;
 
     private string Database => $"Data Source={Path.Combine(_directory, "test.db")};Pooling=False";
 
@@ -33,8 +39,12 @@ public sealed class WebClientFixture : IAsyncLifetime
     /// <summary>Of the demo administrator. The test that changes it also sets it here.</summary>
     public string Password { get; set; } = "Admin123!";
 
+    /// <summary>What the API told devices to do, for example "off" on a topic with the device's identifier.</summary>
+    public ConcurrentQueue<(string Topic, string? Command)> Commands { get; } = new();
+
     public async Task InitializeAsync()
     {
+        await StartBrokerAsync();
         await StartApiAsync();
         _playwright = await Playwright.CreateAsync();
         Browser = await _playwright.Chromium.LaunchAsync(new() { Channel = "chrome" });
@@ -49,6 +59,7 @@ public sealed class WebClientFixture : IAsyncLifetime
 
         _playwright?.Dispose();
         await StopApiAsync();
+        await StopBrokerAsync();
         Directory.Delete(_directory, recursive: true);
     }
 
@@ -74,9 +85,8 @@ public sealed class WebClientFixture : IAsyncLifetime
                     // Every test signs in from the same address.
                     ["RateLimit__AttemptsPerAddress"] = "1000",
                     ["RateLimit__AttemptsPerAccount"] = "1000",
-                    // Nothing listens on this port, so the tests never reach a real broker.
                     ["MqttBroker__Host"] = "127.0.0.1",
-                    ["MqttBroker__Port"] = "1"
+                    ["MqttBroker__Port"] = $"{_brokerPort}"
                 }
             }
         };
@@ -122,6 +132,45 @@ public sealed class WebClientFixture : IAsyncLifetime
         await _api.WaitForExitAsync();
         _api.Dispose();
         _api = null;
+    }
+
+    public async Task StartBrokerAsync()
+    {
+        _broker = new MqttFactory().CreateMqttServer(new MqttServerOptionsBuilder()
+            .WithDefaultEndpoint()
+            .WithDefaultEndpointPort(_brokerPort)
+            .Build());
+        _broker.InterceptingPublishAsync += published =>
+        {
+            var message = JsonSerializer.Deserialize<JsonElement>(published.ApplicationMessage.PayloadSegment);
+            if (message.TryGetProperty("Command", out var command))
+            {
+                Commands.Enqueue((published.ApplicationMessage.Topic, command.GetString()));
+            }
+
+            return Task.CompletedTask;
+        };
+        await _broker.StartAsync();
+    }
+
+    public async Task StopBrokerAsync()
+    {
+        if (_broker != null)
+        {
+            await _broker.StopAsync();
+            _broker.Dispose();
+            _broker = null;
+        }
+    }
+
+    /// <summary>The API connects in the background, and tries again only every ten seconds.</summary>
+    public async Task WaitUntilTheApiIsAtTheBrokerAsync()
+    {
+        for (var attempt = 0; (await _broker!.GetClientsAsync()).Count == 0; attempt++)
+        {
+            attempt.Should().BeLessThan(200, "the API should connect to the broker");
+            await Task.Delay(100);
+        }
     }
 
     /// <summary>Calls the API without the web client, to compare what the client shows.</summary>
