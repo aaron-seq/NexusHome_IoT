@@ -390,8 +390,8 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
     {
         var forecast = (await app.Client.GetFromJsonAsync<JsonObject>("/api/Energy/forecast?hours=24"))!;
         ((decimal)forecast["predictedConsumption"]!).Should().BePositive();
-        return $"{Math.Round((decimal)forecast["predictedConsumption"]!, 9):G29} kWh from {forecast["hoursWithReadings"]} hours, " +
-            $"{forecast["devicesLeftOut"]} left out";
+        // Not hoursWithReadings, which changes when the next hour begins during the test.
+        return $"{Math.Round((decimal)forecast["predictedConsumption"]!, 9):G29} kWh, {forecast["devicesLeftOut"]} left out";
     }
 
     /// <summary>JSON whose numbers do not show the order in which they were added.</summary>

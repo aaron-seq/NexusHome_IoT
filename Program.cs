@@ -79,6 +79,8 @@ if (useRandomKey)
 builder.Services.Configure<JwtAuthenticationSettings>(builder.Configuration.GetSection("JwtAuthentication"));
 builder.Services.Configure<MqttBrokerSettings>(builder.Configuration.GetSection("MqttBroker"));
 builder.Services.Configure<WeatherApiSettings>(builder.Configuration.GetSection("WeatherApi"));
+builder.Services.AddOptions<EnergyRetentionSettings>().BindConfiguration("EnergyRetention")
+    .ValidateDataAnnotations().ValidateOnStart();
 
 const string MaxOfflineTimePath = "DeviceConfiguration:MaxOfflineTimeMinutes";
 var maxOfflineMinutes = builder.Configuration.GetValue(MaxOfflineTimePath, 5);
@@ -368,6 +370,7 @@ builder.Services.AddHostedService<EnergyMonitoringBackgroundService>();
 builder.Services.AddHostedService<MaintenanceSchedulingService>();
 builder.Services.AddHostedService<AutomationRuleProcessorService>();
 builder.Services.AddHostedService<EnergyOptimizationBackgroundService>();
+builder.Services.AddHostedService<EnergyRetentionService>();
 builder.Services.AddHostedService<PredictiveMaintenanceBackgroundService>();
 builder.Services.AddHostedService<MqttConnectionService>();
 
