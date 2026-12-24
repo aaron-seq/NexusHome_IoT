@@ -16,22 +16,29 @@ window.nexusHome = (() => {
   const tabs = new BroadcastChannel('nexushome');
 
   return {
-    // Each refresh cookie works once, so tabs take turns.
+    // Signing in, refreshing and signing out all change the refresh cookie, which works once. So
+    // they take turns, across tabs too.
     // ponytail: browsers have no locks on a plain HTTP address other than localhost. There, two tabs
     // that refresh at the same moment end the sign-in. HTTPS solves it.
-    refresh: address => {
+    sendInTurn: (address, body) => {
       const send = async () => {
         try {
-          const response = await fetch(address, { method: 'POST', signal: AbortSignal.timeout(20000) });
-          return { status: response.status, login: response.ok ? await response.json() : null };
+          const response = await fetch(address, {
+            method: 'POST',
+            headers: body ? { 'Content-Type': 'application/json' } : {},
+            body: body ? JSON.stringify(body) : null,
+            signal: AbortSignal.timeout(20000)
+          });
+          return { status: response.status, body: await response.text() };
         } catch {
-          return { status: 0 };
+          return { status: 0, body: '' };
         }
       };
-      return navigator.locks ? navigator.locks.request('nexushome-refresh', send) : send();
+      return navigator.locks ? navigator.locks.request('nexushome-session', send) : send();
     },
-    tellSignOut: () => tabs.postMessage('signed out'),
-    onSignOut: session => { tabs.onmessage = () => session.invokeMethodAsync('SignedOutInAnotherTab'); },
+    // The user who signed in here, or null after a sign-out.
+    tellTabs: userName => tabs.postMessage(userName),
+    listenToTabs: session => { tabs.onmessage = message => session.invokeMethodAsync('ChangedInAnotherTab', message.data); },
     theme: () => chosen ?? 'system',
     setTheme: theme => {
       chosen = theme === 'system' ? null : theme;
