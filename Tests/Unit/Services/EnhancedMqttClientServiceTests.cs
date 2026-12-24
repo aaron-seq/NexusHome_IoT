@@ -168,14 +168,14 @@ public class EnhancedMqttClientServiceTests : IDisposable
     [InlineData(" ", "Message payload cannot be null or empty")]
     [Trait("Category", "Unit")]
     [Trait("Component", "MqttClient")]
-    public async Task PublishAsync_WithInvalidPayload_ShouldThrowArgumentException(string invalidPayload, string expectedErrorMessage)
+    public async Task PublishAsync_WithInvalidPayload_ShouldThrowArgumentException(string? invalidPayload, string expectedErrorMessage)
     {
         // Arrange
         const string validTopicName = "test/topic";
 
         // Act & Assert
         var exception = await Assert.ThrowsAsync<ArgumentException>(() => 
-            _mqttClientService.PublishAsync(validTopicName, invalidPayload, cancellationToken: _cancellationTokenSource.Token));
+            _mqttClientService.PublishAsync(validTopicName, invalidPayload!, cancellationToken: _cancellationTokenSource.Token));
         
         exception.Message.Should().Contain(expectedErrorMessage);
     }
@@ -187,14 +187,14 @@ public class EnhancedMqttClientServiceTests : IDisposable
     [InlineData("topic\0withnull", "Topic name cannot contain null characters")]
     [Trait("Category", "Unit")]
     [Trait("Component", "MqttClient")]
-    public async Task PublishAsync_WithInvalidTopicName_ShouldThrowArgumentException(string invalidTopicName, string expectedErrorMessage)
+    public async Task PublishAsync_WithInvalidTopicName_ShouldThrowArgumentException(string? invalidTopicName, string expectedErrorMessage)
     {
         // Arrange
         const string validPayload = "test message";
 
         // Act & Assert
         var exception = await Assert.ThrowsAsync<ArgumentException>(() => 
-            _mqttClientService.PublishAsync(invalidTopicName, validPayload, cancellationToken: _cancellationTokenSource.Token));
+            _mqttClientService.PublishAsync(invalidTopicName!, validPayload, cancellationToken: _cancellationTokenSource.Token));
         
         exception.Message.Should().Contain(expectedErrorMessage);
     }
@@ -220,14 +220,14 @@ public class EnhancedMqttClientServiceTests : IDisposable
     [InlineData("", "Topic name cannot be null or empty")]
     [Trait("Category", "Unit")]
     [Trait("Component", "MqttClient")]
-    public async Task SubscribeAsync_WithInvalidTopicPattern_ShouldThrowArgumentException(string invalidTopicPattern, string expectedErrorMessage)
+    public async Task SubscribeAsync_WithInvalidTopicPattern_ShouldThrowArgumentException(string? invalidTopicPattern, string expectedErrorMessage)
     {
         // Arrange
         var messageHandler = new Func<string, ReadOnlyMemory<byte>, bool, Task>((topic, payload, retained) => Task.CompletedTask);
 
         // Act & Assert
         var exception = await Assert.ThrowsAsync<ArgumentException>(() => 
-            _mqttClientService.SubscribeAsync(invalidTopicPattern, messageHandler, cancellationToken: _cancellationTokenSource.Token));
+            _mqttClientService.SubscribeAsync(invalidTopicPattern!, messageHandler, cancellationToken: _cancellationTokenSource.Token));
         
         exception.Message.Should().Contain(expectedErrorMessage);
     }
