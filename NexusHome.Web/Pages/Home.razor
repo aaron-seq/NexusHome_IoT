@@ -116,7 +116,10 @@
         /// <summary>Without meters.</summary>
         public List<Device> Online { get; } = devices.Where(device => device.IsOnline && !Show.IsMeter(device)).ToList();
 
-        public List<Device> Offline { get; } = devices.Where(device => !device.IsOnline).OrderByDescending(device => device.LastSeen).ToList();
+        // Those that never reported come last. The newest of them is the one that someone is connecting now.
+        public List<Device> Offline { get; } = devices.Where(device => !device.IsOnline)
+            .OrderByDescending(device => device.LastSeen).ThenByDescending(device => device.Id).ToList();
+
         public DailyCost? Today { get; } = today;
 
         public List<(string, string)> Meters { get; } = devices.Where(Show.IsMeter)
