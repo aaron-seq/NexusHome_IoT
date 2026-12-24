@@ -56,7 +56,7 @@ sequenceDiagram
 
 ### MQTT topics
 
-There is one scheme, `nexushome/devices/{id}/{telemetry|status|cmd}`, where `{id}` is the device's identifier in the API. Nobody publishes on a topic that they read.
+There is one scheme, `nexushome/devices/{id}/{telemetry|status|cmd}`, where `{id}` is the device's identifier in the API, in the same upper and lower case. Nobody publishes on a topic that they read.
 
 | Topic | Published by | Payload |
 | --- | --- | --- |

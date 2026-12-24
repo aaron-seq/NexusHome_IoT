@@ -170,8 +170,10 @@ public sealed class MqttIntakeService : BackgroundService
             {
                 await using var scope = _services.CreateAsyncScope();
                 var devices = scope.ServiceProvider.GetRequiredService<ISmartDeviceManager>();
-                bool? saved = report.Telemetry != null
-                    ? await devices.SaveTelemetryAsync(report.Telemetry)
+                // SQL Server finds it in any case, but commands go to the stored spelling only.
+                var device = await devices.GetDeviceByIdAsync(report.DeviceId);
+                bool? saved = device?.UniqueDeviceIdentifier != report.DeviceId ? null
+                    : report.Telemetry != null ? await devices.SaveTelemetryAsync(report.Telemetry)
                     : await devices.ConfirmStateAsync(report.DeviceId, report.Status == "on") ? true : null;
                 if (saved == true)
                 {
