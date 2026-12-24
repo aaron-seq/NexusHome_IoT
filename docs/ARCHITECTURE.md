@@ -20,6 +20,7 @@ Consult development Swagger and controller attributes for exact models and opera
 | Controller | Base route |
 | --- | --- |
 | [AuthController](../API/Controllers/AuthController.cs) | `/api/v1/Auth` (`POST login`, `refresh`, `logout`, `change-password`) |
+| [AccountsController](../API/Controllers/AccountsController.cs) | `/api/v1/Accounts` |
 | [SmartDevicesController](../API/Controllers/SmartDevicesController.cs) | `/api/v1/SmartDevices` |
 | [DeviceController](../Controllers/DeviceController.cs) | `/api/Device` |
 | [EnergyController](../Controllers/EnergyController.cs) | `/api/Energy` |
@@ -27,7 +28,7 @@ Consult development Swagger and controller attributes for exact models and opera
 | [PredictionController](../API/Controllers/PredictionController.cs) | `/api/Prediction` |
 | [AlertsController](../API/Controllers/AlertsController.cs) | `/api/v1/Alerts`. [OfflineAlertService](../Infrastructure/Services/OfflineAlertService.cs) raises an alert when a device goes offline; `/hubs/notifications` sends new ones as `ReceiveDeviceAlert` |
 
-Controllers and hubs require `UserAccess`, except `change-password`, which any signed-in role may use. Only login, refresh, logout, the health probes and, in Development, Swagger are anonymous; refresh and logout identify the sign-in by its cookie. Login verifies BCrypt passwords, and [UserSession](../Core/Domain/UserSession.cs) holds one row per sign-in; see [first API use](../SETUP.md#first-api-use). [Program.cs](../Program.cs) maps `/hubs/deviceStatus`, `/hubs/energy`, and `/hubs/notifications`. Without Redis, SignalR remains local and device-shadow persistence is disabled. It also maps `/hubs/maintenance`, `/health/live` (independent of external services), and `/health/ready` (database check); see [setup details](../SETUP.md).
+Controllers and hubs require `UserAccess`, except `change-password`, which any signed-in role may use. Accounts, and changes to devices and rules, require `AdminAccess`; see [household accounts](../SETUP.md#household-accounts). Only login, refresh, logout, the health probes and, in Development, Swagger are anonymous; refresh and logout identify the sign-in by its cookie. Login verifies BCrypt passwords, and [UserSession](../Core/Domain/UserSession.cs) holds one row per sign-in; see [first API use](../SETUP.md#first-api-use). [Program.cs](../Program.cs) maps `/hubs/deviceStatus`, `/hubs/energy`, and `/hubs/notifications`. Without Redis, SignalR remains local and device-shadow persistence is disabled. It also maps `/hubs/maintenance`, `/health/live` (independent of external services), and `/health/ready` (database check); see [setup details](../SETUP.md).
 
 ## Device and background work
 
@@ -53,7 +54,7 @@ sequenceDiagram
 
 [ADR-002](adr/ADR-002-mqtt-protocol.md) records the MQTT choice and trade-offs. [EnhancedMqttClientService](../Infrastructure/Services/EnhancedMqttClientService.cs) implements the client, [MqttConnectionService](../Infrastructure/Services/MqttConnectionService.cs) owns startup connection work, and [MqttBrokerSettings](../Infrastructure/Configuration/MqttBrokerSettings.cs) defines topic defaults. Matter handlers and adapters are implementation scaffolding, not certification or evidence of hardware interoperability.
 
-Hosted services cover data collection, energy monitoring/optimization, automation, maintenance, and predictions. Inspect registrations and implementations before changing lifetimes or removing seemingly unused types. The separate predictive-maintenance contracts in [AI](../AI/PredictiveMaintenanceService.cs) and [Core](../Core/Services/Interfaces/IPredictiveMaintenanceService.cs) need a caller/contract decision ([#36](https://github.com/aaron-seq/NexusHome_IoT/issues/36)). Both contracts are consumed; characterize their callers before migrating them.
+Hosted services cover data collection, energy monitoring/optimization, automation, and maintenance. Inspect registrations and implementations before changing lifetimes or removing seemingly unused types. [PredictionController](../API/Controllers/PredictionController.cs) and [AutomationRuleEngine](../Core/Services/AutomationRuleEngine.cs) share one simulated [prediction service](../Core/Services/PredictiveMaintenanceService.cs).
 
 ## Evidence limits
 

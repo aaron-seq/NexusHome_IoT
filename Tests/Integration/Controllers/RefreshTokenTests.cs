@@ -186,7 +186,8 @@ public sealed class RefreshTokenTests : IAsyncLifetime
 
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await RefreshStatusAsync(phone.Cookie)).Should().Be(HttpStatusCode.Unauthorized, "the change must end other sign-ins");
-        (await RefreshStatusAsync(laptop.Cookie)).Should().Be(HttpStatusCode.OK, "the user stays signed in where they changed it");
+        (await RefreshStatusAsync(CookieOf(response))).Should().Be(HttpStatusCode.OK, "the user stays signed in where they changed it");
+        (await RefreshStatusAsync(laptop.Cookie)).Should().Be(HttpStatusCode.Unauthorized, "the change must replace the cookie it was made with");
         (await RefreshStatusAsync(guest.Cookie)).Should().Be(HttpStatusCode.OK, "other users are not affected");
     }
 
@@ -303,6 +304,66 @@ public sealed class RefreshTokenTests : IAsyncLifetime
         await SignInAsync("guest");
     }
 
+    [Fact]
+    public async Task UserNameThatLooksLikeAnId_DoesNotUseUpThatUsersAttempts()
+    {
+        _settings["RateLimit:AttemptsPerAccount"] = "2";
+        var ownerId = string.Empty;
+        await UseContextAsync(context => ownerId = context.Users.Single(u => u.Username == "owner").Id.ToString());
+
+        for (var i = 0; i < 2; i++)
+        {
+            await PostAsync("login", new { username = ownerId, password = _password });
+        }
+
+        await SignInAsync();
+    }
+
+    [Fact]
+    public async Task ClientAtTheGeneralLimit_DoesNotStopAnotherClient()
+    {
+        _settings["RateLimit:PermitLimit"] = "1";
+        var token = (await SignInAsync()).AccessToken;
+        using var stop = new CancellationTokenSource();
+        await GetDevicesAsync(token, "198.51.100.7");
+        var waiting = GetDevicesAsync(token, "198.51.100.7", stop.Token);
+
+        var other = GetDevicesAsync(token, Home);
+        await Task.WhenAny(other, Task.Delay(TimeSpan.FromSeconds(10)));
+
+        other.IsCompletedSuccessfully.Should().BeTrue("each client has its own allowance");
+        (await other).Should().Be(HttpStatusCode.OK);
+        waiting.IsCompleted.Should().BeFalse("this client is over its limit");
+        await stop.CancelAsync();
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("10.1.2.3", true)]
+    [InlineData("10.9.8.7", true)]
+    [InlineData("10.1.2.4", false)]
+    public async Task ForwardedHeaders_CountOnlyFromATrustedProxy(string sender, bool trusted)
+    {
+        _settings["ForwardedHeaders:TrustedProxies"] = "10.1.2.3, 10.9.0.0/16";
+        _settings["RateLimit:AttemptsPerAddress"] = "1";
+
+        var first = await PostAsync("login", new { username = "owner", password = _password }, address: sender, forwardedFor: "203.0.113.1");
+        var second = await PostAsync("login", new { username = "owner", password = _password }, address: sender, forwardedFor: "203.0.113.2");
+
+        SetCookie(first).Contains("; secure").Should().Be(trusted, "the proxy says that the client uses HTTPS");
+        second.StatusCode.Should().Be(trusted ? HttpStatusCode.OK : HttpStatusCode.TooManyRequests, "the proxy names two clients");
+    }
+
+    [Fact]
+    public void TrustedProxyThatIsNotAnAddress_StopsTheStart()
+    {
+        _settings["ForwardedHeaders:TrustedProxies"] = "proxy.example";
+
+        var start = () => Client;
+
+        start.Should().Throw<InvalidOperationException>().WithMessage("*ForwardedHeaders:TrustedProxies*proxy.example*");
+    }
+
     private Task<HttpResponseMessage> AttemptAsync(
         string action, SignIn signIn, string password, string cookie, string address, string? forwardedFor = null) => action switch
         {
@@ -319,11 +380,13 @@ public sealed class RefreshTokenTests : IAsyncLifetime
 
     private async Task<HttpStatusCode> RefreshStatusAsync(string cookie) => (await PostAsync("refresh", cookie: cookie)).StatusCode;
 
-    private async Task<HttpStatusCode> GetDevicesAsync(string? accessToken)
+    private async Task<HttpStatusCode> GetDevicesAsync(
+        string? accessToken, string address = Home, CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/device");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        return (await Client.SendAsync(request)).StatusCode;
+        request.Headers.Add(ClientAddressFilter.Header, address);
+        return (await Client.SendAsync(request, cancellationToken)).StatusCode;
     }
 
     private Task<HttpResponseMessage> PostAsync(string action, object? body = null, string? cookie = null,
@@ -336,7 +399,12 @@ public sealed class RefreshTokenTests : IAsyncLifetime
         request.Headers.Add(ClientAddressFilter.Header, address);
         if (cookie != null) request.Headers.Add("Cookie", cookie);
         if (accessToken != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        if (forwardedFor != null) request.Headers.Add("X-Forwarded-For", forwardedFor);
+        if (forwardedFor != null)
+        {
+            request.Headers.Add("X-Forwarded-For", forwardedFor);
+            request.Headers.Add("X-Forwarded-Proto", "https");
+        }
+
         return Client.SendAsync(request);
     }
 
@@ -382,7 +450,7 @@ public sealed class RefreshTokenTests : IAsyncLifetime
             builder.UseEnvironment("Testing");
             if (_provider != "InMemory")
             {
-                // The application's own setup: migrations on SQL Server, EnsureCreated on SQLite.
+                // The application's own setup, with the migrations of each provider.
                 builder.UseSetting("JwtAuthentication:SecretKey", "integration-test-signing-key-not-used-in-production");
                 builder.UseSetting("ConnectionStrings:Redis", string.Empty);
                 builder.UseSetting("Database:Provider", _provider);

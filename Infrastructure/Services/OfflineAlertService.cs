@@ -23,11 +23,18 @@ public sealed class OfflineAlertService(
     private const string AlertType = "DeviceOffline";
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
 
+    /// <summary>One failed check is fine. After more, reports may have been lost.</summary>
+    private static readonly TimeSpan LongestGap = 3 * Interval;
+
     /// <summary>
     /// While an alert waits to be acknowledged, further outages of that device add at most one a day.
-    /// An outage that began longer than this before the API started is old news.
+    /// An outage that began longer than this before the API last ran is old news.
     /// </summary>
     private static readonly TimeSpan OneDay = TimeSpan.FromDays(1);
+
+    private DateTime _lastCheck;
+    private DateTime _hearingSince;
+    private DateTime? _oldestOutage;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -38,7 +45,7 @@ public sealed class OfflineAlertService(
             {
                 await RaiseAlertsAsync(startedAt, stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
                 logger.LogError(ex, "Looking for devices that went offline failed");
             }
@@ -52,17 +59,15 @@ public sealed class OfflineAlertService(
         // Read the time before the devices: a report that arrives during the check is then newer than the alert.
         var now = clock.GetUtcNow().UtcDateTime;
         var lastAllowedReport = now - connectivity.MaxSilence;
-        if (lastAllowedReport < startedAt)
-        {
-            // Nobody could report while the API was down.
-            return;
-        }
-
-        var oldestOutage = startedAt - OneDay;
         var aDayAgo = now - OneDay;
         using var scope = scopes.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
         var alerts = scope.ServiceProvider.GetRequiredService<DeviceAlerts>();
+
+        // The newest report from before the start shows when the API last ran.
+        var oldestOutage = _oldestOutage ??= (await context.SmartDevices
+            .Where(device => device.IsCurrentlyOnline && device.LastCommunicationTime <= startedAt)
+            .MaxAsync(device => (DateTime?)device.LastCommunicationTime, cancellationToken) ?? startedAt) - OneDay;
 
         var quietDevices = await context.SmartDevices.AsNoTracking()
             // The stored IsCurrentlyOnline means that the device has reported at some point.
@@ -75,11 +80,24 @@ public sealed class OfflineAlertService(
             .OrderBy(device => device.Id)
             .ToListAsync(cancellationToken);
 
+        if ((now - _lastCheck).Duration() > LongestGap)
+        {
+            // The API just started, the host slept, the clock was changed or the database was away.
+            // Devices could not report meanwhile, so they get the full time again.
+            _hearingSince = now;
+        }
+
+        _lastCheck = now;
+        if (lastAllowedReport < _hearingSince)
+        {
+            return;
+        }
+
         foreach (var device in quietDevices)
         {
             var message = string.Create(CultureInfo.InvariantCulture,
                 $"{device.DeviceFriendlyName} has not reported since {device.LastCommunicationTime:yyyy-MM-dd HH:mm} UTC.");
-            await alerts.RaiseAsync(device, AlertType, AlertSeverity.Warning, message, cancellationToken);
+            await alerts.RaiseAsync(device, AlertType, AlertSeverity.Warning, message, now, cancellationToken);
         }
     }
 }

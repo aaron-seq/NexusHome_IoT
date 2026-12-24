@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
 using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.DTOs;
 using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
@@ -26,7 +27,7 @@ namespace NexusHome.IoT.Tests.Unit.Services;
 public class AutomationRuleEngineTests : IDisposable
 {
     private readonly Mock<ILogger<AutomationRuleEngine>> _mockLogger;
-    private readonly Mock<NexusHome.IoT.AI.IPredictiveMaintenanceService> _mockPredictionService;
+    private readonly Mock<IPredictiveMaintenanceService> _mockPredictionService;
     private readonly ServiceProvider _serviceProvider;
     private readonly SmartHomeDbContext _dbContext;
 
@@ -34,13 +35,15 @@ public class AutomationRuleEngineTests : IDisposable
     {
         _mockLogger = new Mock<ILogger<AutomationRuleEngine>>();
 
-        // Setup in-memory database
+        // Setup in-memory database. The options callback runs once per scope, so
+        // the name is fixed here for the engine to see the rules a test stores.
+        var databaseName = $"AutomationTestDb_{Guid.NewGuid()}";
         var serviceCollection = new ServiceCollection();
         serviceCollection.AddDbContext<SmartHomeDbContext>(options =>
-            options.UseInMemoryDatabase($"AutomationTestDb_{Guid.NewGuid()}"));
+            options.UseInMemoryDatabase(databaseName));
 
-        // The engine resolves the ML prediction service per evaluation scope.
-        _mockPredictionService = new Mock<NexusHome.IoT.AI.IPredictiveMaintenanceService>();
+        // The engine resolves the prediction service per evaluation scope.
+        _mockPredictionService = new Mock<IPredictiveMaintenanceService>();
         serviceCollection.AddSingleton(_mockPredictionService.Object);
 
         _serviceProvider = serviceCollection.BuildServiceProvider();
@@ -143,6 +146,42 @@ public class AutomationRuleEngineTests : IDisposable
             Times.Never);
     }
 
+    [Theory]
+    [InlineData(0.8, true)]
+    [InlineData(0.79, false)]
+    [Trait("Category", "Unit")]
+    [Trait("Component", "AutomationRuleEngine")]
+    public async Task EvaluateRulesAsync_PredictionRule_ExecutesFromItsThresholdUp(double probability, bool executes)
+    {
+        // Arrange
+        _mockPredictionService
+            .Setup(s => s.PredictMaintenanceNeedAsync(42))
+            .ReturnsAsync(new MaintenancePrediction { DeviceId = 42, FailureProbability = probability });
+        _dbContext.AutomationRules.Add(new IntelligentAutomationRule
+        {
+            Name = "Prediction rule",
+            IsEnabled = true,
+            TriggerType = "PredictionConfidence",
+            TriggerSource = "42",
+            TriggerValue = "80"
+        });
+        await _dbContext.SaveChangesAsync();
+
+        // Act
+        await CreateEngine().EvaluateRulesAsync();
+
+        // Assert
+        _mockPredictionService.Verify(s => s.PredictMaintenanceNeedAsync(42), Times.Once);
+        _mockLogger.Verify(
+            l => l.Log(
+                LogLevel.Information,
+                It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("Executing rule")),
+                It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Exactly(executes ? 1 : 0));
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     [Trait("Component", "AutomationRuleEngine")]
@@ -179,7 +218,7 @@ public class AutomationRuleEngineTests : IDisposable
 
     #region ExecuteRuleAsync Tests
 
-    [Fact(Skip = "Asserts behaviour the service under test does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
+    [Fact]
     [Trait("Category", "Unit")]
     [Trait("Component", "AutomationRuleEngine")]
     public async Task ExecuteRuleAsync_WithValidRuleId_ShouldExecuteRule()

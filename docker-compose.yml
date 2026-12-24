@@ -27,6 +27,9 @@ services:
       - InitialAdmin__Email=${InitialAdmin__Email:-}
       - InitialAdmin__Password=${InitialAdmin__Password:-}
       - WeatherApi__ApiKey=${WEATHER_API_KEY:-}
+      # The gateway below. The port above is published only on this computer, so only
+      # programs on it, such as a reverse proxy, reach the API from that address.
+      - ForwardedHeaders__TrustedProxies=${ForwardedHeaders__TrustedProxies-172.30.37.1}
     depends_on:
       sqlserver:
         condition: service_healthy
@@ -137,3 +140,8 @@ volumes:
 networks:
   nexushome-net:
     driver: bridge
+    # Fixed, so that the API can recognise a reverse proxy on this computer.
+    ipam:
+      config:
+        - subnet: 172.30.37.0/24
+          gateway: 172.30.37.1

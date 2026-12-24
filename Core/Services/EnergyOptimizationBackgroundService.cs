@@ -1,9 +1,10 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Core.DTOs;
+using NexusHome.IoT.Infrastructure.Configuration;
 
 namespace NexusHome.IoT.Core.Services;
 
@@ -11,26 +12,35 @@ public class EnergyOptimizationBackgroundService : BackgroundService
 {
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<EnergyOptimizationBackgroundService> _logger;
-    private readonly IConfiguration _configuration;
+    private readonly EnergyOptimizationSettings _settings;
+    private readonly TimeProvider _timeProvider;
 
     public EnergyOptimizationBackgroundService(
         IServiceProvider serviceProvider,
         ILogger<EnergyOptimizationBackgroundService> logger,
-        IConfiguration configuration)
+        IOptions<EnergyOptimizationSettings> settings,
+        TimeProvider timeProvider)
     {
         _serviceProvider = serviceProvider;
         _logger = logger;
-        _configuration = configuration;
+        _settings = settings.Value;
+        _timeProvider = timeProvider;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var intervalMinutes = _configuration.GetValue<int>("EnergyManagement:OptimizationIntervalMinutes", 15);
-        var interval = TimeSpan.FromMinutes(intervalMinutes);
+        if (!_settings.EnableAutomaticOptimization)
+        {
+            _logger.LogInformation("Energy Optimization Service is disabled by EnergyOptimization:EnableAutomaticOptimization");
+            return;
+        }
+
+        var interval = TimeSpan.FromMinutes(_settings.OptimizationIntervalMinutes);
+        using var timer = new PeriodicTimer(interval, _timeProvider);
 
         _logger.LogInformation("Energy Optimization Service started with interval: {Interval}", interval);
 
-        while (!stoppingToken.IsCancellationRequested)
+        do
         {
             try
             {
@@ -70,9 +80,8 @@ public class EnergyOptimizationBackgroundService : BackgroundService
             {
                 _logger.LogError(ex, "Error in energy optimization background service");
             }
-
-            await Task.Delay(interval, stoppingToken);
         }
+        while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
     private OptimizationPlan ConvertStrategyToPlan(OptimizationStrategy strategy)

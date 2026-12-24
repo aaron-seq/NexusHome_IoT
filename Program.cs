@@ -1,15 +1,20 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using NexusHome.IoT.API.Controllers;
 using NexusHome.IoT.API.Middleware;
 using NexusHome.IoT.Application.Hubs;
 using NexusHome.IoT.Core.Services;
@@ -99,19 +104,23 @@ builder.Services.AddSingleton(services => new DeviceConnectivity(
 var databaseProvider = builder.Configuration.GetValue("Database:Provider", "SqlServer")!;
 var defaultConnection = builder.Configuration.GetConnectionString("DefaultConnection");
 
-builder.Services.AddDbContext<SmartHomeDbContext>(options =>
+// Read for each new context, so the start can still make it read-only.
+var sqlite = new SqliteConnectionStringBuilder();
+
+switch (databaseProvider.ToLowerInvariant())
 {
-    switch (databaseProvider.ToLowerInvariant())
-    {
-        case "inmemory":
-            options.UseInMemoryDatabase("NexusHomeIoT");
-            break;
+    case "inmemory":
+        builder.Services.AddDbContext<SmartHomeDbContext>(options => options.UseInMemoryDatabase("NexusHomeIoT"));
+        break;
 
-        case "sqlite":
-            options.UseSqlite(defaultConnection ?? "Data Source=nexushome.db");
-            break;
+    case "sqlite":
+        sqlite.ConnectionString = defaultConnection ?? "Data Source=nexushome.db";
+        builder.Services.AddDbContext<SmartHomeDbContext, SqliteSmartHomeDbContext>(options =>
+            options.UseSqlite(sqlite.ConnectionString));
+        break;
 
-        default:
+    default:
+        builder.Services.AddDbContext<SmartHomeDbContext>(options =>
             options.UseSqlServer(defaultConnection, sqlOptions =>
             {
                 // Transient faults are expected when the database container is
@@ -121,10 +130,9 @@ builder.Services.AddDbContext<SmartHomeDbContext>(options =>
                     maxRetryDelay: TimeSpan.FromSeconds(30),
                     errorNumbersToAdd: null);
                 sqlOptions.CommandTimeout(120);
-            });
-            break;
-    }
-});
+            }));
+        break;
+}
 
 // ---------------------------------------------------------------------------
 // Authentication & authorization
@@ -161,7 +169,46 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 }
 
                 return Task.CompletedTask;
-            }
+            },
+
+            // The database decides on every request, so signing out, a new password, another role and
+            // a disabled account count at once, and not when the access token expires.
+            OnTokenValidated = async context =>
+            {
+                var identity = (ClaimsIdentity)context.Principal!.Identity!;
+                var session = Guid.TryParse(identity.FindFirst(AuthController.SessionClaim)?.Value, out var sessionId)
+                    ? await context.HttpContext.RequestServices.GetRequiredService<SmartHomeDbContext>()
+                        .UserSessions.AsNoTracking().Include(s => s.User).SingleOrDefaultAsync(s => s.Id == sessionId)
+                    : null;
+                if (session is not { User.IsActive: true } || session.PasswordStamp != session.User.PasswordStamp)
+                {
+                    context.Fail("This sign-in has ended.");
+                    return;
+                }
+
+                foreach (var role in identity.FindAll(ClaimTypes.Role).ToList())
+                {
+                    identity.RemoveClaim(role);
+                }
+
+                // Every policy asks for a role. Without one, only changing the password is left.
+                if (!session.User.MustChangePassword)
+                {
+                    identity.AddClaim(new Claim(ClaimTypes.Role, session.User.Role));
+                }
+            },
+
+            OnForbidden = context => context.Response.WriteAsJsonAsync(
+                new ProblemDetails
+                {
+                    Status = StatusCodes.Status403Forbidden,
+                    Title = "Not allowed",
+                    Detail = context.HttpContext.User.HasClaim(claim => claim.Type == ClaimTypes.Role)
+                        ? "Your account may not do this."
+                        : "Your password is temporary. Choose your own first, with POST /api/v1/Auth/change-password."
+                },
+                options: null,
+                contentType: "application/problem+json")
         };
     });
 
@@ -169,8 +216,6 @@ builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdminAccess", policy => policy.RequireRole("Administrator"));
     options.AddPolicy("UserAccess", policy => policy.RequireRole("User", "Administrator"));
-    options.AddPolicy("DeviceAccess", policy => policy.RequireRole("Device", "User", "Administrator"));
-    options.AddPolicy("TechnicianAccess", policy => policy.RequireRole("Technician", "Administrator"));
 
     // Applies to every endpoint without its own attribute, so forgetting one
     // leaves the endpoint closed. Login and the health probes opt out.
@@ -201,8 +246,10 @@ builder.Services.AddCors(options =>
 // would take the whole process down whenever Redis is briefly unavailable.
 // ---------------------------------------------------------------------------
 var redisConnectionString = builder.Configuration.GetConnectionString("Redis");
+builder.Services.AddSingleton<AccountConnections>();
 var signalRBuilder = builder.Services.AddSignalR(options =>
 {
+    options.AddFilter<AccountConnections>();
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();
     options.KeepAliveInterval = TimeSpan.FromSeconds(15);
     options.ClientTimeoutInterval = TimeSpan.FromSeconds(30);
@@ -239,6 +286,13 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.DefaultIgnoreCondition =
             System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull;
     });
+builder.Services.Configure<ProblemDetailsOptions>(options => options.CustomizeProblemDetails = context =>
+{
+    if (context.ProblemDetails is HttpValidationProblemDetails)
+    {
+        context.ProblemDetails.Title = "Validation failed";
+    }
+});
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
@@ -275,16 +329,18 @@ builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-    options.AddFixedWindowLimiter("StandardApiLimiter", limiterOptions =>
-    {
-        limiterOptions.PermitLimit = builder.Configuration.GetValue("RateLimit:PermitLimit", 1000);
-        limiterOptions.Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimit:WindowSeconds", 60));
-        limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        limiterOptions.QueueLimit = 100;
-    });
+    // Each client address has its own allowance, so nobody can use up someone else's.
+    options.AddPolicy("StandardApiLimiter", http => RateLimitPartition.GetFixedWindowLimiter(
+        ClientNetwork(http.Connection.RemoteIpAddress),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("RateLimit:PermitLimit", 1000),
+            Window = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimit:WindowSeconds", 60)),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 100
+        }));
 
-    // For signing in, refreshing and changing a password. Each client address has
-    // its own allowance for each of them, so nobody can use up someone else's.
+    // For signing in, refreshing and changing a password, each counted separately.
     options.AddPolicy("AttemptLimiter", http => RateLimitPartition.GetFixedWindowLimiter(
         (ClientNetwork(http.Connection.RemoteIpAddress), http.GetEndpoint()?.DisplayName),
         _ => new FixedWindowRateLimiterOptions
@@ -308,7 +364,8 @@ builder.Services.AddSingleton(_ => PartitionedRateLimiter.Create<string, string>
 // Health checks
 // ---------------------------------------------------------------------------
 builder.Services.AddHealthChecks()
-    .AddDbContextCheck<SmartHomeDbContext>("database");
+    .AddDbContextCheck<SmartHomeDbContext>("database", customTestQuery: async (context, cancellationToken) =>
+        !context.Database.IsRelational() || !(await context.Database.GetPendingMigrationsAsync(cancellationToken)).Any());
 
 // ---------------------------------------------------------------------------
 // Application services
@@ -321,12 +378,6 @@ builder.Services.AddScoped<IEnergyOptimizationService, EnergyOptimizationService
 builder.Services.AddScoped<IMatterService, MatterService>();
 builder.Services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
 builder.Services.AddScoped<DeviceAlerts>();
-
-// The ML-backed anomaly detection stack is a separate contract from
-// Core.Services.IPredictiveMaintenanceService and is resolved by the
-// automation rule engine at evaluation time.
-builder.Services.AddSingleton<Microsoft.ML.MLContext>(_ => new Microsoft.ML.MLContext(seed: 0));
-builder.Services.AddScoped<NexusHome.IoT.AI.IPredictiveMaintenanceService, NexusHome.IoT.AI.PredictiveMaintenanceService>();
 
 builder.Services.AddSingleton<IMqttClientService, EnhancedMqttClientService>();
 builder.Services.AddHttpClient<IWeatherDataProvider, OpenWeatherMapProvider>(client =>
@@ -347,13 +398,22 @@ builder.Services.AddScoped<MatterDeviceAdapter>();
 builder.Services.AddScoped<MqttDeviceAdapter>();
 builder.Services.AddScoped<BleSimulationService>();
 
-builder.Services.AddHostedService<DeviceDataCollectionService>();
+// Invents readings for the demo devices, so it must never run next to real ones.
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddHostedService<DeviceDataCollectionService>();
+}
+
 builder.Services.AddHostedService<EnergyMonitoringBackgroundService>();
 builder.Services.AddHostedService<OfflineAlertService>();
 builder.Services.AddHostedService<MaintenanceSchedulingService>();
 builder.Services.AddHostedService<AutomationRuleProcessorService>();
+builder.Services.AddOptions<EnergyOptimizationSettings>()
+    .BindConfiguration("EnergyOptimization")
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHostedService<EnergyOptimizationBackgroundService>();
-builder.Services.AddHostedService<PredictiveMaintenanceBackgroundService>();
 builder.Services.AddHostedService<MqttConnectionService>();
 
 var app = builder.Build();
@@ -381,10 +441,29 @@ else
 
 // Must run before authentication so the scheme and client IP reflect the
 // original request when running behind a reverse proxy or load balancer.
-app.UseForwardedHeaders(new ForwardedHeadersOptions
+// Loopback is always trusted. Anyone else could claim to be any client.
+var forwardedHeaders = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
-});
+};
+const string TrustedProxiesPath = "ForwardedHeaders:TrustedProxies";
+foreach (var proxy in CorsOrigins.Resolve(builder.Configuration, TrustedProxiesPath, []))
+{
+    if (IPAddress.TryParse(proxy, out var address))
+    {
+        forwardedHeaders.KnownProxies.Add(address);
+    }
+    else if (Microsoft.AspNetCore.HttpOverrides.IPNetwork.TryParse(proxy, out var network))
+    {
+        forwardedHeaders.KnownNetworks.Add(network);
+    }
+    else
+    {
+        throw new InvalidOperationException($"{TrustedProxiesPath} must list IP addresses or networks such as 10.0.0.0/24, not '{proxy}'.");
+    }
+}
+
+app.UseForwardedHeaders(forwardedHeaders);
 
 app.UseMiddleware<ErrorHandlingMiddleware>();
 app.UseMiddleware<RequestLoggingMiddleware>();
@@ -451,7 +530,11 @@ app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthC
 }).AllowAnonymous();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 
-await InitializeDatabaseAsync(app);
+if (!await InitializeDatabaseAsync(app))
+{
+    // Requests and background services must not write to a SQLite file that is not upgraded.
+    sqlite.Mode = SqliteOpenMode.ReadOnly;
+}
 
 await app.RunAsync();
 
@@ -466,33 +549,41 @@ static string ClientNetwork(IPAddress? address)
     return address?.MapToIPv4().ToString() ?? "unknown";
 }
 
-static async Task InitializeDatabaseAsync(WebApplication app)
+// Tells whether the database has the schema of this version.
+static async Task<bool> InitializeDatabaseAsync(WebApplication app)
 {
     using var scope = app.Services.CreateScope();
     var services = scope.ServiceProvider;
     var logger = services.GetRequiredService<ILogger<Program>>();
+    var hasSchema = false;
 
     try
     {
         var context = services.GetRequiredService<SmartHomeDbContext>();
 
-        // Migrations are authored against SQL Server, so the generated SQL is
-        // provider-specific. The SQLite and InMemory development providers
-        // create their schema from the model instead.
-        var isSqlServer = context.Database.ProviderName == "Microsoft.EntityFrameworkCore.SqlServer";
-
-        if (isSqlServer && context.Database.GetMigrations().Any())
+        if (context.Database.IsRelational())
         {
+            var requestTimeout = context.Database.GetCommandTimeout();
+            if (context.Database.IsSqlite())
+            {
+                await SqliteUpgrade.PrepareAsync(context, logger);
+            }
+            else
+            {
+                // Changing a column rewrites its table, which can take longer than a request may.
+                context.Database.SetCommandTimeout(TimeSpan.FromHours(1));
+            }
+
             await context.Database.MigrateAsync();
-            logger.LogInformation("Applied database migrations");
+            context.Database.SetCommandTimeout(requestTimeout);
+            logger.LogInformation("Applied database migrations ({Provider})", context.Database.ProviderName);
         }
         else
         {
             await context.Database.EnsureCreatedAsync();
-            logger.LogInformation("Created database schema from the model ({Provider})",
-                context.Database.ProviderName);
         }
 
+        hasSchema = true;
         await DatabaseSeeder.SeedAsync(context, services, logger, app.Environment);
         logger.LogInformation("Database initialization completed");
     }
@@ -500,8 +591,10 @@ static async Task InitializeDatabaseAsync(WebApplication app)
     {
         // A database that is not reachable yet should not prevent the API from
         // serving liveness probes while the orchestrator retries dependencies.
-        logger.LogError(exception, "Database initialization failed");
+        logger.LogError(exception, "Database initialization failed: {Reason}", exception.Message);
     }
+
+    return hasSchema;
 }
 
 /// <summary>

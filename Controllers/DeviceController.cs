@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services;
+using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Application.DTOs;
 
@@ -18,12 +19,18 @@ namespace NexusHome.IoT.Controllers;
 public class DeviceController : ControllerBase
 {
     private readonly SmartHomeDbContext _context;
+    private readonly ISmartDeviceManager _deviceManager;
     private readonly DeviceConnectivity _connectivity;
     private readonly ILogger<DeviceController> _logger;
 
-    public DeviceController(SmartHomeDbContext context, DeviceConnectivity connectivity, ILogger<DeviceController> logger)
+    public DeviceController(
+        SmartHomeDbContext context,
+        ISmartDeviceManager deviceManager,
+        DeviceConnectivity connectivity,
+        ILogger<DeviceController> logger)
     {
         _context = context;
+        _deviceManager = deviceManager;
         _connectivity = connectivity;
         _logger = logger;
     }
@@ -41,6 +48,7 @@ public class DeviceController : ControllerBase
         {
             var devices = await _context.SmartDevices
                 .AsNoTracking()
+                .Where(d => d.IsActive)
                 .ToListAsync();
 
             _logger.LogInformation("Retrieved {Count} devices", devices.Count);
@@ -69,7 +77,7 @@ public class DeviceController : ControllerBase
         {
             var device = await _context.SmartDevices
                 .AsNoTracking()
-                .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == deviceId);
+                .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == deviceId && d.IsActive);
 
             if (device == null)
             {
@@ -94,7 +102,7 @@ public class DeviceController : ControllerBase
         Type = device.DeviceType.ToString(),
         Location = device.PhysicalLocation,
         IsOnline = _connectivity.IsOnline(device),
-        IsActive = device.IsActive,
+        IsActive = device.IsSwitchedOn,
         PowerConsumption = device.CurrentPowerConsumption,
         Manufacturer = device.ManufacturerName,
         Model = device.ModelNumber,
@@ -103,37 +111,40 @@ public class DeviceController : ControllerBase
     };
 
     /// <summary>
-    /// Toggle device state (on/off)
+    /// Tell a device to switch on, or off if it is on
     /// </summary>
     /// <param name="deviceId">Unique device identifier</param>
-    /// <returns>Success message</returns>
-    /// <response code="200">Device toggled successfully</response>
+    /// <returns>The state the device was told to take in <c>isActive</c>, not a confirmation from it</returns>
+    /// <response code="200">Command sent</response>
     /// <response code="404">Device not found</response>
+    /// <response code="503">Command not sent; nothing was changed</response>
     [HttpPost("{deviceId}/toggle")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> ToggleDevice(string deviceId)
     {
         try
         {
-            var device = await _context.SmartDevices
-                .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == deviceId);
+            var device = await _deviceManager.GetDeviceByIdAsync(deviceId);
 
             if (device == null)
             {
                 return NotFound(new { error = $"Device {deviceId} not found" });
             }
 
-            device.IsActive = !device.IsActive;
+            var isOn = await _deviceManager.ToggleDeviceAsync(device.Id);
 
-            await _context.SaveChangesAsync();
-
-            _logger.LogInformation("Device {DeviceId} toggled to {State}", deviceId, device.IsActive ? "ON" : "OFF");
+            if (isOn == null)
+            {
+                return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                    new { error = "The MQTT broker is not reachable. The device was not toggled; try again once it is." });
+            }
 
             return Ok(new 
             { 
-                message = $"Device {deviceId} toggled successfully",
-                isActive = device.IsActive,
+                message = $"Device {deviceId} was told to switch {(isOn.Value ? "on" : "off")}",
+                isActive = isOn.Value,
                 deviceId = deviceId
             });
         }
@@ -147,13 +158,20 @@ public class DeviceController : ControllerBase
     /// <summary>
     /// Submit device telemetry data
     /// </summary>
+    /// <remarks>
+    /// <c>powerConsumption</c> only updates the current power. Energy and cost are recorded from
+    /// <c>interval</c>: average watts from a start to an end. Sending the same interval again is safe,
+    /// and intervals may arrive late or leave gaps.
+    /// </remarks>
     /// <param name="request">Telemetry data</param>
     /// <returns>Acceptance confirmation</returns>
-    /// <response code="202">Telemetry accepted for processing</response>
+    /// <response code="202">Telemetry stored, now or by an earlier identical request</response>
     /// <response code="400">Invalid telemetry data</response>
+    /// <response code="409">The interval overlaps a different one of this device; nothing was changed</response>
     [HttpPost("telemetry")]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> SubmitTelemetry([FromBody] DeviceTelemetryRequest request)
     {
         if (!ModelState.IsValid)
@@ -163,33 +181,17 @@ public class DeviceController : ControllerBase
 
         try
         {
-            var device = await _context.SmartDevices
-                .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == request.DeviceId);
+            var saved = await _deviceManager.SaveTelemetryAsync(request);
 
-            if (device == null)
+            if (saved == null)
             {
                 return BadRequest(new { error = $"Device {request.DeviceId} not found" });
             }
 
-            // Update device status
-            _connectivity.RecordReport(device);
-            device.CurrentPowerConsumption = request.PowerConsumption ?? device.CurrentPowerConsumption;
-
-            // Create energy consumption record
-            var energyRecord = new DeviceEnergyConsumption
+            if (saved == false)
             {
-                SmartHomeDeviceId = device.Id,
-                PowerConsumptionKilowattHours = (request.PowerConsumption ?? 0) / 1000m,
-                VoltageReading = request.Voltage ?? 220m,
-                CurrentReading = request.Current ?? 0m,
-                FrequencyReading = request.Frequency ?? 50m,
-                PowerFactorReading = request.PowerFactor ?? 0.95m,
-                MeasurementTimestamp = DateTime.UtcNow,
-                CostEstimate = ((request.PowerConsumption ?? 0) / 1000m) * 0.12m
-            };
-
-            _context.EnergyConsumptions.Add(energyRecord);
-            await _context.SaveChangesAsync();
+                return Conflict(new { error = "The interval overlaps a different one of this device" });
+            }
 
             _logger.LogInformation("Telemetry received from device {DeviceId}", request.DeviceId);
 
@@ -242,6 +244,8 @@ public class DeviceController : ControllerBase
                 .Select(e => new EnergyConsumptionDto
                 {
                     Timestamp = e.MeasurementTimestamp,
+                    IntervalEnd = e.IntervalEnd,
+                    IsLegacy = e.IntervalEnd == null,
                     PowerConsumptionKwh = e.PowerConsumptionKilowattHours,
                     Voltage = e.VoltageReading,
                     Current = e.CurrentReading,

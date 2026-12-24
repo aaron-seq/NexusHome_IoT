@@ -43,9 +43,13 @@ public sealed class EnergyCostReportTests : IDisposable
         });
         registered.StatusCode.Should().Be(HttpStatusCode.Created);
 
-        foreach (var powerConsumption in watts)
+        var start = DateTime.UtcNow.Date.AddDays(-1);
+        foreach (var averageWatts in watts)
         {
-            var sent = await client.PostAsJsonAsync("/api/Device/telemetry", new { deviceId = DeviceId, powerConsumption });
+            // One hour each, because power without a period says nothing about energy.
+            var sent = await client.PostAsJsonAsync("/api/Device/telemetry",
+                new { deviceId = DeviceId, interval = new { start, end = start.AddHours(1), averageWatts } });
+            start = start.AddHours(1);
             sent.StatusCode.Should().Be(HttpStatusCode.Accepted);
         }
 

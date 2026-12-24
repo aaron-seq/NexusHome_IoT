@@ -11,13 +11,16 @@ The API reads [appsettings.json](appsettings.json), environment-specific overrid
 | `Database__Provider` | `SqlServer`, `Sqlite`, or `InMemory`; Development selects SQLite. |
 | `ConnectionStrings__DefaultConnection` | Provider-specific database connection string. Use `localhost` for host SQL Server and `sqlserver` inside Compose. |
 | `ConnectionStrings__Redis` | Optional Redis connection for device shadows and the SignalR backplane. Empty means local SignalR and disabled shadow persistence. |
-| `JwtAuthentication__SecretKey`, `Issuer`, `Audience`, `ExpirationMinutes`, `RefreshTokenExpirationDays` | Prefix each key with `JwtAuthentication__`. Supply a private signing key of at least 32 characters outside Development; examples from this repository are refused. Without one, Development uses a random key, so sign in or refresh again after a restart. Access tokens last 15 minutes, or 60 in Development. A sign-in ends after 7 days without a refresh. |
-| `RateLimit__AttemptsPerAddress`, `AttemptsPerAccount` | Prefix each key with `RateLimit__`. How often per minute one client address (10) and all clients together for one account (30) may each sign in, refresh and change a password. The API reads `X-Forwarded-For` only from a proxy on the same machine; clients behind any other proxy count as one address. |
+| `JwtAuthentication__SecretKey`, `Issuer`, `Audience`, `ExpirationMinutes`, `RefreshTokenExpirationDays` | Prefix each key with `JwtAuthentication__`. Supply a private signing key of at least 32 characters outside Development; examples from this repository are refused. Without one, Development uses a random key, so sign in or refresh again after a restart. Access tokens last 15 minutes, or 60 in Development. A sign-in ends after 7 days without a refresh; each refresh starts the 7 days again, and there is no other limit. |
+| `RateLimit__AttemptsPerAddress`, `AttemptsPerAccount` | Prefix each key with `RateLimit__`. How often per minute one client address (10) and all clients together for one account (30) may each sign in, refresh and change a password. Clients behind a proxy that is not trusted (see the next row) count as one address. |
+| `RateLimit__PermitLimit`, `WindowSeconds` | All other API requests: 1,000 per 60 seconds for each client address. |
+| `ForwardedHeaders__TrustedProxies` | Comma-separated IP addresses or networks (`10.0.0.0/24`) of the reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` headers the API believes. Empty means only a proxy on the same machine; Compose also trusts its [network gateway](#dependency-services-and-containers). List only proxies, because whoever is listed can claim any client address. |
 | `InitialAdmin__Password`, `Username`, `Email` | Prefix each key with `InitialAdmin__`. Creates the [first administrator](#first-administrator) while no user accounts exist. |
 | `MqttBroker__Host`, `Port`, `Username`, `Password`, `UseTls` | Prefix each key with `MqttBroker__`; match the broker's authentication and transport. With `UseTls`, the computer or container that runs the API must trust the broker's certificate, which is not checked for revocation; TLS brokers usually listen on 8883. |
-| `DeviceConfiguration__MaxOfflineTimeMinutes` | Whole minutes, at least 1 (default 5). A device is online while its last report is at most this old, including one stamped slightly in the future; until its first report it is offline. Use at least twice the interval at which your devices report. Read at startup, and then applies to existing devices too. In Development, simulated readings count as reports, so a device that has reported once stays online. |
+| `DeviceConfiguration__MaxOfflineTimeMinutes` | Whole minutes, at least 1 (default 5). A device is online while its last report is at most this old, including one stamped slightly in the future; until its first report it is offline. Use at least twice the interval at which your devices report. Read at startup, and then applies to existing devices too. In Development, simulated readings keep the demo devices online; a device that you register follows its own reports. |
 | `Cors__AllowedOrigins` | Allowed browser origins; comma-separated values or indexed configuration entries. See [CorsOrigins](Infrastructure/Configuration/CorsOrigins.cs). |
 | `WeatherApi__ApiKey`, `BaseUrl`, `Location`, `Units` | Prefix each key with `WeatherApi__`. The current [weather provider](Infrastructure/Services/OpenWeatherMapProvider.cs) returns fixed sample data. |
+| `EnergyOptimization__EnableAutomaticOptimization`, `OptimizationIntervalMinutes` | Prefix each key with `EnergyOptimization__`. `false` stops the scheduled optimization worker, including its database queries. The interval is 1 to 1440 minutes, 5 by default; the API does not start with another value. `EnergyManagement__OptimizationIntervalMinutes`, which earlier versions read, is no longer used. The strategies are placeholders, so the worker changes nothing yet. |
 
 For a disposable local API session with no database file:
 
@@ -35,7 +38,7 @@ Open [Swagger](http://localhost:5000/swagger), [liveness](http://localhost:5000/
 
 Login with `POST /api/v1/Auth/login` and a JSON body containing `username` and `password`. Add the returned token to Swagger's authorization field or send `Authorization: Bearer <token>`. The [login handler](API/Controllers/AuthController.cs) verifies BCrypt hashes. See the [route table](docs/ARCHITECTURE.md#http-and-real-time-contracts) for the two API route families.
 
-Login also sets the cookie `nexushome-refresh`, which scripts cannot read. Before the access token expires, send `POST /api/v1/Auth/refresh` without a body to get a new access token and a new cookie; `POST /api/v1/Auth/logout` ends the sign-in. Each cookie works once, and using an old one ends the sign-in, so browser tabs must take turns. The cookie is sent only to paths spelled exactly `/api/v1/Auth`. Only a client served from the API's own origin is supported for refreshing. With curl, use the same file for `--cookie` and `--cookie-jar`.
+Login also sets the cookie `nexushome-refresh`, which scripts cannot read. Before the access token expires, send `POST /api/v1/Auth/refresh` without a body to get a new access token and a new cookie; `POST /api/v1/Auth/logout` ends the sign-in. Each cookie works once, and using an old one ends the sign-in, so browser tabs must take turns. If the answer to a refresh is lost, for example because the connection drops, the browser still holds the old cookie and you have to sign in again. The cookie is sent only to paths spelled exactly `/api/v1/Auth`. Only a client served from the API's own origin is supported for refreshing. With curl, use the same file for `--cookie` and `--cookie-jar`.
 
 ### First administrator
 
@@ -47,24 +50,75 @@ Outside Development no account and no demo data are created for you. On the firs
 | `InitialAdmin__Username` | `admin` |
 | `InitialAdmin__Email` | `admin@nexushome.local` |
 
-The API creates one `Administrator` and never logs the password. The settings are read only while the `Users` table is empty, so later restarts ignore them; remove `InitialAdmin__Password` once you have signed in. There is no endpoint yet for adding more users.
+The API creates one `Administrator` and never logs the password. The settings are read only while the `Users` table is empty, so later restarts ignore them; remove `InitialAdmin__Password` once you have signed in.
 
-To change your own password, send `currentPassword` and `newPassword` to `POST /api/v1/Auth/change-password` with your token. The new password needs at least 12 characters and at most 72 bytes. The change ends your other sign-ins: they cannot refresh, and an access token they already hold stops working within 15 minutes (60 in Development).
+To change your own password, send `currentPassword` and `newPassword` to `POST /api/v1/Auth/change-password` with your token. The new password needs at least 12 characters and at most 72 bytes. The change renews your own refresh cookie and ends your other sign-ins at once.
+
+### Household accounts
+
+Administrators manage accounts at `/api/v1/Accounts`:
+
+| Request | Body | Result |
+| --- | --- | --- |
+| `GET` | | All accounts, by user name |
+| `POST` | `{"username": "anna", "temporaryPassword": "...", "role": "User"}` | Adds an account. Without `role` it is a `User` |
+| `PATCH /{id}` | `{"isActive": false}`, `{"role": "Administrator"}` or both | Disables or enables an account, or changes its role |
+
+- A user name has 1 to 50 letters (a to z), digits or `.` `_` `-`. Names that differ only in case count as the same.
+- Whoever signs in with the temporary password, which follows the same rules as any other, gets `"mustChangePassword": true`. Until they choose their own with `change-password`, every other request gets 403.
+- A `User` sees everything, switches devices with `toggle` and may send telemetry. Adding, editing and deleting devices, sending other commands, changing rules and managing accounts need an `Administrator`.
+- Disabling an account ends its sign-ins and live connections at once. A new role counts from the next request.
+- The last active administrator cannot be disabled or become a `User`. An administrator who still has a temporary password does not count.
+- Accounts cannot be deleted, and nobody can reset a password. Someone who forgets theirs needs a new account.
 
 ## Database provisioning
 
-[Program.cs](Program.cs) initializes the database before starting the listener: SQL Server applies the checked-in [migrations](Infrastructure/Data/Migrations), while SQLite and InMemory call `EnsureCreated`. [DatabaseSeeder](Infrastructure/Data/DatabaseSeeder.cs) inserts demo entities and the demo administrator only in Development. Initialization errors are logged; check readiness as well as liveness.
+[Program.cs](Program.cs) brings the database up to date before starting the listener: SQL Server applies [these migrations](Infrastructure/Data/Migrations) and SQLite [its own](Infrastructure/Data/SqliteMigrations) ([why](docs/adr/ADR-003-sqlite-migrations.md)). InMemory starts empty each time. [DatabaseSeeder](Infrastructure/Data/DatabaseSeeder.cs) inserts demo entities and the demo administrator only in Development.
 
-`EnsureCreated` does not upgrade an existing SQLite schema. Review a provider-specific upgrade/backup plan before changing persisted models ([#40](https://github.com/aaron-seq/NexusHome_IoT/issues/40)). Do not reset databases or delete `.db` files as routine cleanup. A SQLite file from before refresh tokens has no `UserSessions` table, so signing in fails; start with a new file name in `ConnectionStrings__DefaultConnection` and keep the old file.
+If this fails, the reason is in the log, `/health/ready` answers 503 while migrations are missing, and `/health/live` stays healthy.
 
-For deliberate SQL Server schema work, install a `dotnet-ef` tool version matching the project's EF version and specify the target project:
+### Existing SQLite files
+
+A new version upgrades your SQLite file when it starts. Before it changes anything it writes a copy next to the file, such as `nexushome.before-20261224093000123.db`, and logs where. The copy needs as much free space as the file, holds the same password hashes, and is yours to delete. To go back, stop the API and put the name of the copy in `ConnectionStrings__DefaultConnection`.
+
+A file from before these migrations whose tables match no version, for example because you added one, is not changed or written to, and the API stays not ready. Open it with the version that made it, or set `ConnectionStrings__DefaultConnection` to a new file name to start without its data. Do not delete `.db` files as routine cleanup.
+
+### Changing the schema
+
+A changed entity needs a migration for each provider. Install a `dotnet-ef` tool version that matches the project's EF version, then:
 
 ```sh
-dotnet ef migrations add MigrationName --project NexusHome.IoT.csproj --output-dir Infrastructure/Data/Migrations
-dotnet ef migrations script --idempotent --project NexusHome.IoT.csproj --output schema.sql
+dotnet ef migrations add MigrationName --project NexusHome.IoT.csproj --context SmartHomeDbContext
+dotnet ef migrations add MigrationName --project NexusHome.IoT.csproj --context SqliteSmartHomeDbContext
+dotnet ef migrations script --idempotent --project NexusHome.IoT.csproj --context SmartHomeDbContext --output schema.sql
 ```
 
-Review generated SQL, back up existing data, and test migrations/rollback on a disposable database before deployment. Runtime startup currently applies SQL Server migrations automatically; account for that when coordinating production changes.
+Review what they generate. SQLite cannot alter or drop a column or a foreign key, so EF Core copies the whole table instead, and not in one transaction. Avoid that where you can. Back up existing data and test migrations and rollback on a disposable database before deployment: a start applies them automatically, also in production.
+
+## Energy readings
+
+Energy and cost are recorded from measured intervals, not from the number of reports. Send them to `POST /api/Device/telemetry`:
+
+```json
+{
+  "deviceId": "hallway-meter-01",
+  "powerConsumption": 950,
+  "interval": { "start": "2026-03-01T10:00:00Z", "end": "2026-03-01T10:15:00Z", "averageWatts": 1000 }
+}
+```
+
+- `powerConsumption` is the power in watts right now. It is optional, updates the device, and records no energy.
+- `interval` is optional and records `averageWatts` / 1000 × hours, here 0.25 kWh, at a flat 0.12 per kWh.
+- Power is 0 to 100,000 W. `voltage`, `current`, `frequency` and `powerFactor` are optional and limited to what their columns hold. An interval is at most 24 hours long, ends at most 5 minutes in the future, and its times end in `Z` or a UTC offset. Anything else gets `400`.
+- Sending the same interval again gets `202` and counts once. An interval that overlaps a different one of the same device gets `409` and changes nothing. Gaps and late intervals are fine.
+- Reports count an interval on the day (UTC) when it starts, and leave out one that starts exactly at `to`. The forecast spreads it over the hours it covers.
+- `averageConsumption` and `peakConsumption` are kWh per measured hour of a device, whatever the length of its intervals. They are missing when the period has no intervals.
+
+Readings stored before this contract have no interval and are called legacy. Each was counted as a full hour, so a device that reported every minute shows about 60 times its real use. Their values are kept and never recalculated, because their real length is unknown. Reports still include them and show their share as `legacyConsumption` and `legacyCost`, device history marks them `isLegacy`, and the average, the peak and the forecast leave them out.
+
+Going back to a migration before `AddEnergyIntervals` removes the end of every interval and rounds energy and cost to fewer digits. Measured readings then look like legacy ones, and migrating forward again does not undo this, so make a backup first.
+
+In Development, the demo devices get a simulated reading every minute, so your own intervals for them can get `409`. Devices that you register are not simulated.
 
 ## Dependency services and containers
 
@@ -79,6 +133,8 @@ docker compose down
 ```
 
 The API is available on host port 5000, with SQL Server on 1433 and Redis on 6379. These three are published only on this computer (on Linux, this needs Docker Engine 28 or later); to reach the API from other devices, put a reverse proxy with TLS in front of it. MQTT on 1883 and MQTT WebSockets on 9001 are published on all interfaces so that devices can connect. The broker mounts [Configuration/mosquitto.conf](Configuration/mosquitto.conf); it refuses clients without a [login](#mqtt-logins), and its traffic is not encrypted, so keep it on a trusted network. Docker volumes preserve database, broker, logs, uploads, and application data. Avoid `down -v` or global pruning as troubleshooting shortcuts.
+
+The API sees a reverse proxy on this computer as the gateway of the Compose network, `172.30.37.1`, and trusts it. The proxy must set `X-Forwarded-For` and `X-Forwarded-Proto`; otherwise the refresh cookie is not marked `Secure` and all clients share one allowance of sign-in attempts. If the proxy runs elsewhere, for example in a container, set `ForwardedHeaders__TrustedProxies` in `.env` to its address. Do not publish port 5000 on other interfaces while the gateway is trusted, because Docker may show every client as the gateway. If the Compose network is older than this fixed address, run `docker compose down` once; it keeps the volumes.
 
 [Dockerfile](Dockerfile) builds the API with the [web client](#web-client), includes `curl` for its `/health/live` probe, and runs as a non-root user on port 8080 with writable paths under `/app`. To build the image alone:
 

@@ -76,6 +76,9 @@ jobs:
           --collect:"XPlat Code Coverage"
           --results-directory ./coverage
 
+      - name: Show the energy report measurements
+        run: grep -hE "Cost report over|Timestamp index on" coverage/*.trx
+
       - name: Upload test results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -154,6 +157,23 @@ jobs:
           docker logs nexushome-ci
           docker rm -f nexushome-ci
           exit 1
+
+      # A sign-out needs no database, and its cookie is Secure only if the API believes the header.
+      - name: Check that the API trusts a proxy on this computer but not a container
+        env:
+          MqttBroker__Host: mqtt-broker
+          MqttBroker__Port: 1883
+        run: |
+          docker tag ${{ env.DOCKER_IMAGE }}:ci nexushome-iot:latest
+          docker compose up -d --no-build --no-deps nexushome-app
+          sign_out="curl -fsS -o /dev/null -D - -X POST -H X-Forwarded-Proto:https"
+          host=$($sign_out --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:5000/api/v1/Auth/logout) \
+            || { docker compose logs nexushome-app; exit 1; }
+          container=$(docker compose exec -T nexushome-app $sign_out http://nexushome-app:8080/api/v1/Auth/logout)
+          docker compose down
+          grep -i '^set-cookie: nexushome-refresh=.*; secure' <<< "$host"
+          cookie=$(grep -i '^set-cookie: nexushome-refresh=' <<< "$container")
+          if grep -i '; secure' <<< "$cookie"; then exit 1; fi
 
       - name: Check that the MQTT broker needs a login and stays private in production
         env:

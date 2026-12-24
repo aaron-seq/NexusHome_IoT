@@ -82,12 +82,12 @@ energy-monitor-01   Main Power Monitor     ElectricityMeterDevice     True
 | --- | --- | --- |
 | Device registry | Real | Stores and updates devices in SQLite or SQL Server. Deleting one marks it inactive ([SmartDeviceManager](Infrastructure/Services/SmartDeviceManager.cs)) |
 | Login and roles | Real | BCrypt passwords and JWTs with roles. No refresh tokens yet ([AuthController](API/Controllers/AuthController.cs), [#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37)) |
-| Energy reports | Real queries, simulated readings | Totals and costs come from stored readings, but a worker invents a reading per online device every minute. Devices can also post readings over HTTP ([EnergyController](Controllers/EnergyController.cs), [DeviceDataCollectionService](Infrastructure/Services/DeviceDataCollectionService.cs)) |
+| Energy reports | Real queries, simulated readings in Development | Totals and costs come from stored readings, which devices post over HTTP. In Development only, a worker also invents a reading per online device every minute ([EnergyController](Controllers/EnergyController.cs), [DeviceDataCollectionService](Infrastructure/Services/DeviceDataCollectionService.cs)) |
 | MQTT | Outbound only | Publishes a message when a device is added or toggled through `/api/v1/SmartDevices`; the older `/api/Device` toggle only updates the database. Incoming telemetry is not stored yet ([EnhancedMqttClientService](Infrastructure/Services/EnhancedMqttClientService.cs), [#60](https://github.com/aaron-seq/NexusHome_IoT/issues/60)) |
 | Live updates (SignalR) | Connections only | Clients can connect to the hubs, but nothing sends messages to them yet ([hubs](Application/Hubs), [#60](https://github.com/aaron-seq/NexusHome_IoT/issues/60)) |
 | Automation rules | One condition type | Rules are stored, but only `PredictionConfidence` conditions are evaluated, and matching actions are only logged ([AutomationRuleEngine](Core/Services/AutomationRuleEngine.cs)) |
 | Matter and BLE | Simulated | Commissioning and device commands are stubs ([MatterService](Infrastructure/Services/MatterService.cs), [BleSimulationService](Infrastructure/Services/BleSimulationService.cs)) |
-| Maintenance predictions | Simulated | The failure probability is a random number, because the ML.NET trainer is never started ([PredictiveMaintenanceService](AI/PredictiveMaintenanceService.cs)) |
+| Maintenance predictions | Simulated | The failure probability is a random number; there is no model ([PredictiveMaintenanceService](Core/Services/PredictiveMaintenanceService.cs)) |
 | Energy optimisation | Placeholder | Returns fixed savings, and executing a plan does nothing ([EnergyOptimizationService](Core/Services/EnergyOptimizationService.cs)) |
 | Weather and prices | Sample data | Fixed values, with no external calls ([weather](Infrastructure/Services/OpenWeatherMapProvider.cs), [prices](Infrastructure/Services/UtilityPriceProvider.cs)) |
 | Email and SMS | Placeholder | Logged, never sent ([NotificationDispatcher](Core/Services/NotificationDispatcher.cs)) |
@@ -99,7 +99,7 @@ energy-monitor-01   Main Power Monitor     ElectricityMeterDevice     True
 flowchart LR
     Client["Swagger or curl"] -->|"HTTP"| API["ASP.NET Core API"]
     API --> DB[("SQLite or SQL Server")]
-    Workers["Background workers"] -->|"simulated readings"| DB
+    Workers["Background workers"] -->|"simulated readings, only in Development"| DB
     API -->|"device added or toggled"| Broker["MQTT broker (optional)"]
     API -.->|"planned: live updates"| Hubs["SignalR hubs"]
     Hubs -.->|"optional backplane"| Redis[("Redis")]

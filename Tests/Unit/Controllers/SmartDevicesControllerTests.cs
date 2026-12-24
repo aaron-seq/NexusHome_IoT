@@ -4,9 +4,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NexusHome.IoT.API.Controllers;
+using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Core.Services;
 using NexusHome.IoT.Core.Services.Interfaces;
@@ -34,17 +36,21 @@ public class SmartDevicesControllerTests : IDisposable
             .Options;
         _context = new SmartHomeDbContext(options);
         _context.Database.EnsureCreated();
+        _controller = CreateController(_context);
+    }
 
+    private static SmartDevicesController CreateController(SmartHomeDbContext context)
+    {
         var mqtt = new Mock<IMqttClientService>();
         mqtt.Setup(client => client.PublishAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
         var manager = new SmartDeviceManager(
-            _context,
+            context,
             NullLogger<SmartDeviceManager>.Instance,
             mqtt.Object,
             new DeviceConnectivity(TimeProvider.System, TimeSpan.FromMinutes(5)));
-        _controller = new SmartDevicesController(manager, NullLogger<SmartDevicesController>.Instance)
+        return new SmartDevicesController(manager)
         {
             ControllerContext = new ControllerContext
             {
@@ -78,19 +84,59 @@ public class SmartDevicesControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task RegisterDeviceAsync_InactiveDuplicateIdentifier_ReturnsConflictAndKeepsStoredDevice()
+    public async Task RegisterDeviceAsync_IdentifierOfADeletedDevice_BringsItBackAsANewOneWithItsHistory()
     {
-        var existing = Device("inactive-duplicate", "Original Name");
-        existing.IsActive = false;
-        _context.SmartDevices.Add(existing);
+        var deleted = Device("lamp", "Old Name");
+        deleted.IsActive = false;
+        deleted.DeviceDescription = "Old description";
+        deleted.CreatedByUserId = "someone-else";
+        deleted.CreatedAt = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        deleted.CurrentStatus = DeviceOperationalStatus.InactiveOrIdle;
+        deleted.IsCurrentlyOnline = true;
+        deleted.EnergyConsumptionHistory.Add(new DeviceEnergyConsumption { MeasurementTimestamp = DateTime.UtcNow });
+        _context.SmartDevices.Add(deleted);
         await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
 
-        var result = await _controller.RegisterDeviceAsync(Device("inactive-duplicate", "Replacement Name"));
+        var result = await _controller.RegisterDeviceAsync(Device("lamp", "New Name"));
 
-        var conflict = result.Result.Should().BeOfType<ConflictObjectResult>().Subject;
-        conflict.StatusCode.Should().Be(StatusCodes.Status409Conflict);
-        JsonSerializer.Serialize(conflict.Value).Should().Contain("inactive-duplicate").And.Contain("already exists");
-        await AssertStoredDeviceUnchanged(existing.Id, "inactive-duplicate", "Original Name");
+        result.Result.Should().BeOfType<CreatedAtActionResult>()
+            .Which.Value.Should().BeOfType<SmartHomeDevice>().Which.Id.Should().Be(deleted.Id);
+        var stored = await _context.SmartDevices.AsNoTracking().SingleAsync();
+        using var all = new AssertionScope();
+        stored.Id.Should().Be(deleted.Id);
+        stored.IsActive.Should().BeTrue();
+        stored.DeviceFriendlyName.Should().Be("New Name");
+        stored.DeviceDescription.Should().BeNull();
+        stored.CreatedByUserId.Should().Be(CallerId);
+        stored.CreatedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
+        stored.UpdatedAt.Should().Be(stored.CreatedAt);
+        stored.IsSwitchedOn.Should().BeTrue();
+        stored.IsCurrentlyOnline.Should().BeFalse();
+        (await _context.EnergyConsumptions.CountAsync(e => e.SmartHomeDeviceId == deleted.Id)).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RegisterDeviceAsync_AnotherRegistrationSavesFirst_ReturnsConflictAndKeepsTheFirst(bool deletedBefore)
+    {
+        if (deletedBefore)
+        {
+            await StoreDeletedDeviceAsync("lamp");
+        }
+
+        using var context = new SmartHomeDbContext(new DbContextOptionsBuilder<SmartHomeDbContext>()
+            .UseSqlite(_connection)
+            .AddInterceptors(new BeforeSaving(() => _controller.RegisterDeviceAsync(Device("lamp", "First"))))
+            .Options);
+
+        var result = await CreateController(context).RegisterDeviceAsync(Device("lamp", "Second"));
+
+        result.Result.Should().BeOfType<ConflictObjectResult>();
+        var stored = await _context.SmartDevices.AsNoTracking().SingleAsync();
+        stored.DeviceFriendlyName.Should().Be("First");
+        stored.IsActive.Should().BeTrue();
     }
 
     [Fact]
@@ -142,15 +188,94 @@ public class SmartDevicesControllerTests : IDisposable
         names.Should().Equal("First Name", "Second Name");
     }
 
-    [Fact]
-    public async Task RegisterDeviceAsync_OtherDatabaseError_IsNotReportedAsADuplicate()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RegisterDeviceAsync_OtherDatabaseError_IsNotReportedAsADuplicate(bool deletedBefore)
     {
-        await _context.Database.ExecuteSqlRawAsync(
-            "CREATE TRIGGER refuse_devices BEFORE INSERT ON SmartDevices BEGIN SELECT RAISE(ABORT, 'refused'); END");
+        if (deletedBefore)
+        {
+            await StoreDeletedDeviceAsync("lamp");
+        }
 
-        var register = () => _controller.RegisterDeviceAsync(Device("new-device", "New Name"));
+        await _context.Database.ExecuteSqlRawAsync(
+            """
+            CREATE TRIGGER refuse_devices BEFORE INSERT ON SmartDevices BEGIN SELECT RAISE(ABORT, 'refused'); END;
+            CREATE TRIGGER refuse_updates BEFORE UPDATE ON SmartDevices BEGIN SELECT RAISE(ABORT, 'refused'); END;
+            """);
+
+        var register = () => _controller.RegisterDeviceAsync(Device("lamp", "New Name"));
 
         await register.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    [Fact]
+    public async Task UpdateDeviceAsync_DatabaseError_IsLeftToTheErrorHandler()
+    {
+        _context.SmartDevices.Add(Device("lamp", "Lamp"));
+        await _context.SaveChangesAsync();
+        await _context.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER refuse_updates BEFORE UPDATE ON SmartDevices BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        var update = () => _controller.UpdateDeviceAsync("lamp", Device("lamp", "New Name"));
+
+        await update.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    [Fact]
+    public async Task DeleteDeviceAsync_KeepsTheReadingsAndLinkedRules()
+    {
+        var device = Device("lamp", "Lamp");
+        device.EnergyConsumptionHistory.Add(new DeviceEnergyConsumption { MeasurementTimestamp = DateTime.UtcNow });
+        device.AssociatedAutomationRules.Add(new IntelligentAutomationRule { Name = "Linked rule" });
+        _context.SmartDevices.Add(device);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var result = await _controller.DeleteDeviceAsync("lamp");
+
+        result.Should().BeOfType<NoContentResult>();
+        using var all = new AssertionScope();
+        (await _context.SmartDevices.CountAsync(d => d.IsActive)).Should().Be(0);
+        (await _context.EnergyConsumptions.CountAsync()).Should().Be(1);
+        (await _context.AutomationRules.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task GetDevicesAsync_FiltersAndPagesInTheDatabase()
+    {
+        var deleted = Device("lamp-0", "Same Name");
+        deleted.IsActive = false;
+        var plug = Device("plug", "Same Name");
+        plug.DeviceType = DeviceCategory.SmartPlug;
+        _context.SmartDevices.AddRange(deleted, Device("lamp-1", "Same Name"), plug, Device("lamp-2", "Same Name"));
+        await _context.SaveChangesAsync();
+
+        var result = await _controller.GetDevicesAsync(DeviceCategory.Lighting, pageNumber: 2, pageSize: 1);
+
+        var page = result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<PagedResponse<SmartHomeDevice>>().Subject;
+        page.Items.Should().ContainSingle().Which.UniqueDeviceIdentifier.Should().Be("lamp-2");
+        (page.TotalCount, page.TotalPages).Should().Be((2, 2));
+    }
+
+    private async Task StoreDeletedDeviceAsync(string identifier)
+    {
+        var device = Device(identifier, "Deleted");
+        device.IsActive = false;
+        _context.SmartDevices.Add(device);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+    }
+
+    private sealed class BeforeSaving(Func<Task> action) : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            await action();
+            return result;
+        }
     }
 
     private async Task AssertStoredDeviceUnchanged(int id, string identifier, string friendlyName)

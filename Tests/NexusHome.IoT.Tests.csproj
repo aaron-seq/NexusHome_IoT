@@ -42,4 +42,8 @@
     <ProjectReference Include="..\NexusHome.IoT.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Integration\SqliteFromMain.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

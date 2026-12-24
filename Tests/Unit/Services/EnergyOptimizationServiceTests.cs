@@ -65,22 +65,20 @@ public class EnergyOptimizationServiceTests : IDisposable
             .WithParameterName("serviceProvider");
     }
 
-    [Fact(Skip = "Asserts behaviour the service under test does not implement yet. See https://github.com/aaron-seq/NexusHome_IoT/issues/35.")]
+    [Fact]
     [Trait("Category", "Unit")]
     [Trait("Component", "EnergyOptimization")]
     public void Constructor_WithNullLogger_ShouldThrowArgumentNullException()
     {
         // Arrange, Act & Assert
-        // Note: Current implementation may not validate this - test documents expected behavior
         var act = () => new EnergyOptimizationService(
             _mockServiceProvider.Object,
             null!,
             _mockMqttService.Object,
             _mockConfiguration.Object);
 
-        // If validation is added, this should throw ArgumentNullException
-        // Currently may not throw - this test serves as documentation
-        act.Should().NotThrow();
+        act.Should().Throw<ArgumentNullException>()
+            .WithParameterName("logger");
     }
 
     [Fact]
