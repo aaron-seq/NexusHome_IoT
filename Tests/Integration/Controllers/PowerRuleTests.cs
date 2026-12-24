@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -19,6 +20,7 @@ using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Infrastructure.Services;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace NexusHome.IoT.Tests.Integration.Controllers;
 
@@ -209,6 +211,125 @@ public sealed class PowerRuleTests
     }
 
     [Fact]
+    public async Task DeviceThatUploadsItsReadingsTogether_GetsItsAlert()
+    {
+        await using var app = await TestApp.StartAsync();
+        await app.RegisterAsync(Washer);
+        await app.CreateRuleAsync("Washing machine is done", Trigger("below", 5, 3));
+
+        var start = app.Now;
+        app.Now = start.AddMinutes(15);
+        for (var minute = 0; minute < 15; minute++)
+        {
+            await app.SendAsync(Washer, start.AddMinutes(minute), start.AddMinutes(minute + 1), minute < 5 ? 500 : 2);
+        }
+
+        await app.CheckAsync();
+
+        (await app.AlertsAsync()).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(62, false, 1)]
+    [InlineData(62, true, 1)]
+    [InlineData(64, false, 0)]
+    [InlineData(64, true, 0)]
+    public async Task Rule_LooksBackAnHourAndItsMinutesWhateverOtherRulesThereAre(
+        int minutesSinceItRan, bool withLongerRule, int expectedAlerts)
+    {
+        await using var app = await TestApp.StartAsync();
+        await app.RegisterAsync(Washer);
+        await app.CreateRuleAsync("Washing machine is done", Trigger("below", 5, 3));
+        if (withLongerRule)
+        {
+            await app.RegisterAsync("heater");
+            await app.CreateRuleAsync("Heater runs all day", Trigger("above", 1000, 1440, "heater"));
+        }
+
+        var stopped = app.Now.AddMinutes(5);
+        app.Now = stopped.AddMinutes(minutesSinceItRan);
+        await app.SendAsync(Washer, stopped.AddMinutes(-5), stopped, 500);
+        await app.SendAsync(Washer, stopped, app.Now, 2);
+        await app.CheckAsync();
+
+        (await app.AlertsAsync()).Should().HaveCount(expectedAlerts);
+    }
+
+    [Fact]
+    public async Task ReadingThatBeganBeforeTheRuleWasTurnedOn_DoesNotCount()
+    {
+        await using var app = await TestApp.StartAsync();
+        await app.RegisterAsync(Washer);
+        var id = await app.CreateRuleAsync("Washing machine is done", Trigger("below", 5, 3), isEnabled: false);
+
+        // The machine ran for the first minute of these ten.
+        app.Now = app.Now.AddMinutes(5);
+        await app.UpdateRuleAsync(id, new { isEnabled = true });
+        app.Now = app.Now.AddMinutes(5);
+        await app.SendAsync(Washer, app.Now.AddMinutes(-10), app.Now, 50);
+        await app.MeasureAsync(Washer, 2, 2, 2);
+        var stoppedBefore = await app.AlertsAsync();
+        await app.MeasureAsync(Washer, 500, 2, 2, 2);
+
+        stoppedBefore.Should().BeEmpty("the machine may have stopped before the rule was turned on");
+        (await app.AlertsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task RuleSavedWhileTheClockWasAhead_Runs()
+    {
+        await using var app = await TestApp.StartAsync();
+        await app.RegisterAsync(Washer);
+        app.Now = app.Now.AddHours(1);
+        await app.CreateRuleAsync("Washing machine is done", Trigger("below", 5, 3));
+        app.Now = app.Now.AddHours(-1);
+
+        await app.MeasureAsync(Washer, 500, 2, 2, 2, 2);
+
+        (await app.AlertsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task LateReadingFromBeforeARun_DoesNotMakeTheRuleRunAgain()
+    {
+        await using var app = await TestApp.StartAsync();
+        await app.RegisterAsync(Washer);
+        await app.CreateRuleAsync("Washing machine is done", Trigger("below", 5, 3));
+        await app.MeasureAsync(Washer, 500);
+        app.Now = app.Now.AddMinutes(1);
+        await app.MeasureAsync(Washer, 2, 2, 2);
+        var before = await app.AlertsAsync();
+
+        await app.SendAsync(Washer, app.Now.AddMinutes(-4), app.Now.AddMinutes(-3), 500);
+        await app.CheckAsync();
+        await app.MeasureAsync(Washer, 2, 2, 2);
+
+        before.Should().ContainSingle();
+        (await app.AlertsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task DeviceThatIsRegisteredAgain_StartsItsRulesAgain()
+    {
+        await using var app = await TestApp.StartAsync();
+        await app.RegisterAsync(Washer);
+        var id = await app.CreateRuleAsync("Washing machine is done", Trigger("below", 5, 3));
+        await app.MeasureAsync(Washer, 500);
+        (await app.Client.DeleteAsync($"/api/v1/SmartDevices/{Washer}?forceDelete=true")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // The plug now measures a lamp that is off.
+        await app.RegisterAsync(Washer);
+        await app.MeasureAsync(Washer, 2, 2, 2, 2);
+        var lampIsOff = await app.AlertsAsync();
+        var rule = await app.RuleAsync(id);
+        await app.MeasureAsync(Washer, 500, 2, 2, 2);
+
+        lampIsOff.Should().BeEmpty("nothing ran on the plug since it was registered again");
+        Flag(rule, "isRunnable").Should().BeTrue();
+        (await app.AlertsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task SimulatedReadings_AreNoProof()
     {
         await using var app = await TestApp.StartAsync();
@@ -295,34 +416,84 @@ public sealed class PowerRuleTests
         (await app.AlertsAsync()).Should().ContainSingle();
     }
 
-    [Theory]
-    [InlineData("""{ "isEnabled": false }""")]
-    [InlineData("""{ "trigger": { "deviceId": "washer-plug", "comparison": "below", "watts": 5, "minutes": 60 } }""")]
-    public async Task ChangeDuringACheck_Wins(string change)
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task ChangesDuringACheck_Win(string provider)
     {
-        await using var app = await TestApp.StartAsync();
-        await app.RegisterAsync(Washer);
-        await app.RegisterAsync("dryer-plug");
-        var id = await app.CreateRuleAsync("Washing machine is done", Trigger("below", 5, 3));
-        await app.CreateRuleAsync("Dryer is done", Trigger("below", 5, 1, "dryer-plug"));
-        await app.MeasureAsync(Washer, 500, 2, 2);
-        await app.SendAsync("dryer-plug", app.Now.AddMinutes(-1), app.Now, 500);
-        await app.CheckAsync();
-        app.Now = app.Now.AddMinutes(1);
-        await app.SendAsync(Washer, app.Now.AddMinutes(-1), app.Now, 2);
-        await app.SendAsync("dryer-plug", app.Now.AddMinutes(-1), app.Now, 2);
+        await using var app = await TestApp.StartAsync(provider);
+        var rules = new Dictionary<string, int>();
+        foreach (var device in new[] { "turned-off", "edited", "unchanged" })
+        {
+            await app.RegisterAsync(device);
+            rules[device] = await app.CreateRuleAsync($"Rule {device}", Trigger("below", 5, 1, device));
+        }
 
-        app.AfterReadingEnergy = () => app.UpdateRuleAsync(id, JsonSerializer.Deserialize<JsonElement>(change));
+        foreach (var watts in new[] { 500, 2 })
+        {
+            await app.CheckAsync();
+            app.Now = app.Now.AddMinutes(1);
+            foreach (var device in rules.Keys)
+            {
+                await app.SendAsync(device, app.Now.AddMinutes(-1), app.Now, watts);
+            }
+        }
+
+        app.AfterReading("EnergyConsumptions", async () =>
+        {
+            await app.UpdateRuleAsync(rules["turned-off"], new { isEnabled = false });
+            await app.UpdateRuleAsync(rules["edited"], new { trigger = Trigger("below", 5, 60, "edited") });
+        });
         await app.CheckAsync();
 
         using var all = new AssertionScope();
-        app.AfterReadingEnergy.Should().BeNull("the change happened during the check");
+        app.HasActed.Should().BeTrue("the changes must happen during the check");
         (await app.AlertsAsync()).Select(alert => Text(alert, "deviceId")).Should()
-            .Equal(["dryer-plug"], "only the rule that changed has to wait");
-        var rule = await app.RuleAsync(id);
-        (Flag(rule, "isEnabled") == true && rule.GetProperty("trigger").GetProperty("minutes").GetInt32() == 3)
-            .Should().BeFalse("the check must not undo the change");
-        Has(rule, "lastExecuted").Should().BeFalse();
+            .Equal(["unchanged"], "the rules that changed have to start again");
+        Flag(await app.RuleAsync(rules["turned-off"]), "isEnabled").Should().BeFalse();
+        var edited = await app.RuleAsync(rules["edited"]);
+        edited.GetProperty("trigger").GetProperty("minutes").GetInt32().Should().Be(60);
+        Has(edited, "lastExecuted").Should().BeFalse();
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task ChangeThatMeetsACheck_IsRefusedAndCanBeRepeated(string provider)
+    {
+        await using var app = await TestApp.StartAsync(provider);
+        await app.RegisterAsync(Washer);
+        var id = await app.CreateRuleAsync("Washing machine is done", Trigger("below", 5, 1));
+        await app.MeasureAsync(Washer, 500);
+        app.Now = app.Now.AddMinutes(1);
+        await app.SendAsync(Washer, app.Now.AddMinutes(-1), app.Now, 2);
+        var change = new { description = "Hang up the laundry" };
+
+        app.AfterReading("AutomationRules", app.CheckAsync);
+        var refused = await app.Client.PutAsJsonAsync($"/api/Automation/rules/{id}", change);
+        var afterRefusal = await app.RuleAsync(id);
+        await app.UpdateRuleAsync(id, change);
+        await app.CheckAsync();
+
+        using var all = new AssertionScope();
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        Has(afterRefusal, "description").Should().BeFalse();
+        Has(afterRefusal, "lastExecuted").Should().BeTrue();
+        Text(await app.RuleAsync(id), "description").Should().Be("Hang up the laundry");
+        (await app.AlertsAsync()).Should().ContainSingle("the change must not make the rule run again");
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task TwoChecksAtTheSameTime_CreateOneAlert(string provider)
+    {
+        await using var app = await TestApp.StartAsync(provider);
+        await app.RegisterAsync(Washer);
+        await app.CreateRuleAsync("Washing machine is done", Trigger("below", 5, 1));
+        await app.MeasureAsync(Washer, 500);
+        app.Now = app.Now.AddMinutes(1);
+        await app.SendAsync(Washer, app.Now.AddMinutes(-1), app.Now, 2);
+
+        app.AfterReading("EnergyConsumptions", app.CheckAsync);
+        await app.CheckAsync();
+
+        app.HasActed.Should().BeTrue("the second check must run during the first");
+        (await app.AlertsAsync()).Should().ContainSingle();
     }
 
     [Fact]
@@ -467,11 +638,12 @@ public sealed class PowerRuleTests
     }
 
     [Fact]
-    public async Task ManyRulesAndDevices_NeedNoMoreQueriesThanOne()
+    public async Task MoreRulesAndDevices_NeedNoMoreQueries()
     {
         await using var app = await TestApp.StartAsync();
         await app.RegisterAsync(Washer);
-        await app.CreateRuleAsync("First", Trigger("above", 1000, 1));
+        await app.CreateRuleAsync("Above", Trigger("above", 1000, 1));
+        await app.CreateRuleAsync("Below", Trigger("below", 1000, 1440));
         await app.MeasureAsync(Washer, 2);
         app.Queries = 0;
         await app.CheckAsync();
@@ -515,6 +687,97 @@ public sealed class PowerRuleTests
         Has(await app.RuleAsync(id), "lastExecuted").Should().BeTrue();
     }
 
+    /// <summary>In the collection of the other measurements, which run alone.</summary>
+    [Collection(nameof(EnergyReportQueryTests))]
+    public sealed class Measurement(ITestOutputHelper output)
+    {
+        /// <summary>The times are for people to compare. How much a check reads is what makes it slow.</summary>
+        [Theory, InlineData("Sqlite"), SqlServerData]
+        public async Task Check_With100DevicesThatReportedEveryMinuteFor30Days(string provider)
+        {
+            const int devices = 100;
+            const int minutes = 30 * 24 * 60;
+            await using var app = await TestApp.StartAsync(provider);
+            // SQLite moves the copies below by whole seconds only.
+            app.Now = app.Now.Date.AddDays(1);
+            for (var i = 0; i < devices; i++)
+            {
+                await app.RegisterAsync($"device-{i}");
+                await app.CreateRuleAsync($"Short {i}", Trigger("below", 5, 3, $"device-{i}"));
+                await app.CreateRuleAsync($"Day {i}", Trigger("above", 100, 1440, $"device-{i}"), isEnabled: false);
+            }
+
+            await using var context = app.CreateContext();
+            context.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+            var start = app.Now;
+            app.Now = start.AddMinutes(minutes);
+            await AddHistoryAsync(context, start, minutes);
+
+            var everyRuleRuns = await TimeAsync(app);
+            var idle = await TimeAsync(app, 10);
+            await context.AutomationRules.Where(rule => rule.Name == "Day 0")
+                .ExecuteUpdateAsync(rule => rule.SetProperty(r => r.IsActive, true));
+            var withOneOfADay = await TimeAsync(app, 10);
+            app.RowsRead = 0;
+            await app.CheckAsync();
+            var rowsRead = app.RowsRead;
+            await context.AutomationRules.ExecuteUpdateAsync(rule => rule.SetProperty(r => r.IsActive, true));
+            await app.CheckAsync();
+            var withAllOfADay = await TimeAsync(app, 10);
+
+            output.WriteLine($"Power rule check on {provider}, {await context.EnergyConsumptions.CountAsync():N0} readings, " +
+                $"{devices} rules of 3 minutes: all run {everyRuleRuns}; none runs {idle}; " +
+                $"and one rule of 24 hours {withOneOfADay}, {rowsRead:N0} rows; and {devices} rules of 24 hours {withAllOfADay}");
+            (await context.DeviceAlerts.CountAsync()).Should().Be(devices);
+            rowsRead.Should().BeInRange(devices * 60, devices * 60 + 3000, "only one device needs the readings of a day");
+        }
+
+        private static async Task<string> TimeAsync(TestApp app, int times = 1)
+        {
+            var milliseconds = new List<double>();
+            for (var i = 0; i < times; i++)
+            {
+                var elapsed = Stopwatch.StartNew();
+                await app.CheckAsync();
+                milliseconds.Add(elapsed.Elapsed.TotalMilliseconds);
+            }
+
+            return times == 1 ? $"{milliseconds[0]:N0} ms" : $"{milliseconds.Min():N0} to {milliseconds.Max():N0} ms";
+        }
+
+        /// <summary>One reading a minute of 500 W for each device, and of 2 W in the last three minutes.</summary>
+        private static async Task AddHistoryAsync(SmartHomeDbContext context, DateTime start, int minutes)
+        {
+            var devices = await context.SmartDevices.Select(device => device.Id).ToListAsync();
+            context.AddRange(devices.Select(id => new DeviceEnergyConsumption
+            {
+                SmartHomeDeviceId = id,
+                MeasurementTimestamp = start,
+                IntervalEnd = start.AddMinutes(1),
+                PowerConsumptionKilowattHours = 0.5m / 60
+            }).AsEnumerable<object>());
+            await context.SaveChangesAsync();
+
+            var columns = context.Model.FindEntityType(typeof(DeviceEnergyConsumption))!.GetProperties()
+                .Where(property => !property.IsPrimaryKey())
+                .Select(property => property.GetColumnName())
+                .ToArray();
+            for (var copied = 1; copied < minutes; copied *= 2)
+            {
+                string Later(string column) => context.Database.IsSqlite()
+                    ? $"strftime('%Y-%m-%d %H:%M:%S', {column}, '{copied} minutes')"
+                    : $"DATEADD(minute, {copied}, {column})";
+                var copy = $"INSERT INTO EnergyConsumptions ({string.Join(", ", columns)}) " +
+                    $"SELECT {string.Join(", ", columns.Select(column => column is "MeasurementTimestamp" or "IntervalEnd" ? Later(column) : column))} " +
+                    "FROM EnergyConsumptions WHERE MeasurementTimestamp < {0}";
+                await context.Database.ExecuteSqlRawAsync(copy, start.AddMinutes(minutes - copied));
+            }
+
+            await context.EnergyConsumptions.Where(reading => reading.MeasurementTimestamp >= start.AddMinutes(minutes - 3))
+                .ExecuteUpdateAsync(reading => reading.SetProperty(r => r.PowerConsumptionKilowattHours, 0.002m / 60));
+        }
+    }
+
     private static object Trigger(string comparison, double watts, int minutes, string deviceId = Washer) =>
         new { deviceId, comparison, watts, minutes };
 
@@ -529,14 +792,21 @@ public sealed class PowerRuleTests
     private sealed class TestApp : IAsyncDisposable
     {
         private readonly TestClock _clock = new();
-        private readonly EnergyQueryHook _hook = new();
+        private readonly QueryHook _hook = new();
         private readonly string _adminPassword = $"test-{Guid.NewGuid():N}";
-        private readonly string _name = $"power-rules-{Guid.NewGuid():N}";
         private readonly string _provider;
+        private readonly string _connection;
         private WebApplicationFactory<Program> _factory = new();
         private WebApplicationFactory<Program> _host = null!;
 
-        private TestApp(string provider) => _provider = provider;
+        private TestApp(string provider)
+        {
+            var name = $"power-rules-{Guid.NewGuid():N}";
+            _provider = provider;
+            _connection = provider == "SqlServer"
+                ? new SqlConnectionStringBuilder(SqlServerDataAttribute.Connection) { InitialCatalog = name }.ConnectionString
+                : $"Data Source={Path.Combine(Path.GetTempPath(), $"{name}.db")}";
+        }
 
         public HttpClient Client { get; private set; } = null!;
 
@@ -546,17 +816,21 @@ public sealed class PowerRuleTests
             set => _clock.Now = value;
         }
 
-        /// <summary>Runs once, right after the next query for readings.</summary>
-        public Func<Task>? AfterReadingEnergy
-        {
-            get => _hook.Then;
-            set => _hook.Then = value;
-        }
+        /// <summary>Runs an action once, right after the next query on a table.</summary>
+        public void AfterReading(string table, Func<Task> action) => (_hook.Table, _hook.Then) = (table, action);
+
+        public bool HasActed => _hook.Then == null;
 
         public int Queries
         {
             get => _hook.Queries;
             set => _hook.Queries = value;
+        }
+
+        public int RowsRead
+        {
+            get => _hook.RowsRead;
+            set => _hook.RowsRead = value;
         }
 
         public static async Task<TestApp> StartAsync(string provider = "Sqlite")
@@ -578,6 +852,8 @@ public sealed class PowerRuleTests
             _host = _factory.WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment(environment);
+                builder.UseSetting("Database:Provider", _provider);
+                builder.UseSetting("ConnectionStrings:DefaultConnection", _connection);
                 builder.UseSetting("ConnectionStrings:Redis", string.Empty);
                 builder.UseSetting("JwtAuthentication:SecretKey", "integration-test-signing-key-not-used-in-production");
                 builder.UseSetting("InitialAdmin:Password", _adminPassword);
@@ -585,18 +861,14 @@ public sealed class PowerRuleTests
                 builder.ConfigureTestServices(services =>
                 {
                     services.AddSingleton<TimeProvider>(_clock);
-                    foreach (var service in services.Where(service =>
-                        // EF Core 9 and later register more than DbContextOptions for a context.
-                        service.ServiceType.GenericTypeArguments.Contains(typeof(SmartHomeDbContext))
-                        // The tests decide when the rules are checked, and the other workers have nothing to do here.
-                        || (service.ServiceType == typeof(IHostedService)
-                            && service.ImplementationType?.Assembly == typeof(SmartHomeDbContext).Assembly
-                            && !(withRuleWorker && service.ImplementationType == typeof(AutomationRuleProcessorService)))).ToList())
+                    services.AddInterceptor(_hook);
+                    // The tests decide when the rules are checked, and the other workers have nothing to do here.
+                    foreach (var worker in services.Where(service => service.ServiceType == typeof(IHostedService)
+                        && service.ImplementationType?.Assembly == typeof(SmartHomeDbContext).Assembly
+                        && !(withRuleWorker && service.ImplementationType == typeof(AutomationRuleProcessorService))).ToList())
                     {
-                        services.Remove(service);
+                        services.Remove(worker);
                     }
-
-                    services.AddDbContext<SmartHomeDbContext>(options => UseDatabase(options).AddInterceptors(_hook));
                 });
             });
 
@@ -608,18 +880,12 @@ public sealed class PowerRuleTests
                 new AuthenticationHeaderValue("Bearer", body.GetProperty("token").GetString());
         }
 
-        private DbContextOptionsBuilder UseDatabase(DbContextOptionsBuilder options) => _provider == "SqlServer"
-            // Retries as the application does, which rules out transactions around several saves.
-            ? options.UseSqlServer(
-                new SqlConnectionStringBuilder(SqlServerDataAttribute.Connection) { InitialCatalog = _name }.ConnectionString,
-                sqlServer => sqlServer.EnableRetryOnFailure())
-            : options.UseSqlite($"Data Source={Path.Combine(Path.GetTempPath(), $"{_name}.db")}");
-
         public SmartHomeDbContext CreateContext()
         {
             var options = new DbContextOptionsBuilder<SmartHomeDbContext>();
-            UseDatabase(options);
-            return new SmartHomeDbContext(options.Options);
+            return new SmartHomeDbContext((_provider == "SqlServer"
+                ? options.UseSqlServer(_connection)
+                : options.UseSqlite(_connection)).Options);
         }
 
         public async Task RegisterAsync(string deviceId)
@@ -698,18 +964,29 @@ public sealed class PowerRuleTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    /// <summary>Counts queries, and can act right after readings were queried.</summary>
-    private sealed class EnergyQueryHook : DbCommandInterceptor
+    /// <summary>Counts queries and what they read, and can act right after one.</summary>
+    private sealed class QueryHook : DbCommandInterceptor
     {
+        public string Table { get; set; } = string.Empty;
+
         public Func<Task>? Then { get; set; }
 
         public int Queries { get; set; }
+
+        public int RowsRead { get; set; }
+
+        public override ValueTask<InterceptionResult> DataReaderClosingAsync(
+            DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
+        {
+            RowsRead += eventData.ReadCount;
+            return ValueTask.FromResult(result);
+        }
 
         public override async ValueTask<DbDataReader> ReaderExecutedAsync(
             DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
         {
             Queries++;
-            if (Then is { } then && command.CommandText.Contains("EnergyConsumptions"))
+            if (Then is { } then && command.CommandText.Contains(Table))
             {
                 Then = null;
                 await then();

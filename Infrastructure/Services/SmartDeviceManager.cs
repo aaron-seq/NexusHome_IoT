@@ -102,10 +102,21 @@ public class SmartDeviceManager : ISmartDeviceManager
             device.DeviceConfigurationJson ??= deleted.DeviceConfigurationJson;
             device.AdditionalMetadataJson ??= deleted.AdditionalMetadataJson;
             _context.Entry(deleted).CurrentValues.SetValues(device);
+            // It may measure another machine now, so its rules forget what they saw before.
+            foreach (var rule in await _context.AutomationRules
+                .Where(r => r.SmartHomeDeviceId == deleted.Id && r.TriggerType == IntelligentAutomationRule.PowerTrigger)
+                .ToListAsync())
+            {
+                rule.Details = rule.Details.StartAgain(device.CreatedAt);
+            }
+
             device = deleted;
         }
 
         await _context.SaveChangesAsync();
+        // The rules were loaded only to change them. In the answer they would lead back to the device.
+        _context.ChangeTracker.Clear();
+        device.AssociatedAutomationRules = [];
         
         _logger.LogInformation("Device {DeviceId} ({Name}) added successfully", device.UniqueDeviceIdentifier, device.DeviceFriendlyName);
         
