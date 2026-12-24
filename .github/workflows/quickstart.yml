@@ -94,5 +94,8 @@ jobs:
             docker compose port $port | grep '^127\.0\.0\.1:'
           done
 
-      - name: Check that requests are not logged one by one
-        run: "! docker compose logs nexushome-app | grep -m1 'Request starting'"
+      - name: Check that the web server's own line for every request is off
+        run: |
+          docker compose logs nexushome-app > api.log
+          grep -m1 'Request: ' api.log
+          ! grep -m1 'Request starting' api.log
