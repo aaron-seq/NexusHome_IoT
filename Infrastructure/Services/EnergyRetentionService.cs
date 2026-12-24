@@ -24,6 +24,10 @@ public sealed class EnergyRetentionService(
     // is longer, so that it always finds one.
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(200);
 
+    // Others wait for the end of a transaction before they write, so it must not take many seconds,
+    // also on a slow computer. A day with more readings than this takes one for each hour.
+    private const int MaxReadings = 5000;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (options.Value.RawReadingDays is not { } days)
@@ -65,9 +69,21 @@ public sealed class EnergyRetentionService(
 
         var started = clock.GetTimestamp();
         int deleted = 0, kept = 0, failed = 0;
+        void Count(List<List<DeviceEnergyConsumption>> runs)
+        {
+            kept += runs.Count;
+            deleted += runs.Sum(run => run.Count - 1);
+        }
+
         foreach (var deviceId in await context.SmartDevices.Select(device => device.Id).ToListAsync(cancellationToken))
         {
-            // ponytail: reads the start of every old reading each time. Remember how far it got if that takes long.
+            IQueryable<DeviceEnergyConsumption> Readings(DateTime from, DateTime to) => context.EnergyConsumptions
+                .Where(e => e.SmartHomeDeviceId == deviceId
+                    && e.MeasurementTimestamp >= from && e.MeasurementTimestamp < to && e.MeasurementTimestamp < cutoff);
+
+            // ponytail: each pass counts all old readings, and then looks at every day that has an hour with more
+            // than one. If intervals leave gaps or run across the hour, that is each old day of the device again.
+            // Remember how far it got if that takes long.
             var days = await context.EnergyConsumptions
                 .Where(e => e.SmartHomeDeviceId == deviceId && e.MeasurementTimestamp < cutoff)
                 .GroupBy(e => new { e.MeasurementTimestamp.Date, e.MeasurementTimestamp.Hour })
@@ -78,26 +94,43 @@ public sealed class EnergyRetentionService(
                 .ToListAsync(cancellationToken);
             foreach (var day in days)
             {
-                var readings = context.EnergyConsumptions.Where(e => e.SmartHomeDeviceId == deviceId
-                    && e.MeasurementTimestamp >= day && e.MeasurementTimestamp < day.AddDays(1) && e.MeasurementTimestamp < cutoff);
                 try
                 {
-                    var runs = await FindRunsAsync(context, readings, cancellationToken);
-                    if (runs.Count > 0 && !options.Value.DryRun)
+                    // Only what shows whether readings belong together. Usually there is nothing to combine.
+                    var runs = await FindRunsAsync(context, Readings(day, day.AddDays(1)).Select(e => new DeviceEnergyConsumption
                     {
-                        runs = await CombineDayAsync(context, deviceId, readings, cancellationToken);
-                        await Task.Delay(Pause, cancellationToken);
+                        MeasurementTimestamp = e.MeasurementTimestamp,
+                        IntervalEnd = e.IntervalEnd,
+                        EnergySource = e.EnergySource,
+                        AppliedTariffRate = e.AppliedTariffRate,
+                        PowerQualityIndicator = e.PowerQualityIndicator
+                    }), cancellationToken);
+                    if (options.Value.DryRun)
+                    {
+                        Count(runs);
                     }
+                    else if (runs.Count > 0)
+                    {
+                        var length = TimeSpan.FromHours(runs.Sum(run => run.Count) > MaxReadings ? 1 : 24);
+                        for (var from = day; from < day.AddDays(1); from += length)
+                        {
+                            if (from > day)
+                            {
+                                await Task.Delay(Pause, cancellationToken);
+                            }
 
-                    kept += runs.Count;
-                    deleted += runs.Sum(run => run.Count - 1);
+                            Count(await CombineBatchAsync(context, deviceId, Readings(from, from + length), cancellationToken));
+                        }
+                    }
                 }
                 catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
                 {
                     failed++;
                     logger.LogError(exception,
-                        "Energy retention left the readings of device {DeviceId} on {Day:yyyy-MM-dd} as they were", deviceId, day);
+                        "Energy retention could not combine all readings of device {DeviceId} on {Day:yyyy-MM-dd}", deviceId, day);
                 }
+
+                await Task.Delay(Pause, cancellationToken);
             }
         }
 
@@ -114,9 +147,9 @@ public sealed class EnergyRetentionService(
     }
 
     /// <summary>
-    /// Combines the readings of one device on one day, or changes nothing
+    /// Combines readings of one device in one transaction, or changes nothing
     /// </summary>
-    private static Task<List<List<DeviceEnergyConsumption>>> CombineDayAsync(SmartHomeDbContext context, int deviceId,
+    private static Task<List<List<DeviceEnergyConsumption>>> CombineBatchAsync(SmartHomeDbContext context, int deviceId,
         IQueryable<DeviceEnergyConsumption> readings, CancellationToken cancellationToken) =>
         // SQL Server connections retry, which needs the whole transaction in one block.
         context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>

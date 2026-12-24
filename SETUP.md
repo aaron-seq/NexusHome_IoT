@@ -129,8 +129,8 @@ In Development, the demo devices get a simulated reading every minute, so your o
 
 A meter that reports every minute adds about half a million readings a year. The API can combine old ones into hourly readings. It does so only if you ask for it, because the originals are deleted and cannot be brought back:
 
-1. Set `EnergyRetention__RawReadingDays`, for example to `90`, and restart. The log then says `Energy retention dry run finished`, how many readings would be deleted, and how many would remain in their place. Nothing changes.
-2. Make a backup and check that you can open it. For SQLite, stop the API and copy the `.db` file, with its `-wal` file if there is one. For SQL Server, use `BACKUP DATABASE`.
+1. Set `EnergyRetention__RawReadingDays`, for example to `90`, and restart. After a while, for a long history some minutes, the log says `Energy retention dry run finished`, how many readings would be deleted, and how many would remain in their place. Nothing changes.
+2. Make a backup, and check it while `DryRun` is still `true`. For SQLite, stop the API and copy the `.db` file, with its `-wal` file if there is one. For SQL Server, use `BACKUP DATABASE`.
 3. Set `EnergyRetention__DryRun` to `false` and restart. The API works through one day of one device at a time, after each start and then once a day. You can stop it at any moment; it carries on after the next start. A month of ten meters that report every minute took under two minutes in our tests, and the API kept answering.
 
 What changes for readings older than that many days:
@@ -141,7 +141,9 @@ What changes for readings older than that many days:
 - The use within an hour, and which minute drew the most, are gone.
 - Sending an interval again that is part of a combined one gets `409` instead of `202`, and nothing is counted twice. A late interval for a gap is still accepted.
 
-Emptying the setting stops this for the future, and a higher number keeps later readings longer; neither brings anything back. To go back, stop the API and point `ConnectionStrings__DefaultConnection` to the backup, or restore it on SQL Server. It has no readings from after you made it.
+Emptying the setting stops this for the future, and a higher number keeps later readings longer; neither brings anything back.
+
+To go back to the backup, first empty `EnergyRetention__RawReadingDays`. The API combines the old readings of every database that it opens while the setting is on, so it would do the same to your backup right after the start. Then stop the API, point `ConnectionStrings__DefaultConnection` to a **copy** of the backup and keep the original; on SQL Server, restore the backup. It has no readings from after you made it. The same applies to a copy that an upgrade made of a [SQLite file](#existing-sqlite-files).
 
 The database does not get smaller by itself, but new readings reuse the space. To give it back, stop the API and run `VACUUM` on a SQLite file, or `ALTER INDEX ALL ON EnergyConsumptions REBUILD` on SQL Server. [Why it works this way](docs/adr/ADR-004-energy-retention.md).
 
