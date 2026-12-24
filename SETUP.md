@@ -80,9 +80,13 @@ If this fails, the reason is in the log, `/health/ready` answers 503 while migra
 
 ### Existing SQLite files
 
-A new version upgrades your SQLite file when it starts. Before it changes anything it writes a copy next to the file, such as `nexushome.before-20261224093000123.db`, and logs where. The copy needs as much free space as the file, holds the same password hashes, and is yours to delete. To go back, stop the API and put the name of the copy in `ConnectionStrings__DefaultConnection`.
+A new version upgrades your SQLite file when it starts. Before it changes anything it writes a copy next to the file, such as `nexushome.before-20261224093000123.db`, and logs where. The copy needs as much free space as the file, holds the same password hashes, and is yours to delete.
 
-A file from before these migrations whose tables match no version, for example because you added one, is not changed or written to, and the API stays not ready. Open it with the version that made it, or set `ConnectionStrings__DefaultConnection` to a new file name to start without its data. Do not delete `.db` files as routine cleanup.
+To go back, stop the API and start the earlier version with `ConnectionStrings__DefaultConnection` set to `Data Source=<path of the copy>`; this version would upgrade the copy again. The copy does not have what changed after the upgrade.
+
+If an upgrade fails, your rows stay in the file and nothing more is written to it. Fix the cause in the log and restart the API: it does not try again by itself. Each failed start can leave a copy behind.
+
+A file from before these migrations whose schema matches no version is not changed or copied, and the API stays not ready. One table, index, view or trigger of your own is enough for that; the log names what differs. Stop the API, copy the file, undo the difference, for example with the `sqlite3` tool, and start again. You can add your own index or view back after the upgrade. Do not delete `.db` files as routine cleanup.
 
 ### Changing the schema
 
