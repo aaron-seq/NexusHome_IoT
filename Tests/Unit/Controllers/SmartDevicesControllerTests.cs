@@ -89,7 +89,7 @@ public class SmartDevicesControllerTests : IDisposable
         deleted.DeviceDescription = "Old description";
         deleted.CreatedByUserId = "someone-else";
         deleted.CreatedAt = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        deleted.CurrentStatus = DeviceOperationalStatus.InactiveOrIdle;
+        deleted.CurrentStatus = DeviceOperationalStatus.ActiveAndRunning;
         deleted.IsCurrentlyOnline = true;
         deleted.EnergyConsumptionHistory.Add(new DeviceEnergyConsumption { MeasurementTimestamp = DateTime.UtcNow });
         _context.SmartDevices.Add(deleted);
@@ -109,7 +109,7 @@ public class SmartDevicesControllerTests : IDisposable
         stored.CreatedByUserId.Should().Be(CallerId);
         stored.CreatedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
         stored.UpdatedAt.Should().Be(stored.CreatedAt);
-        stored.IsSwitchedOn.Should().BeTrue();
+        stored.IsSwitchedOn.Should().BeFalse();
         stored.IsCurrentlyOnline.Should().BeFalse();
         (await _context.EnergyConsumptions.CountAsync(e => e.SmartHomeDeviceId == deleted.Id)).Should().Be(1);
     }

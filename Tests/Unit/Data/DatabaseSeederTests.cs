@@ -30,7 +30,7 @@ public sealed class DatabaseSeederTests : IDisposable
         await SeedAsync(environment);
 
         (await _context.SmartDevices.AnyAsync()).Should().Be(expected);
-        (await _context.AutomationRules.AnyAsync()).Should().Be(expected);
+        (await _context.AutomationRules.AnyAsync()).Should().BeFalse("a rule for a demo device could not run");
         (await _context.EnergyConsumptions.AnyAsync()).Should().Be(expected);
     }
 

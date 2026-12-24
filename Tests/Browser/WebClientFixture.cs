@@ -250,6 +250,25 @@ public sealed class WebClientFixture : IAsyncLifetime
         await context.DeviceAlerts.ExecuteDeleteAsync();
     }
 
+    /// <summary>Stores a rule as earlier versions did: as text, which cannot run. The API no longer adds such rules.</summary>
+    public async Task AddTextRuleAsync(string name)
+    {
+        await using var context = OpenDatabase();
+        context.AutomationRules.Add(new IntelligentAutomationRule
+        {
+            Name = name,
+            Condition = "Time >= 14:00 AND Time <= 18:00",
+            Action = "Optimize Energy"
+        });
+        await context.SaveChangesAsync();
+    }
+
+    public async Task RemoveRulesAsync()
+    {
+        await using var context = OpenDatabase();
+        await context.AutomationRules.ExecuteDeleteAsync();
+    }
+
     private SmartHomeDbContext OpenDatabase() =>
         new SqliteSmartHomeDbContext(new DbContextOptionsBuilder<SqliteSmartHomeDbContext>().UseSqlite(Database).Options);
 

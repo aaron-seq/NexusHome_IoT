@@ -151,11 +151,60 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
 
         for (var i = 0; i < 20; i++)
         {
-            connection.Send("""{"type":1,"target":"ReceiveStatusUpdate","arguments":["smart-light-01","online"]}""" + "\u001e");
+            Report(connection);
         }
 
         await _page.WaitForTimeoutAsync(5000);
         loads.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task SlowAnswers_AreShownWhileUpdatesKeepComing()
+    {
+        await _page.RouteAsync("**/api/Device", async route =>
+        {
+            // Longer than the two seconds between two updates.
+            await Task.Delay(4000);
+            await route.ContinueAsync();
+        });
+        var connecting = ConnectionToAsync("deviceStatus");
+        await SignInAsync("/devices");
+        var connection = await connecting;
+
+        var isShown = false;
+        for (var i = 0; i < 20 && !isShown; i++)
+        {
+            Report(connection);
+            await _page.WaitForTimeoutAsync(500);
+            isShown = await _page.GetByRole(AriaRole.Switch, new() { Name = Lamp }).IsVisibleAsync();
+        }
+
+        isShown.Should().BeTrue("an answer must not be thrown away because a newer one is on its way");
+        await _page.UnrouteAllAsync(new() { Behavior = UnrouteBehavior.IgnoreErrors });
+    }
+
+    [Fact]
+    public async Task OldAnswer_DoesNotReplaceANewerOne()
+    {
+        var release = new TaskCompletionSource();
+        var delivered = new TaskCompletionSource();
+        await _page.RouteAsync("**/api/Device", async route =>
+        {
+            await release.Task;
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = "[]" });
+            delivered.SetResult();
+        }, new() { Times = 1 });
+        var connecting = ConnectionToAsync("deviceStatus");
+        await SignInAsync("/devices");
+        Report(await connecting);
+        var lampSwitch = _page.GetByRole(AriaRole.Switch, new() { Name = Lamp });
+        await Expect(lampSwitch).ToBeVisibleAsync();
+
+        release.SetResult();
+        await delivered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await _page.WaitForTimeoutAsync(500);
+
+        await Expect(lampSwitch).ToBeVisibleAsync();
     }
 
     [Fact]
@@ -193,13 +242,9 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         var id = $"hall-lamp-{Guid.NewGuid():N}";
         // As many as Home names, so that the new one is missing there if it does not come first.
         var older = Enumerable.Range(1, 5).Select(_ => $"older-lamp-{Guid.NewGuid():N}").ToList();
-        using var client = await _fixture.SignedInHttpClientAsync();
         foreach (var other in older)
         {
-            (await client.PostAsJsonAsync("/api/v1/SmartDevices", new
-            {
-                uniqueDeviceIdentifier = other, deviceFriendlyName = "Older lamp", deviceType = 1, manufacturerName = "Acme", modelNumber = ""
-            })).EnsureSuccessStatusCode();
+            await AddLightAsync(other, "Older lamp");
         }
 
         await SignInAsync("/devices");
@@ -208,10 +253,12 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await Expect(Heading("Add a device")).ToBeVisibleAsync();
         await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
         await Expect(_page.GetByText("Enter a name")).ToBeVisibleAsync();
-        await FillDeviceAsync("Hall lamp", id);
+        await FillDeviceAsync("Hall lamp", id, manufacturer: "");
         await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
 
         await Expect(Heading("Hall lamp")).ToBeVisibleAsync();
+        await Expect(_page.GetByRole(AriaRole.Switch, new() { Name = "Hall lamp" })).ToHaveAttributeAsync("aria-checked", "false");
+        await Expect(_page.GetByText("Manufacturer")).ToHaveCountAsync(0);
         await Expect(_page.GetByText("Has not reported yet")).ToBeVisibleAsync();
         await Expect(_page.GetByText("Waiting for the first report")).ToBeVisibleAsync();
 
@@ -225,9 +272,10 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" }).ClickAsync();
         await FillDeviceAsync("Second lamp", id);
         await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("already exists");
+        await ExpectProblemAboveAsync("Add device", "already exists");
         await Expect(_page.GetByLabel("Name", new() { Exact = true })).ToHaveValueAsync("Second lamp");
 
+        using var client = await _fixture.SignedInHttpClientAsync();
         foreach (var other in older)
         {
             (await client.DeleteAsync($"/api/v1/SmartDevices/{other}")).EnsureSuccessStatusCode();
@@ -247,7 +295,15 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await Expect(_page.GetByText("Waiting for the first report")).ToBeVisibleAsync();
         await Expect(_page.GetByText($"{_fixture.Address}/api/Device/telemetry", new() { Exact = true })).ToBeVisibleAsync();
         (await CopyAsync("the topic")).Should().Be($"nexushome/devices/{id}/telemetry");
-        (await CopyAsync("the message")).Should().Be("""{"powerConsumption": 40}""");
+        await Expect(_page.GetByText("Its user name is the device ID")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("network address")).ToBeVisibleAsync();
+        var message = JsonSerializer.Deserialize<JsonElement>(await CopyAsync("the message"));
+        message.GetProperty("powerConsumption").GetInt32().Should().Be(40);
+        message.TryGetProperty("interval", out var interval).Should().BeTrue("only a measured interval records energy");
+        var end = interval.GetProperty("end").GetDateTime();
+        end.Should().BeBefore(DateTime.UtcNow).And.BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(2));
+        (end - interval.GetProperty("start").GetDateTime()).Should().Be(TimeSpan.FromMinutes(1));
+        interval.GetProperty("averageWatts").GetInt32().Should().Be(40);
 
         using var client = await _fixture.SignedInHttpClientAsync();
         var example = (await CopyAsync("the example")).Replace("TOKEN", client.DefaultRequestHeaders.Authorization!.Parameter);
@@ -257,8 +313,10 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
             shell.ExitCode.Should().Be(0, "the example must work as it is, with a token");
         }
 
-        (await connecting).Send($$"""{"type":1,"target":"ReceiveStatusUpdate","arguments":["{{id}}","online"]}""" + "\u001e");
+        Report(await connecting, id);
         await Expect(_page.GetByText("40 W", new() { Exact = true })).ToBeVisibleAsync();
+        // 40 W for a minute.
+        await Expect(_page.GetByText("0.67 Wh", new() { Exact = true }).First).ToBeVisibleAsync();
         await Expect(_page.GetByText("Waiting for the first report")).ToHaveCountAsync(0);
 
         async Task<string> CopyAsync(string what)
@@ -268,6 +326,63 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
             await Expect(_page.Locator(".copy").Filter(new() { Has = button }).GetByRole(AriaRole.Status)).ToHaveTextAsync("Copied");
             return await _page.EvaluateAsync<string>("() => navigator.clipboard.readText()");
         }
+    }
+
+    [Fact]
+    public async Task DeviceIdWithAColon_CannotBeTheNameOfItsLogin()
+    {
+        var number = await AddLightAsync($"aa:bb:{Guid.NewGuid():N}", "Porch lamp");
+
+        await SignInAsync($"/devices/{number}");
+
+        await Expect(_page.GetByText("cannot contain a colon")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Its user name is the device ID")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task SolarPanelsAndBatteries_AreNeitherCountedAsUseNorOfferedForNewDevices()
+    {
+        var day = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var seen = DateTime.UtcNow.ToString("O");
+        foreach (var (address, body) in new[]
+        {
+            ("**/api/Device", $$"""
+                [
+                  { "id": 1, "deviceId": "lamp", "name": "Desk lamp", "type": "LightingSystem", "location": "Study", "isOnline": true, "isActive": true, "powerConsumption": 40, "lastSeen": "{{seen}}" },
+                  { "id": 2, "deviceId": "roof", "name": "Roof", "type": "SolarPanelSystem", "location": "Garden", "isOnline": true, "powerConsumption": 3000, "lastSeen": "{{seen}}" },
+                  { "id": 3, "deviceId": "inverter", "name": "Inverter", "type": "SolarInverterUnit", "location": "Garden", "isOnline": true, "powerConsumption": 2900, "lastSeen": "{{seen}}" },
+                  { "id": 4, "deviceId": "battery", "name": "Battery", "type": "BatteryStorageSystem", "location": "Garden", "isOnline": true, "powerConsumption": 500, "lastSeen": "{{seen}}" }
+                ]
+                """),
+            ("**/api/Energy/cost*", $$"""{ "dailyCosts": [{ "date": "{{day}}T00:00:00Z", "consumption": 9, "cost": 1 }] }"""),
+            ("**/api/Energy/consumption*", """
+                { "deviceBreakdown": [
+                  { "deviceId": "roof", "deviceName": "Roof", "consumption": 6 },
+                  { "deviceId": "inverter", "deviceName": "Inverter", "consumption": 5 },
+                  { "deviceId": "battery", "deviceName": "Battery", "consumption": 2 },
+                  { "deviceId": "lamp", "deviceName": "Desk lamp", "consumption": 1 }
+                ] }
+                """)
+        })
+        {
+            await _page.RouteAsync(address, route => route.FulfillAsync(new() { ContentType = "application/json", Body = body }));
+        }
+
+        await SignInAsync("/");
+        await Expect(_page.GetByTestId("power-now")).ToHaveTextAsync("0.04 kW");
+        await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Study" })).ToBeVisibleAsync();
+        await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Garden" })).ToHaveCountAsync(0);
+
+        await GoToAsync("Energy");
+        await Expect(_page.GetByTestId("energy-total")).ToHaveTextAsync("1.00 kWh");
+        await Expect(_page.GetByRole(AriaRole.Region, new() { Name = "What used the most" }).GetByRole(AriaRole.Listitem))
+            .ToHaveTextAsync(new Regex("^Desk lamp.*100%$"));
+
+        await GoToAsync("Devices");
+        await Expect(_page.GetByText("Solar panels", new() { Exact = true })).ToBeVisibleAsync();
+        await _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" }).ClickAsync();
+        (await _page.GetByLabel("Type").Locator("option").AllTextContentsAsync())
+            .Should().Contain("Light").And.NotIntersectWith(new[] { "Solar panels", "Solar inverter", "Home battery" });
     }
 
     [Fact]
@@ -329,7 +444,7 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await _page.GetByLabel("Watts").FillAsync("5");
         await _page.GetByLabel("For this many minutes").FillAsync("10");
         await save.ClickAsync();
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("The rule was not saved. smart-light-01 is a demo device");
+        await ExpectProblemAboveAsync("Save rule", "The rule was not saved. smart-light-01 is a demo device");
         await _page.GetByLabel("Device", new() { Exact = true }).SelectOptionAsync(deviceId);
         await save.ClickAsync();
         await Expect(_page.GetByText($"Rule \"{name}\" is saved.")).ToBeVisibleAsync();
@@ -371,9 +486,91 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
     }
 
     [Fact]
+    public async Task Rules_ShowWhatChangedElsewhereAndKeepWhatSomebodyIsDoing()
+    {
+        var suffix = $"{Guid.NewGuid():N}"[..8];
+        await AddLightAsync($"porch-{suffix}", "Porch lamp");
+        using var client = await _fixture.SignedInHttpClientAsync();
+        (await client.PostAsJsonAsync("/api/Automation/rules", new
+        {
+            name = $"Porch {suffix}", trigger = new { deviceId = $"porch-{suffix}", comparison = "above", watts = 5, minutes = 10 }
+        })).EnsureSuccessStatusCode();
+        var connecting = ConnectionToAsync("deviceStatus");
+        await SignInAsync("/automation");
+        var release = new TaskCompletionSource();
+        await _page.RouteAsync("**/api/Automation/rules/*", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+
+        var ruleSwitch = _page.GetByRole(AriaRole.Switch, new() { Name = $"Porch {suffix}" });
+        await ruleSwitch.ClickAsync();
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add a rule" }).ClickAsync();
+        var name = _page.GetByLabel("Name", new() { Exact = true });
+        await name.PressSequentiallyAsync("Laundr");
+        await _fixture.AddTextRuleAsync($"Elsewhere {suffix}");
+        Report(await connecting);
+
+        await Expect(_page.GetByText($"Elsewhere {suffix}")).ToBeVisibleAsync();
+        await Expect(name).ToBeFocusedAsync();
+        await Expect(name).ToHaveValueAsync("Laundr");
+        await Expect(ruleSwitch).ToBeDisabledAsync();
+        release.SetResult();
+        await Expect(ruleSwitch).ToBeEnabledAsync();
+        await Expect(ruleSwitch).ToHaveAttributeAsync("aria-checked", "false");
+    }
+
+    [Fact]
+    public async Task LateAnswer_LeavesWhatSomebodyStartedMeanwhile()
+    {
+        var suffix = $"{Guid.NewGuid():N}"[..8];
+        await AddLightAsync($"cellar-{suffix}", "Cellar lamp");
+        var release = new TaskCompletionSource();
+        await _page.RouteAsync(new Regex("/api/(Automation/rules|v1/SmartDevices)$"), async route =>
+        {
+            if (route.Request.Method == "POST")
+            {
+                await release.Task;
+            }
+
+            await route.ContinueAsync();
+        });
+
+        await SignInAsync("/automation");
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add a rule" }).ClickAsync();
+        await _page.GetByLabel("Name", new() { Exact = true }).FillAsync($"First {suffix}");
+        await _page.GetByLabel("Device", new() { Exact = true }).SelectOptionAsync($"cellar-{suffix}");
+        await _page.GetByLabel("Watts").FillAsync("5");
+        await _page.GetByLabel("For this many minutes").FillAsync("10");
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Save rule" }).ClickAsync();
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Cancel" }).ClickAsync();
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add a rule" }).ClickAsync();
+        await _page.GetByLabel("Name", new() { Exact = true }).FillAsync("Second");
+        release.SetResult();
+
+        await Expect(_page.GetByRole(AriaRole.Heading, new() { Name = $"First {suffix}" })).ToBeVisibleAsync();
+        await Expect(_page.GetByLabel("Name", new() { Exact = true })).ToHaveValueAsync("Second", new() { Timeout = 1000 });
+
+        release = new();
+        await OpenAsync("/devices/new");
+        await FillDeviceAsync("Late lamp", $"late-{suffix}");
+        await _page.RunAndWaitForResponseAsync(async () =>
+        {
+            await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
+            await GoToAsync("Energy");
+            await Expect(Heading("Energy")).ToBeVisibleAsync();
+            release.SetResult();
+        }, new Regex("/v1/SmartDevices$"));
+        await _page.WaitForTimeoutAsync(500);
+        await Expect(Heading("Energy")).ToBeVisibleAsync();
+    }
+
+    [Fact]
     public async Task OldTextRule_DoesNotRunAndCanBeDeleted()
     {
         const string name = "Energy Saving Mode";
+        await _fixture.AddTextRuleAsync(name);
         await SignInAsync("/automation");
 
         var rule = _page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = name });
@@ -505,6 +702,9 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
     {
         await _fixture.RemoveAlertsAsync();
         await _fixture.AddAlertAsync(Lamp, new DateTime(2026, 1, 3, 5, 43, 0, DateTimeKind.Utc));
+        await _fixture.RemoveRulesAsync();
+        await _fixture.AddTextRuleAsync("Evening lights on");
+        var newcomer = await _fixture.AddUserAsync(TemporaryPassword);
         await _page.SetViewportSizeAsync(width, 800);
         await OpenAsync("/");
         await Expect(Heading("Sign in")).ToBeVisibleAsync();
@@ -517,7 +717,7 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
             ("Devices", _page.GetByRole(AriaRole.Switch, new() { Name = Lamp })),
             ("Energy", _page.GetByTestId("energy-total")),
             ("Alerts", _page.GetByText("Stopped reporting on 3 Jan 2026 at 11:13")),
-            ("Rules", _page.GetByText("Evening Lights On"))
+            ("Rules", _page.GetByText("Evening lights on"))
         })
         {
             await GoToAsync(link);
@@ -545,9 +745,9 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await _page.GetByRole(AriaRole.Link, new() { Name = "Accounts of your household" }).ClickAsync();
         await Expect(_page.GetByText("Administrator, this is you")).ToBeVisibleAsync();
         await _page.GetByRole(AriaRole.Button, new() { Name = "Add a person" }).ClickAsync();
+        await _page.GetByRole(AriaRole.Button, new() { Name = $"Make administrator: {newcomer}" }).ClickAsync();
         await CheckPageAsync("household");
 
-        var newcomer = await _fixture.AddUserAsync(TemporaryPassword);
         await _page.GetByRole(AriaRole.Link, new() { Name = "Account", Exact = true }).ClickAsync();
         await _page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
         await SubmitSignInAsync(TemporaryPassword, newcomer);
@@ -666,27 +866,13 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
     private IEnumerable<string?> LampCommands() =>
         _fixture.Commands.Where(sent => sent.Topic.Split('/').Contains(LampId)).Select(sent => sent.Command);
 
-    /// <summary>Call this before the page connects. The connection is the real one, and the test can add messages to it.</summary>
-    private async Task<IWebSocketRoute> ConnectionToAsync(string hub)
-    {
-        var connected = new TaskCompletionSource<IWebSocketRoute>();
-        await _page.RouteWebSocketAsync(new Regex($"/hubs/{hub}"), socket =>
-            socket.ConnectToServer().OnMessage(message =>
-            {
-                // The server's first message completes the handshake.
-                socket.Send(message.Text!);
-                connected.TrySetResult(socket);
-            }));
-        return await connected.Task.WaitAsync(TimeSpan.FromSeconds(30));
-    }
-
-    private async Task FillDeviceAsync(string name, string id)
+    private async Task FillDeviceAsync(string name, string id, string manufacturer = "Acme")
     {
         await _page.GetByLabel("Name", new() { Exact = true }).FillAsync(name);
         await _page.GetByLabel("Device ID").FillAsync(id);
         await _page.GetByLabel("Type").SelectOptionAsync(new SelectOptionValue { Label = "Light" });
         await _page.GetByLabel("Room").FillAsync("Hall");
-        await _page.GetByLabel("Manufacturer").FillAsync("Acme");
+        await _page.GetByLabel("Manufacturer").FillAsync(manufacturer);
     }
 
     // The browser runs in India. Not on the same day there, the text has a date too.
