@@ -192,8 +192,8 @@ public sealed class DeviceToggleTests : IDisposable
     private IEnumerable<string?> SentCommands() =>
         _factory.Broker.Invocations
             .Where(call => call.Method.Name == nameof(IMqttClientService.PublishAsync)
-                && (string)call.Arguments[0] == $"nexushome/devices/{DeviceId}/cmd")
-            .Select(call => JsonSerializer.Deserialize<JsonElement>((string)call.Arguments[1]).GetProperty("Command").GetString());
+                && (string)call.Arguments[0]! == $"nexushome/devices/{DeviceId}/cmd")
+            .Select(call => JsonSerializer.Deserialize<JsonElement>((string)call.Arguments[1]!).GetProperty("Command").GetString());
 
     public void Dispose()
     {

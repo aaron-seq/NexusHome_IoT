@@ -339,52 +339,13 @@ public class EnhancedMqttClientServiceTests : IDisposable
         VerifyLogMessage(LogLevel.Information, $"Successfully unsubscribed from topic pattern {topicPattern}");
     }
 
-    [Theory]
-    [InlineData("device/+/telemetry", "device/123/telemetry", true)]
-    [InlineData("device/+/telemetry", "device/456/telemetry", true)]
-    [InlineData("device/+/telemetry", "device/123/status", false)]
-    [InlineData("device/+/telemetry", "device/123/telemetry/extra", false)]
-    [InlineData("device/#", "device/123/telemetry", true)]
-    [InlineData("device/#", "device/123/status/online", true)]
-    [InlineData("device/#", "system/alerts", false)]
-    [InlineData("exact/topic", "exact/topic", true)]
-    [InlineData("exact/topic", "different/topic", false)]
-    [Trait("Category", "Unit")]
-    [Trait("Component", "MqttClient")]
-    public void TopicPatternMatching_ShouldWorkCorrectly(string pattern, string topic, bool expectedMatch)
-    {
-        // This test validates the internal topic pattern matching logic
-        // Since the method is private, we test it through the subscription mechanism
-        
-        // Arrange
-        var messageReceived = false;
-        var receivedTopic = string.Empty;
-        var receivedPayload = string.Empty;
-
-        Func<string, string, Task> messageHandler = (receivedTopicArg, receivedPayloadArg) =>
-        {
-            messageReceived = true;
-            receivedTopic = receivedTopicArg;
-            receivedPayload = receivedPayloadArg;
-            return Task.CompletedTask;
-        };
-
-        // Act - This would be tested in integration tests where we can actually simulate message reception
-        // For unit tests, we're validating the pattern matching logic conceptually
-        
-        // Assert
-        // The actual pattern matching is tested through integration tests
-        // Here we document the expected behavior
-        expectedMatch.Should().Be(expectedMatch, $"Pattern '{pattern}' should {(expectedMatch ? "match" : "not match")} topic '{topic}'");
-    }
-
     private void VerifyLogMessage(LogLevel logLevel, string message)
     {
         _mockLogger.Verify(
             logger => logger.Log(
                 logLevel,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains(message)),
+                It.Is<It.IsAnyType>((v, t) => v!.ToString()!.Contains(message)),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.AtLeastOnce);

@@ -486,7 +486,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
         commandResult.Should().ContainKey("deviceId");
         commandResult.Should().ContainKey("commandType");
         commandResult.Should().ContainKey("status");
-        commandResult["status"].ToString().Should().Be("queued");
+        commandResult!["status"].ToString().Should().Be("queued");
         commandResult["deviceId"].ToString().Should().Be(testDevice.UniqueDeviceIdentifier);
         commandResult["commandType"].ToString().Should().Be(commandRequest.CommandType);
 
@@ -558,7 +558,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
         processingResult.Should().ContainKey("deviceId");
         processingResult.Should().ContainKey("timestamp");
         processingResult.Should().ContainKey("status");
-        processingResult["status"].ToString().Should().Be("processed");
+        processingResult!["status"].ToString().Should().Be("processed");
         processingResult["deviceId"].ToString().Should().Be(testDevice.UniqueDeviceIdentifier);
 
         _testOutputHelper.WriteLine($"Successfully processed telemetry for device {testDevice.DeviceFriendlyName}");
@@ -766,8 +766,8 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
     private List<string> PublishedTo(SmartHomeDevice device) =>
         _factory.Broker.Invocations
             .Where(call => call.Method.Name == nameof(IMqttClientService.PublishAsync)
-                && (string)call.Arguments[0] == $"nexushome/devices/{device.UniqueDeviceIdentifier}/cmd")
-            .Select(call => (string)call.Arguments[1])
+                && (string)call.Arguments[0]! == $"nexushome/devices/{device.UniqueDeviceIdentifier}/cmd")
+            .Select(call => (string)call.Arguments[1]!)
             .ToList();
 
     private async Task SeedTestDatabase()
