@@ -24,7 +24,7 @@
         </div>
         <div>
             <label for="to">To</label>
-            <input id="to" type="date" required max="@(Period.LastDays(1).To.ToString("O"))" @bind="_to"
+            <input id="to" type="date" required @bind="_to"
                    aria-invalid="@(_error is null ? null : "true")" aria-describedby="@(_error is null ? null : "to-error")" />
             @if (_error is not null)
             {
