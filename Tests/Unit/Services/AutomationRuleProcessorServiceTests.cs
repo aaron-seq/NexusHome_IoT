@@ -15,8 +15,10 @@ public sealed class AutomationRuleProcessorServiceTests
     [Theory, InlineData(typeof(InvalidOperationException)), InlineData(typeof(TaskCanceledException))]
     public async Task FailedCheck_DoesNotStopTheWorker(Type exception)
     {
+        using var checkStarted = new SemaphoreSlim(0);
         var engine = new Mock<IAutomationRuleEngine>();
         engine.Setup(rules => rules.EvaluateRulesAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => checkStarted.Release())
             .ThrowsAsync((Exception)Activator.CreateInstance(exception)!);
         await using var provider = new ServiceCollection()
             .AddLogging()
@@ -26,7 +28,8 @@ public sealed class AutomationRuleProcessorServiceTests
 
         await worker.StartAsync(CancellationToken.None);
 
-        engine.Verify(rules => rules.EvaluateRulesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        (await checkStarted.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeTrue("the worker checks the rules when it starts");
+        await Task.WhenAny(worker.ExecuteTask!, Task.Delay(200));
         worker.ExecuteTask!.IsCompleted.Should().BeFalse("it waits for the next check");
         await worker.StopAsync(CancellationToken.None);
     }
