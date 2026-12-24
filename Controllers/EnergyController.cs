@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -164,7 +166,8 @@ public class EnergyController : ControllerBase
             return ValidationProblem(ModelState);
         }
 
-        if (!TimeZoneInfo.TryFindSystemTimeZoneById(timeZone ?? "UTC", out var zone))
+        // An empty value arrives as null, like a missing one.
+        if (!TryFindTimeZone(timeZone ?? (Request.Query.ContainsKey(nameof(timeZone)) ? "" : "UTC"), out var zone))
         {
             ModelState.AddModelError(nameof(timeZone), "The time zone must be an IANA name such as Asia/Kolkata.");
             return ValidationProblem(ModelState);
@@ -327,6 +330,18 @@ public class EnergyController : ControllerBase
             _logger.LogError(ex, "Error generating energy forecast");
             return StatusCode(500, new { error = "Failed to generate forecast" });
         }
+    }
+
+    /// <summary>
+    /// Finds a time zone by its IANA name or an alias of it. On Linux .NET reads the file of that name, so
+    /// every name from a request must go through here.
+    /// </summary>
+    private static bool TryFindTimeZone(string name, [NotNullWhen(true)] out TimeZoneInfo? zone)
+    {
+        zone = null;
+        return name.Length <= 64
+            && Regex.IsMatch(name, @"\A[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}\z")
+            && TimeZoneInfo.TryFindSystemTimeZoneById(name, out zone);
     }
 
     /// <summary>

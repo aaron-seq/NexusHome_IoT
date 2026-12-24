@@ -134,7 +134,7 @@ In Development, the demo devices get a simulated reading every minute, so your o
 `GET /api/Energy/cost` returns the total cost of a period, and in `dailyCosts` the energy and cost of each day with readings.
 
 - Costs are the stored energy times the price in `EnergyPrice__PerKwh` that is set now, so the first price you set covers the whole history. A new price also changes the costs of earlier periods. Restart the API after a change. Without a price, the report has the energy but no costs.
-- Days run from midnight to midnight in the time zone that you name in `timeZone`, such as `Asia/Kolkata`, or UTC. A day when the clocks change has 23 or 25 hours. An unknown name gets `400`.
+- Days run from midnight to midnight in the time zone that you name in `timeZone`, such as `Asia/Kolkata`, or UTC. A day when the clocks change has 23 or 25 hours. An unknown or empty name gets `400`.
 - `from` and `to` are moments. For whole local days, give them the offset of that zone, with `+` written as `%2B`: `from=2026-03-01T00:00%2B05:30`. The period can be at most 367 days long.
 
 Earlier versions stored a cost with each reading. It stays in the database but is not used. New readings have none, so if you go back to an earlier version, it shows a cost of 0 for them.

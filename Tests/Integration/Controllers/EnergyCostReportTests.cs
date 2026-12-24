@@ -120,6 +120,8 @@ public sealed class EnergyCostReportTests
             // What Chrome calls the same zone.
             ("Asia/Calcutta", "2026-03-08T00:00+05:30", "2026-03-11T00:00+05:30", [24, 24, 24]),
             ("Asia/Kathmandu", "2026-03-08T00:00+05:45", "2026-03-11T00:00+05:45", [24, 24, 24]),
+            ("Etc/GMT+5", "2026-03-08T00:00-05:00", "2026-03-11T00:00-05:00", [24, 24, 24]),
+            ("America/Argentina/Buenos_Aires", "2026-03-08T00:00-03:00", "2026-03-11T00:00-03:00", [24, 24, 24]),
             ("America/New_York", "2026-03-07T00:00-05:00", "2026-03-10T00:00-04:00", [24, 23, 24]),
             ("Europe/Berlin", "2026-03-28T00:00+01:00", "2026-03-31T00:00+02:00", [24, 23, 24]),
             ("Europe/Berlin", "2026-10-24T00:00+02:00", "2026-10-27T00:00+01:00", [24, 25, 24])
@@ -135,20 +137,41 @@ public sealed class EnergyCostReportTests
         }
     }
 
+    [Fact]
+    public async Task NameThatIsNoTimeZone_Gets400()
+    {
+        await using var app = await TestApp.StartAsync("Sqlite");
+        string[] names =
+        [
+            "", " ", "Mars/Olympus_Mons", "Asia", "Asia/", "India Standard Time", @"Asia\Kolkata", "Asia/Kolkata\n",
+            "../../../etc/hostname", "../../../dev/zero", "/dev/zero", new string('A', 5000)
+        ];
+
+        foreach (var name in names)
+        {
+            // Reading /dev/zero as a time zone would never end.
+            var response = await app.Client.GetAsync($"/api/Energy/cost?timeZone={Uri.EscapeDataString(name)}")
+                .WaitAsync(TimeSpan.FromSeconds(10));
+
+            await ShouldRefuseAsync(response, "timeZone", name[..Math.Min(name.Length, 30)]);
+        }
+    }
+
     [Theory]
-    [InlineData("timeZone=Mars/Olympus_Mons", "timeZone")]
-    // A folder and a file next to the time zones.
-    [InlineData("timeZone=Asia", "timeZone")]
-    [InlineData("timeZone=../../../etc/hostname", "timeZone")]
-    [InlineData("from=2025-01-01&to=2026-01-04", "from")]
-    [InlineData("from=2020-01-01", "from")]
-    public async Task UnknownZoneOrTooLongPeriod_Gets400(string query, string field)
+    [InlineData("from=2025-01-01&to=2026-01-04")]
+    [InlineData("from=2020-01-01")]
+    public async Task TooLongPeriod_Gets400(string period)
     {
         await using var app = await TestApp.StartAsync("Sqlite");
 
-        var response = await app.Client.GetAsync($"/api/Energy/cost?{query}");
+        var response = await app.Client.GetAsync($"/api/Energy/cost?{period}");
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await ShouldRefuseAsync(response, "from", period);
+    }
+
+    private static async Task ShouldRefuseAsync(HttpResponseMessage response, string field, string value)
+    {
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, "of '{0}'", value);
         var problem = await response.Content.ReadFromJsonAsync<JsonObject>();
         problem!["errors"]!.AsObject().Select(error => error.Key).Should().Equal(field);
     }
