@@ -1,10 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using NexusHome.IoT.Core.Domain;
-using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Application.DTOs;
-using System.Text.Json;
+using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.Services;
+using NexusHome.IoT.Infrastructure.Data;
 
 namespace NexusHome.IoT.Controllers;
 
@@ -18,11 +18,16 @@ namespace NexusHome.IoT.Controllers;
 public class AutomationController : ControllerBase
 {
     private readonly SmartHomeDbContext _context;
+    private readonly IHostEnvironment _environment;
+    private readonly TimeProvider _clock;
     private readonly ILogger<AutomationController> _logger;
 
-    public AutomationController(SmartHomeDbContext context, ILogger<AutomationController> logger)
+    public AutomationController(
+        SmartHomeDbContext context, IHostEnvironment environment, TimeProvider clock, ILogger<AutomationController> logger)
     {
         _context = context;
+        _environment = environment;
+        _clock = clock;
         _logger = logger;
     }
 
@@ -37,28 +42,14 @@ public class AutomationController : ControllerBase
     {
         try
         {
-            // Priority, Condition and Action are the mapped columns; the
-            // PriorityLevel/TriggerCondition/ActionCommand aliases are
-            // [NotMapped] and cannot be translated to SQL.
             var rules = await _context.AutomationRules
                 .AsNoTracking()
+                .Include(r => r.SmartHomeDevice)
                 .OrderByDescending(r => r.Priority)
-                .Select(r => new AutomationRuleDto
-                {
-                    Id = r.Id,
-                    Name = r.RuleName,
-                    Description = r.Description,
-                    IsEnabled = r.IsActive,
-                    TriggerCondition = r.Condition,
-                    ActionCommand = r.Action,
-                    Priority = r.Priority,
-                    CreatedAt = r.CreatedAt,
-                    LastExecuted = r.LastExecutionTimestamp
-                })
                 .ToListAsync();
 
             _logger.LogInformation("Retrieved {Count} automation rules", rules.Count);
-            return Ok(rules);
+            return Ok(rules.ConvertAll(ToDto));
         }
         catch (Exception ex)
         {
@@ -83,6 +74,7 @@ public class AutomationController : ControllerBase
         {
             var rule = await _context.AutomationRules
                 .AsNoTracking()
+                .Include(r => r.SmartHomeDevice)
                 .FirstOrDefaultAsync(r => r.Id == id);
 
             if (rule == null)
@@ -90,20 +82,7 @@ public class AutomationController : ControllerBase
                 return NotFound(new { error = $"Rule {id} not found" });
             }
 
-            var ruleDto = new AutomationRuleDto
-            {
-                Id = rule.Id,
-                Name = rule.RuleName,
-                Description = rule.Description,
-                IsEnabled = rule.IsActive,
-                TriggerCondition = rule.TriggerCondition,
-                ActionCommand = rule.ActionCommand,
-                Priority = rule.PriorityLevel,
-                CreatedAt = rule.CreatedAt,
-                LastExecuted = rule.LastExecutionTimestamp
-            };
-
-            return Ok(ruleDto);
+            return Ok(ToDto(rule));
         }
         catch (Exception ex)
         {
@@ -120,6 +99,7 @@ public class AutomationController : ControllerBase
     /// <response code="201">Rule created successfully</response>
     /// <response code="400">Invalid rule data</response>
     [HttpPost("rules")]
+    [Authorize(Policy = "AdminAccess")]
     [ProducesResponseType(typeof(AutomationRuleDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<AutomationRuleDto>> CreateRule([FromBody] CreateAutomationRuleRequest request)
@@ -133,35 +113,23 @@ public class AutomationController : ControllerBase
         {
             var rule = new IntelligentAutomationRule
             {
-                RuleName = request.Name,
-                Description = request.Description,
-                TriggerCondition = request.TriggerCondition,
-                ActionCommand = request.ActionCommand,
-                PriorityLevel = request.Priority,
+                Name = request.Name,
+                Details = new RuleDetails { Description = request.Description },
+                Priority = request.Priority,
                 IsActive = request.IsEnabled,
-                ConditionsJson = JsonSerializer.Serialize(new { condition = request.TriggerCondition }),
-                ActionsJson = JsonSerializer.Serialize(new { action = request.ActionCommand }),
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = _clock.GetUtcNow().UtcDateTime
             };
+            if (!await SetTriggerAsync(rule, request.Trigger!))
+            {
+                return ValidationProblem(ModelState);
+            }
 
             _context.AutomationRules.Add(rule);
             await _context.SaveChangesAsync();
 
-            var ruleDto = new AutomationRuleDto
-            {
-                Id = rule.Id,
-                Name = rule.RuleName,
-                Description = rule.Description,
-                IsEnabled = rule.IsActive,
-                TriggerCondition = rule.TriggerCondition,
-                ActionCommand = rule.ActionCommand,
-                Priority = rule.PriorityLevel,
-                CreatedAt = rule.CreatedAt
-            };
+            _logger.LogInformation("Created automation rule {Id}: {Name}", rule.Id, rule.Name);
 
-            _logger.LogInformation("Created automation rule {Id}: {Name}", rule.Id, rule.RuleName);
-
-            return CreatedAtAction(nameof(GetRule), new { id = rule.Id }, ruleDto);
+            return CreatedAtAction(nameof(GetRule), new { id = rule.Id }, ToDto(rule));
         }
         catch (Exception ex)
         {
@@ -179,10 +147,13 @@ public class AutomationController : ControllerBase
     /// <response code="200">Rule updated successfully</response>
     /// <response code="404">Rule not found</response>
     /// <response code="400">Invalid update data</response>
+    /// <response code="409">The rule was changed at the same time. Nothing was saved; try again</response>
     [HttpPut("rules/{id}")]
+    [Authorize(Policy = "AdminAccess")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> UpdateRule(int id, [FromBody] UpdateAutomationRuleRequest request)
     {
         if (!ModelState.IsValid)
@@ -200,18 +171,30 @@ public class AutomationController : ControllerBase
             }
 
             // Update only provided fields
-            if (request.Name != null) rule.RuleName = request.Name;
-            if (request.Description != null) rule.Description = request.Description;
-            if (request.TriggerCondition != null) rule.TriggerCondition = request.TriggerCondition;
-            if (request.ActionCommand != null) rule.ActionCommand = request.ActionCommand;
-            if (request.Priority.HasValue) rule.PriorityLevel = request.Priority.Value;
-            if (request.IsEnabled.HasValue) rule.IsActive = request.IsEnabled.Value;
+            if (request.Trigger != null && !await SetTriggerAsync(rule, request.Trigger))
+            {
+                return ValidationProblem(ModelState);
+            }
+
+            if (request.Name != null) rule.Name = request.Name;
+            if (request.Description != null) rule.Details = rule.Details with { Description = request.Description };
+            if (request.Priority.HasValue) rule.Priority = request.Priority.Value;
+            if (request.IsEnabled is { } isEnabled && isEnabled != rule.IsActive)
+            {
+                rule.IsActive = isEnabled;
+                // What happened while it was off must not run it once it is on again.
+                rule.Details = rule.Details.StartAgain(_clock.GetUtcNow().UtcDateTime);
+            }
 
             await _context.SaveChangesAsync();
 
             _logger.LogInformation("Updated automation rule {Id}", id);
 
             return Ok(new { message = $"Rule {id} updated successfully" });
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ChangedMeanwhile(id);
         }
         catch (Exception ex)
         {
@@ -227,9 +210,12 @@ public class AutomationController : ControllerBase
     /// <returns>Success response</returns>
     /// <response code="204">Rule deleted successfully</response>
     /// <response code="404">Rule not found</response>
+    /// <response code="409">The rule was changed at the same time. Nothing was deleted; try again</response>
     [HttpDelete("rules/{id}")]
+    [Authorize(Policy = "AdminAccess")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DeleteRule(int id)
     {
         try
@@ -248,10 +234,74 @@ public class AutomationController : ControllerBase
 
             return NoContent();
         }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ChangedMeanwhile(id);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error deleting rule {Id}", id);
             return StatusCode(500, new { error = "Failed to delete rule" });
         }
+    }
+
+    private ConflictObjectResult ChangedMeanwhile(int id) =>
+        Conflict(new { error = $"Rule {id} was changed at the same time. Try again." });
+
+    /// <summary>
+    /// Gives the rule a trigger, or adds a model error if the device cannot have one
+    /// </summary>
+    private async Task<bool> SetTriggerAsync(IntelligentAutomationRule rule, PowerTriggerDto trigger)
+    {
+        var device = await _context.SmartDevices
+            .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == trigger.DeviceId && d.IsActive);
+        if (device == null || AutomationRuleEngine.IsSimulated(device, _environment))
+        {
+            ModelState.AddModelError("Trigger.DeviceId", device == null
+                ? $"There is no device {trigger.DeviceId}."
+                : $"{trigger.DeviceId} is a demo device, and its readings are simulated.");
+            return false;
+        }
+
+        var power = new PowerLimit(trigger.Comparison!, trigger.Watts!.Value, trigger.Minutes!.Value);
+        if (rule.SmartHomeDeviceId == device.Id && rule.Details.Power == power)
+        {
+            // A form sent it back unchanged, so the rule goes on from where it is.
+            return true;
+        }
+
+        rule.TriggerType = IntelligentAutomationRule.PowerTrigger;
+        rule.SmartHomeDevice = device;
+        rule.Condition = $"Uses {power}";
+        rule.Action = "Create an alert";
+        rule.Details = (rule.Details with { Power = power }).StartAgain(_clock.GetUtcNow().UtcDateTime);
+        return true;
+    }
+
+    private AutomationRuleDto ToDto(IntelligentAutomationRule rule)
+    {
+        var details = rule.Details;
+        var reason = AutomationRuleEngine.WhyNotRunnable(rule, _environment);
+        return new AutomationRuleDto
+        {
+            Id = rule.Id,
+            Name = rule.Name,
+            Description = details.Description,
+            IsEnabled = rule.IsActive,
+            IsRunnable = reason == null,
+            NotRunnableReason = reason,
+            Trigger = details.Power is not { } power ? null : new PowerTriggerDto
+            {
+                DeviceId = rule.SmartHomeDevice?.UniqueDeviceIdentifier,
+                Comparison = power.Comparison,
+                Watts = power.Watts,
+                Minutes = power.Minutes
+            },
+            TriggerCondition = rule.Condition,
+            ActionCommand = rule.Action,
+            Priority = rule.Priority,
+            CreatedAt = rule.CreatedAt,
+            LastExecuted = rule.LastExecuted
+        };
     }
 }

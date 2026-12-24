@@ -1,6 +1,7 @@
 # Production overlay for the NexusHome IoT Platform.
 #
-# Usage:
+# Usage (the first command builds the image, unless NEXUSHOME_IMAGE names a published one):
+#   docker compose build nexushome-app
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 #
 # Every secret is read from the environment. The application refuses to start
@@ -25,6 +26,7 @@ services:
 
   sqlserver:
     environment:
+      # Standard needs a licence from Microsoft. Express is free but limits the size of the database.
       - MSSQL_PID=Standard
     # The database port stays on the internal network in production.
     ports: !reset []

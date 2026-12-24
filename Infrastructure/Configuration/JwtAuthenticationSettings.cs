@@ -31,13 +31,14 @@ public class JwtAuthenticationSettings
     public string Audience { get; set; } = "NexusHome.Clients";
 
     /// <summary>
-    /// Access token expiration time in minutes
+    /// Access token expiration time in minutes. Ending a sign-in stops its API access at once, but a live
+    /// connection may stay open for this long.
     /// </summary>
     [Range(5, 10080)] // 5 minutes to 1 week
-    public int ExpirationMinutes { get; set; } = 60;
+    public int ExpirationMinutes { get; set; } = 15;
 
     /// <summary>
-    /// Refresh token expiration time in days
+    /// Days after which an unused refresh token expires. Each refresh starts again.
     /// </summary>
     [Range(1, 365)] // 1 day to 1 year
     public int RefreshTokenExpirationDays { get; set; } = 7;
@@ -63,8 +64,9 @@ public class JwtAuthenticationSettings
     public bool ValidateIssuerSigningKey { get; set; } = true;
 
     /// <summary>
-    /// Clock skew tolerance in minutes to account for server time differences
+    /// Clock skew tolerance in minutes to account for server time differences.
+    /// It is added to the life of every access token.
     /// </summary>
     [Range(0, 30)]
-    public int ClockSkewMinutes { get; set; } = 5;
+    public int ClockSkewMinutes { get; set; } = 0;
 }

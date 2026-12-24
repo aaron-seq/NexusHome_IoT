@@ -1,0 +1,57 @@
+@* Shows the wanted state while it is saved. When saving fails, On has not changed, so the switch
+   returns to it by itself. aria-disabled keeps the keyboard focus, which disabled would drop. *@
+<button type="button" role="switch" class="switch" aria-label="@Label" aria-checked="@(Shown ? "true" : "false")"
+        aria-disabled="@(_wanted is null ? null : "true")" @onclick="ChangeAsync">
+    <span class="lever" aria-hidden="true"></span>
+    <span class="position" aria-hidden="true">
+        @if (Caption is not null)
+        {
+            <span class="note">@Caption</span>
+        }
+        @(Shown ? "On" : "Off")
+    </span>
+</button>
+@if (_error is not null)
+{
+    <p class="problem" role="alert">@Failure @_error</p>
+}
+
+@code {
+    private bool? _wanted;
+    private string? _error;
+
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public bool On { get; set; }
+
+    /// <summary>What it switches, where that is not plain to see. The label must contain it.</summary>
+    [Parameter] public string? Caption { get; set; }
+
+    /// <summary>What did not happen, as a sentence. The reason follows it.</summary>
+    [Parameter, EditorRequired] public string Failure { get; set; } = "";
+
+    /// <summary>Saves the wanted state and updates On, or throws an <see cref="ApiException"/>.</summary>
+    [Parameter, EditorRequired] public EventCallback<bool> Save { get; set; }
+
+    private bool Shown => _wanted ?? On;
+
+    private async Task ChangeAsync()
+    {
+        if (_wanted is not null)
+        {
+            return;
+        }
+
+        _error = null;
+        _wanted = !On;
+        try
+        {
+            await Save.InvokeAsync(!On);
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+
+        _wanted = null;
+    }
+}

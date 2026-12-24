@@ -1,0 +1,115 @@
+@page "/devices/{Id:int}"
+@inject ApiClient Api
+
+<PageTitle>@(_name ?? "Device") | NexusHome</PageTitle>
+<p class="way"><a href="devices">All devices</a></p>
+<h1 tabindex="-1">@(_name ?? "Device")</h1>
+
+<Remote @key="Id" @ref="_device" T="Found" Load="LoadAsync" KeepFresh What="this device" Context="found">
+    @if (found.Device is not { } device)
+    {
+        <p>NexusHome has no such device.</p>
+        return;
+    }
+
+    <div class="split">
+        <div>
+            <section class="panel" aria-label="State">
+                <div class="now">
+                    @if (Show.CanSwitch(device))
+                    {
+                        <DeviceSwitch Device="device" Reload="() => _device!.ReloadAsync()" />
+                    }
+                    @if (device is { IsOnline: true, LastSeen: { } reported })
+                    {
+                        <p class="amount">@Show.Power(device.PowerConsumption)</p>
+                        <p>Reported @Show.Ago(reported)</p>
+                    }
+                    else
+                    {
+                        <p class="trouble">@Show.Offline(device)</p>
+                    }
+                </div>
+                @if (Show.CanSwitch(device))
+                {
+                    <p class="note">@DeviceSwitch.Meaning</p>
+                }
+            </section>
+
+            @if (device.LastSeen is null)
+            {
+                <FirstReport Device="device" />
+            }
+            else
+            {
+                <section class="panel" aria-labelledby="energy">
+                    <h2 id="energy">Energy in the last 24 hours</h2>
+                    @* On its own, so that the switch still works when the readings cannot be loaded. *@
+                    <Remote T="List<Columns.Point>" Load="() => LoadHoursAsync(device.DeviceId)" KeepFresh What="its readings" Context="hours">
+                        @if (hours.Count == 0)
+                        {
+                            <p>No readings in the last 24 hours.</p>
+                        }
+                        else
+                        {
+                            <p class="amount">@Show.Energy(hours.Sum(hour => hour.Value ?? 0))</p>
+                            <Columns Title="Energy per hour" When="Hour" Points="hours" />
+                        }
+                    </Remote>
+                </section>
+            }
+        </div>
+
+        <section class="panel" aria-labelledby="about">
+            <h2 id="about">About this device</h2>
+            <dl>
+                <dt>Type</dt><dd>@Show.Kind(device)</dd>
+                <dt>Room</dt><dd>@device.Room</dd>
+                @Fact("Manufacturer", device.Manufacturer)
+                @Fact("Model", device.Model)
+                @Fact("Firmware", device.FirmwareVersion)
+                <dt>Device ID</dt><dd>@device.DeviceId</dd>
+            </dl>
+        </section>
+    </div>
+</Remote>
+
+@code {
+    private Remote<Found>? _device;
+    private string? _name;
+
+    [Parameter] public int Id { get; set; }
+
+    private async Task<Found> LoadAsync()
+    {
+        var device = (await Api.GetDevicesAsync()).Find(device => device.Id == Id);
+        _name = device?.Name;
+        StateHasChanged();
+        return new Found(device);
+    }
+
+    private async Task<List<Columns.Point>> LoadHoursAsync(string deviceId)
+    {
+        // 24 hours of the clock here. In some time zones, they start at half past in UTC.
+        var now = DateTime.UtcNow;
+        var first = now.AddHours(-23).AddTicks(-(now.ToLocalTime().Ticks % TimeSpan.TicksPerHour));
+        var totals = (await Api.GetReadingsAsync(deviceId, first))
+            .GroupBy(reading => (int)(reading.Timestamp - first).TotalHours)
+            .ToDictionary(hour => hour.Key, hour => hour.Sum(reading => reading.PowerConsumptionKwh));
+        return totals.Count == 0
+            ? []
+            : Enumerable.Range(0, 24)
+                .Select(hour => new Columns.Point(first.AddHours(hour).ToLocalTime().ToString("ddd HH:mm"), totals.TryGetValue(hour, out var total) ? total : null))
+                .ToList();
+    }
+
+    private static RenderFragment Fact(string name, string? value) => @<text>
+        @if (!string.IsNullOrWhiteSpace(value))
+        {
+            <dt>@name</dt>
+            <dd>@value</dd>
+        }
+    </text>;
+
+    private sealed record Found(Device? Device);
+}

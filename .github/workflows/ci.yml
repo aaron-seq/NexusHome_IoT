@@ -7,7 +7,7 @@ on:
     branches: [main, develop]
 
 env:
-  DOTNET_VERSION: '8.0.x'
+  DOTNET_VERSION: '10.0.x'
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
   DOTNET_NOLOGO: 1
   DOCKER_IMAGE: nexushome-iot
@@ -20,6 +20,23 @@ jobs:
   build-and-test:
     name: Build and test
     runs-on: ubuntu-latest
+
+    # The energy report tests also run on the production database engine.
+    # It lives only as long as this job, so the password protects nothing.
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: Ci-only-${{ github.run_id }}
+        ports:
+          - 127.0.0.1:1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P Ci-only-${{ github.run_id }} -C -Q 'SELECT 1' -b"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 24
 
     steps:
       - name: Checkout code
@@ -44,7 +61,12 @@ jobs:
       - name: Build
         run: dotnet build NexusHome.IoT.sln --configuration Release --no-restore
 
+      # Tests/Browser drives the Chrome of this runner against the API. Its
+      # screenshots are uploaded with the test results.
       - name: Test
+        env:
+          SCREENSHOT_DIRECTORY: ${{ github.workspace }}/coverage/screenshots
+          TEST_SQLSERVER_CONNECTION: Server=127.0.0.1;User=sa;Password=Ci-only-${{ github.run_id }};TrustServerCertificate=true
         run: >
           dotnet test NexusHome.IoT.sln
           --configuration Release
@@ -54,12 +76,32 @@ jobs:
           --collect:"XPlat Code Coverage"
           --results-directory ./coverage
 
+      - name: Show the energy report measurements
+        run: grep -hE "Cost report over|Timestamp index on" coverage/*.trx
+
       - name: Upload test results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: test-results
           path: ./coverage
+
+  formatting:
+    name: Formatting
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Restore
+        run: dotnet restore NexusHome.IoT.sln
+      # To fix a failure, run the command without --verify-no-changes.
+      - name: Check the format
+        run: dotnet format NexusHome.IoT.sln --verify-no-changes --no-restore
 
   dependency-audit:
     name: Dependency vulnerability audit
@@ -109,8 +151,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Proves the published entry point starts and serves liveness, which is
-      # what the container health check depends on.
+      # Proves the published entry point starts, can create its database and serves the web client.
       - name: Smoke test the image
         run: |
           docker run -d --name nexushome-ci -p 8080:8080 \
@@ -119,17 +160,38 @@ jobs:
             -e ConnectionStrings__DefaultConnection="Data Source=/app/data/ci.db" \
             ${{ env.DOCKER_IMAGE }}:ci
           for i in $(seq 1 30); do
-            if curl -fsS http://localhost:8080/health/live > /dev/null 2>&1; then
-              echo "Application is live"
+            if curl -fsS http://localhost:8080/health/ready > /dev/null 2>&1; then
+              echo "Application is ready"
+              curl -fsS http://localhost:8080/devices | grep blazor.webassembly.js
+              curl -fsS -o /dev/null http://localhost:8080/_framework/blazor.webassembly.js
+              curl -sS -o /dev/null http://localhost:8080/api/v1/Auth/login -H 'Content-Type: application/json' -d '{"username":"two\nlines","password":"x"}'
+              docker logs nexushome-ci | grep -F '"two\nlines"'
               docker rm -f nexushome-ci
               exit 0
             fi
             sleep 2
           done
-          echo "::error::Application did not become healthy"
+          echo "::error::Application did not become ready"
           docker logs nexushome-ci
           docker rm -f nexushome-ci
           exit 1
+
+      # A sign-out needs no database, and its cookie is Secure only if the API believes the header.
+      - name: Check that the API trusts a proxy on this computer but not a container
+        env:
+          MqttBroker__Host: mqtt-broker
+          MqttBroker__Port: 1883
+        run: |
+          docker tag ${{ env.DOCKER_IMAGE }}:ci nexushome-iot:latest
+          docker compose up -d --no-build --no-deps nexushome-app
+          sign_out="curl -fsS -o /dev/null -D - -X POST -H X-Forwarded-Proto:https"
+          host=$($sign_out --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:5000/api/v1/Auth/logout) \
+            || { docker compose logs nexushome-app; exit 1; }
+          container=$(docker compose exec -T nexushome-app $sign_out http://nexushome-app:8080/api/v1/Auth/logout)
+          docker compose down
+          grep -i '^set-cookie: nexushome-refresh=.*; secure' <<< "$host"
+          cookie=$(grep -i '^set-cookie: nexushome-refresh=' <<< "$container")
+          if grep -i '; secure' <<< "$cookie"; then exit 1; fi
 
       - name: Check that the MQTT broker needs a login and stays private in production
         env:
@@ -142,9 +204,77 @@ jobs:
             exit 1
           fi
           docker compose exec -T mqtt-broker mosquitto_pub -h localhost -u ci -P ci-only-password -t ci -m x
+
+          # A device may publish as itself only, up to 64 KB, and read only its own commands.
+          docker compose exec -T mqtt-broker mosquitto_passwd -b /mosquitto/data/passwords lamp-1 ci-only-password
+          docker compose restart mqtt-broker
+          docker compose up -d --wait mqtt-broker
+          publish() { docker compose exec -T mqtt-broker mosquitto_pub -h localhost -P ci-only-password -q 1 -r -m x -u "$1" -t "nexushome/devices/$2"; }
+          read_as() { docker compose exec -T mqtt-broker mosquitto_sub -h localhost -P ci-only-password -W 3 -v -u "$1" -t 'nexushome/devices/#' || true; }
+          publish lamp-1 lamp-1/telemetry
+          publish lamp-1 lamp-1/cmd
+          publish lamp-1 lamp-2/telemetry
+          # The broker confirms this one too, so PublishAsync of the API has to know the limit.
+          head -c 65537 /dev/zero | tr '\0' x | docker compose exec -T mqtt-broker mosquitto_pub -h localhost -P ci-only-password -q 1 -r -s -u lamp-1 -t nexushome/devices/lamp-1/status
+          seen=$(read_as ci)
+          publish ci lamp-1/cmd
+          publish ci lamp-2/cmd
+          seen="$seen, then $(read_as lamp-1)"
+          if [ "$seen" != "nexushome/devices/lamp-1/telemetry x, then nexushome/devices/lamp-1/cmd x" ]; then
+            echo "::error::Wrong topic rights: $seen"
+            exit 1
+          fi
           docker compose down
           docker compose -f docker-compose.yml -f docker-compose.prod.yml config --format json \
             | jq --exit-status '.services["mqtt-broker"].ports // [] | length == 0'
+
+  demo:
+    name: One-command demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Follow the README on a clean clone
+        run: bash demo/smoke-test.sh
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Look at the demo in Chrome
+        env:
+          SCREENSHOT_DIRECTORY: ${{ runner.temp }}
+        run: >
+          dotnet test Tests/NexusHome.IoT.Tests.csproj
+          --configuration Release
+          --filter Component=Demo
+
+      # The source of docs/images/demo.png
+      - name: Upload the screenshot
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-screenshot
+          path: ${{ runner.temp }}/demo.png
+
+      - name: Remove the demo as the README says
+        run: |
+          cd "$(dirname "$DEMO_SECRETS")/.."
+          cp demo/secrets.env "$RUNNER_TEMP/old.env"
+          remove=$(grep -o 'docker compose [^`]*down -v[^`]*' README.md)
+          echo "$remove"
+          $remove
+          filter="name=nexushome-demo"
+          left=$(docker ps -aq --filter "$filter"; docker volume ls -q; docker network ls -q --filter "$filter"; docker image ls -q "nexushome-demo-*")
+          [ -z "$left" ] || { echo "::error::Left behind: $left"; exit 1; }
+          # What stays is the copy of the old secrets, which the next start must replace.
+          docker compose -f demo/compose.yml run --rm setup
+          if cmp demo/secrets.env "$RUNNER_TEMP/old.env"; then echo "::error::Old secrets were used again"; exit 1; fi
+
+      - name: Show the logs
+        if: failure()
+        run: for id in $(docker ps -aq); do docker logs --tail 100 "$id" 2>&1; done
 
   security-scan:
     name: Filesystem security scan

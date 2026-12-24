@@ -11,9 +11,6 @@
 **/node_modules/
 
 Tests/
-NexusHome.Web/
-NexusHome.WebApp/
-NexusHome.DeviceSimulator/
 
 **/*.user
 **/*.db
@@ -28,6 +25,7 @@ NexusHome.DeviceSimulator/
 
 Dockerfile*
 docker-compose*.yml
+demo/
 *.md
 
 # Local worktrees and persistent runtime data are not image inputs

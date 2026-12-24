@@ -29,8 +29,8 @@ public class BleSimulationService
         // Return a mock uncommissioned device
         return new List<BleDeviceCandidate>
         {
-            new BleDeviceCandidate 
-            { 
+            new BleDeviceCandidate
+            {
                 Discriminator = 1234,
                 VendorId = 0xFFF1,
                 ProductId = 0x8001,
@@ -70,7 +70,7 @@ public class BleSimulationService
         await Task.Delay(3000); // Simulate network join
 
         _logger.LogInformation("Device successfully commissioned! It should now appear via mDNS.");
-        
+
         // Logical handover: The simulated device "joins" the network.
         // In a real simulation, we might trigger a mock mDNS announcement here.
         // For now, we assume the user's manual 'Add Device' flow in Phase 4 handles the rest.

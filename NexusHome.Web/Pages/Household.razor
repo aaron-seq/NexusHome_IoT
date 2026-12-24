@@ -1,0 +1,237 @@
+@page "/household"
+@using System.ComponentModel.DataAnnotations
+@inject ApiClient Api
+@inject Session Session
+@inject IJSRuntime JS
+
+<PageTitle>Household | NexusHome</PageTitle>
+<p class="way"><a href="account">Your account</a></p>
+<div class="title">
+    <h1 tabindex="-1">Household</h1>
+    @if (_draft is null && Session.IsAdministrator)
+    {
+        <button type="button" class="main" @onclick="@(() => (_draft, _error, _failed, _done, _added, _promoting, _focus) = (new(), null, null, null, null, null, "main form input"))">Add a person</button>
+    }
+</div>
+<AdminOnly>
+    <p>
+        Everyone signs in with an account of their own. All of them see everything and use the switches.
+        An administrator also adds devices, rules and accounts.
+    </p>
+    <p class="done" role="status">@_done</p>
+    @if (_added is { } added)
+    {
+        <section class="panel" aria-labelledby="added">
+            <h2 id="added">Pass this on to @added.Name</h2>
+            <dl>
+                <dt>User name</dt><dd>@added.Name</dd>
+                <dt>Temporary password</dt><dd>@added.Password</dd>
+            </dl>
+            <p>Do it now, because nobody can look up the password later.</p>
+        </section>
+    }
+
+    @if (_draft is { } draft)
+    {
+        <EditForm Model="draft" OnValidSubmit="AddAsync" OnInvalidSubmit="@(async () => await JS.InvokeVoidAsync("nexusHome.focus", "[aria-invalid=true]"))" class="panel form" autocomplete="off" novalidate>
+            <DataAnnotationsValidator />
+            <h2>New account</h2>
+
+            <label for="name">User name</label>
+            <InputText id="name" @bind-Value="draft.Name" maxlength="50" autocapitalize="none" spellcheck="false" aria-describedby="name-error" />
+            <div id="name-error"><ValidationMessage For="() => draft.Name" /></div>
+
+            <label for="password">Temporary password</label>
+            <InputText id="password" @bind-Value="draft.Password" autocapitalize="none" spellcheck="false" aria-describedby="password-hint password-error" />
+            <p id="password-hint" class="note">At least 12 characters. Tell it to them. They choose their own when they first sign in.</p>
+            <div id="password-error"><ValidationMessage For="() => draft.Password" /></div>
+
+            <label for="role">Role</label>
+            <InputSelect id="role" @bind-Value="draft.Role">
+                <option value="User">User</option>
+                <option value="Administrator">Administrator</option>
+            </InputSelect>
+
+            @if (_error is not null && _failed is null)
+            {
+                <p class="problem" role="alert">The account was not added. @_error</p>
+            }
+            <div class="actions">
+                <button type="submit" class="main" aria-disabled="@(_busy ? "true" : null)">@(_busy ? "Adding…" : "Add account")</button>
+                <button type="button" @onclick="() => _draft = null">Cancel</button>
+            </div>
+        </EditForm>
+    }
+
+    <Remote @ref="_accounts" T="List<HouseholdAccount>" Load="LoadAsync" KeepFresh What="the accounts" Context="accounts">
+        <ul class="panel rows entries">
+            @foreach (var account in accounts)
+            {
+                <li @key="account.Id">
+                    <div>
+                        <h2>@account.Username</h2>
+                        <p>
+                            @account.Role@(account.Username == Session.UserName ? ", this is you" : "")@(account.IsActive ? "" : ", cannot sign in")
+                        </p>
+                        @if (account.MustChangePassword)
+                        {
+                            <p class="note">Has not chosen a password yet</p>
+                        }
+                    </div>
+                    @if (account.Username != Session.UserName)
+                    {
+                        <Switch Label="@($"{account.Username} can sign in")" Caption="Can sign in" On="account.IsActive"
+                                Failure="@($"The account of {account.Username} was not changed.")" Save="on => EnableAsync(account, on)" />
+                        <div class="actions">
+                            @if (_promoting == account.Id)
+                            {
+                                <p id="promotion">An administrator can change everything here, your account included.</p>
+                                <button type="button" class="main" id="confirm-role" aria-describedby="promotion" aria-disabled="@(_busy ? "true" : null)"
+                                        @onclick="@(() => ChangeRoleAsync(account, "Administrator"))">Yes, make administrator</button>
+                                <button type="button" @onclick="@(() => (_promoting, _focus) = (null, $"#role-{account.Id}"))">Keep as user</button>
+                            }
+                            else if (account.Role == "User")
+                            {
+                                <button type="button" class="quiet" id="role-@account.Id" aria-label="Make administrator: @account.Username"
+                                        @onclick="() => AskToPromote(account)">Make administrator</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="quiet" id="role-@account.Id" aria-label="Make user: @account.Username"
+                                        aria-disabled="@(_busy ? "true" : null)" @onclick="@(() => ChangeRoleAsync(account, "User"))">Make user</button>
+                            }
+                        </div>
+                    }
+                    @if (_failed == account.Id)
+                    {
+                        <p class="problem" role="alert">The role of @account.Username was not changed. @_error</p>
+                    }
+                </li>
+            }
+        </ul>
+        @if (accounts.Count > 1)
+        {
+            <p class="note">Switching an account off signs that person out at once. Their account stays, and you can switch it on again.</p>
+        }
+    </Remote>
+</AdminOnly>
+
+@code {
+    private Remote<List<HouseholdAccount>>? _accounts;
+    private Draft? _draft;
+    private int? _promoting;
+    private int? _failed;
+    private string? _error;
+    private string? _done;
+    private (string Name, string Password)? _added;
+    private bool _busy;
+    private string? _focus;
+
+    // What replaced the pressed button.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus is { } selector)
+        {
+            _focus = null;
+            await JS.InvokeVoidAsync("nexusHome.focus", selector);
+        }
+    }
+
+    private async Task<List<HouseholdAccount>> LoadAsync()
+    {
+        var accounts = await Api.GetAccountsAsync();
+        // Somebody else answered the open question. If it was this page, ChangeRoleAsync closes it.
+        if (!_busy && accounts.Find(account => account.Id == _promoting)?.Role != "User")
+        {
+            _promoting = null;
+        }
+
+        return accounts;
+    }
+
+    private void AskToPromote(HouseholdAccount account) =>
+        (_promoting, _error, _failed, _done, _added, _focus) = (account.Id, null, null, null, null, "#confirm-role");
+
+    private async Task AddAsync()
+    {
+        if (_busy || _draft is not { } draft)
+        {
+            return;
+        }
+
+        (_busy, _error, _failed) = (true, null, null);
+        try
+        {
+            await Api.AddAccountAsync(draft.Name.Trim(), draft.Password, draft.Role);
+            // Somebody may have closed the form meanwhile, or opened another one.
+            if (_draft == draft)
+            {
+                (_draft, _done, _added) = (null, $"{draft.Name.Trim()} can now sign in.", (draft.Name.Trim(), draft.Password));
+            }
+
+            await _accounts!.ReloadAsync();
+        }
+        catch (ApiException exception)
+        {
+            if (_draft == draft)
+            {
+                _error = exception.Message;
+            }
+        }
+
+        _busy = false;
+    }
+
+    private async Task EnableAsync(HouseholdAccount account, bool on)
+    {
+        await Api.EnableAccountAsync(account.Id, on);
+        account.IsActive = on;
+        // A refresh meanwhile may have put another object with the old state in its place.
+        await _accounts!.ReloadAsync();
+    }
+
+    private async Task ChangeRoleAsync(HouseholdAccount account, string role)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        (_busy, _error, _failed, _done, _added) = (true, null, null, null, null);
+        try
+        {
+            await Api.ChangeRoleAsync(account.Id, role);
+            account.Role = role;
+            await _accounts!.ReloadAsync();
+        }
+        catch (ApiException exception)
+        {
+            (_failed, _error) = (account.Id, exception.Message);
+        }
+
+        _busy = false;
+        if (_promoting == account.Id)
+        {
+            (_promoting, _focus) = (null, $"#role-{account.Id}");
+        }
+    }
+
+    // The rules of CreateAccountRequestDto in the API, which also limits the password to 72 bytes.
+    private sealed class Draft
+    {
+        [Required(ErrorMessage = "Enter a user name."),
+         RegularExpression(@"[A-Za-z0-9][A-Za-z0-9._\-]{0,49}",
+             ErrorMessage = "Use only letters from a to z, digits, . _ and -, with a letter or digit first.")]
+        public string Name { get; set; } = "";
+
+        [Required(ErrorMessage = "Enter a temporary password."), MinLength(12, ErrorMessage = "Use at least 12 characters.")]
+        public string Password
+        {
+            get;
+            // Nobody would see a space at an end, and so the person could not sign in.
+            set => field = value.Trim();
+        } = "";
+
+        public string Role { get; set; } = "User";
+    }
+}

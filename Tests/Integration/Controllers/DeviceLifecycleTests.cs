@@ -78,6 +78,23 @@ public sealed class DeviceLifecycleTests : IDisposable
     }
 
     [Fact]
+    public async Task RegisterDevice_WithoutAManufacturer_LeavesItEmpty()
+    {
+        using var host = StartHost(mqttPort: UnusedPort());
+        using var client = await SignInAsync(host);
+
+        var response = await client.PostAsJsonAsync("/api/v1/SmartDevices", new
+        {
+            uniqueDeviceIdentifier = DeviceId,
+            deviceFriendlyName = "Hallway lamp",
+            deviceType = (int)DeviceCategory.Lighting
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await client.GetFromJsonAsync<JsonElement>($"/api/Device/{DeviceId}")).GetProperty("manufacturer").GetString().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ToggleDevice_WithoutBroker_Returns503ExplainingThatNothingWasSent()
     {
         using var host = StartHost(mqttPort: UnusedPort());
@@ -115,14 +132,11 @@ public sealed class DeviceLifecycleTests : IDisposable
     }
 
     [Fact]
-    public async Task RegisterAndToggle_WithBroker_PublishToTheDeviceTopics()
+    public async Task RegisterAndToggle_WithBroker_PublishOnlyTheCommand()
     {
         var port = UnusedPort();
         var topics = new ConcurrentQueue<string>();
-        using var broker = new MqttFactory().CreateMqttServer(new MqttServerOptionsBuilder()
-            .WithDefaultEndpoint()
-            .WithDefaultEndpointPort(port)
-            .Build());
+        using var broker = CreateBroker(port);
         broker.InterceptingPublishAsync += args =>
         {
             topics.Enqueue(args.ApplicationMessage.Topic);
@@ -140,8 +154,36 @@ public sealed class DeviceLifecycleTests : IDisposable
 
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         toggled.StatusCode.Should().Be(HttpStatusCode.Accepted);
-        await WaitUntilAsync(() => topics.Count >= 2, "both messages to reach the broker");
-        topics.Should().Equal($"nexushome/devices/{DeviceId}/status", $"nexushome/commands/{DeviceId}");
+        await WaitUntilAsync(() => topics.Count >= 1, "the command to reach the broker");
+        topics.Should().Equal($"nexushome/devices/{DeviceId}/cmd");
+    }
+
+    [Fact]
+    public async Task RegisterAndToggle_WhenTheBrokerStopsAnswering_StoreTheDeviceButNotTheSwitch()
+    {
+        var port = UnusedPort();
+        var answering = new TaskCompletionSource();
+        using var broker = CreateBroker(port);
+        broker.InterceptingPublishAsync += _ => answering.Task;
+        await broker.StartAsync();
+
+        using var host = StartHost(port);
+        using var client = await SignInAsync(host);
+        var mqtt = host.Services.GetRequiredService<IMqttClientService>();
+        await WaitUntilAsync(() => mqtt.IsConnected, "the API to connect to the broker");
+
+        var created = await client.PostAsJsonAsync("/api/v1/SmartDevices", NewDevice());
+        var toggled = await client.PostAsync($"/api/v1/SmartDevices/{DeviceId}/toggle", content: null);
+        var stillConnected = mqtt.IsConnected;
+        answering.SetResult();
+
+        using var scope = host.Services.CreateScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>().SmartDevices.SingleAsync();
+        using var all = new AssertionScope();
+        stillConnected.Should().BeTrue("a broker that lost power looks connected until the keep-alive fails");
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+        toggled.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        stored.IsSwitchedOn.Should().BeFalse();
     }
 
     [Theory]
@@ -157,6 +199,12 @@ public sealed class DeviceLifecycleTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await response.Content.ReadAsStringAsync()).Should().Contain("UniqueDeviceIdentifier");
     }
+
+    private static MqttServer CreateBroker(int port) =>
+        new MqttFactory().CreateMqttServer(new MqttServerOptionsBuilder()
+            .WithDefaultEndpoint()
+            .WithDefaultEndpointPort(port)
+            .Build());
 
     private WebApplicationFactory<Program> StartHost(int mqttPort) =>
         _factory.WithWebHostBuilder(builder =>

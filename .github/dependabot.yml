@@ -4,10 +4,11 @@ updates:
     directories:
       - "/"
       - "/NexusHome.Web"
+      - "/NexusHome.Simulator"
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
-    # Major versions (for example .NET 8 -> 10) are planned upgrades, not
+    # Major versions (for example .NET 10 -> 12) are planned upgrades, not
     # routine bumps.
     ignore:
       - dependency-name: "*"

@@ -1,8 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Moq;
 using NexusHome.IoT.Core.Domain;
 using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Infrastructure.Services;
@@ -14,15 +12,12 @@ namespace NexusHome.IoT.Tests.Unit.Services;
 [Trait("Component", "DeviceDataCollectionService")]
 public sealed class DeviceDataCollectionServiceTests
 {
-    [Theory]
-    [InlineData("Development", 0.12)]
-    [InlineData("Production", 0.0)]
-    public async Task SimulatedReading_HasACostOnlyInDevelopment(string environment, double costPerKwh)
+    [Fact]
+    public async Task SimulatedReading_HasTheEnergyOfItsMinute()
     {
         var databaseName = $"DataCollection_{Guid.NewGuid()}";
         await using var provider = new ServiceCollection()
             .AddLogging()
-            .AddSingleton(Mock.Of<IHostEnvironment>(host => host.EnvironmentName == environment))
             .AddDbContext<SmartHomeDbContext>(options => options.UseInMemoryDatabase(databaseName))
             .BuildServiceProvider();
         using var scope = provider.CreateScope();
@@ -42,8 +37,51 @@ public sealed class DeviceDataCollectionServiceTests
         var reading = await FirstReadingAsync(context);
         await service.StopAsync(CancellationToken.None);
 
-        reading.PowerConsumptionKilowattHours.Should().BePositive();
-        reading.CostEstimate.Should().Be(reading.PowerConsumptionKilowattHours * (decimal)costPerKwh);
+        // One minute at 1500 W, give or take the random half watt.
+        reading.PowerConsumptionKilowattHours.Should().BeApproximately(1.5m / 60, 0.0001m);
+    }
+
+    [Fact]
+    public async Task DeviceOfAUserAndDeletedDevice_AreNotSimulated()
+    {
+        var databaseName = $"DataCollection_{Guid.NewGuid()}";
+        await using var provider = new ServiceCollection()
+            .AddLogging()
+            .AddDbContext<SmartHomeDbContext>(options => options.UseInMemoryDatabase(databaseName))
+            .BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
+        var lastReport = DateTime.UtcNow.AddHours(-1);
+        SmartHomeDevice Device(string id, string? owner) => new()
+        {
+            UniqueDeviceIdentifier = id,
+            DeviceFriendlyName = id,
+            ManufacturerName = "Acme",
+            CreatedByUserId = owner,
+            IsCurrentlyOnline = true,
+            LastCommunicationTime = lastReport
+        };
+        var real = Device("real-meter", owner: "1");
+        var deleted = Device("deleted-meter", owner: null);
+        deleted.IsActive = false;
+        var demo = Device("demo-meter", owner: null);
+        // The service goes through the devices in this order.
+        context.SmartDevices.Add(real);
+        await context.SaveChangesAsync();
+        context.SmartDevices.Add(deleted);
+        await context.SaveChangesAsync();
+        context.SmartDevices.Add(demo);
+        await context.SaveChangesAsync();
+        using var service = ActivatorUtilities.CreateInstance<DeviceDataCollectionService>(provider);
+
+        await service.StartAsync(CancellationToken.None);
+        await FirstReadingAsync(context);
+        await service.StopAsync(CancellationToken.None);
+
+        (await context.EnergyConsumptions.AsNoTracking().Select(reading => reading.SmartHomeDeviceId).ToListAsync())
+            .Should().Equal(demo.Id);
+        (await context.SmartDevices.AsNoTracking().SingleAsync(device => device.Id == real.Id))
+            .LastCommunicationTime.Should().Be(lastReport, "nothing came from the device itself");
     }
 
     private static async Task<DeviceEnergyConsumption> FirstReadingAsync(SmartHomeDbContext context)

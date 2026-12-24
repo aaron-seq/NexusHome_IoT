@@ -6,17 +6,34 @@ namespace NexusHome.IoT.Application.DTOs;
 public class EnergyConsumptionSummaryDto
 {
     public decimal TotalConsumption { get; set; }
-    
-    public decimal AverageConsumption { get; set; }
-    
-    public decimal PeakConsumption { get; set; }
-    
-    public DateTime PeakTime { get; set; }
-    
+
+    /// <summary>
+    /// The part of the total from legacy readings, which have no measured period. It is
+    /// usually too high, because each was counted as an hour.
+    /// </summary>
+    public decimal LegacyConsumption { get; set; }
+
+    /// <summary>
+    /// What a device used per hour, in kWh, on average over the time that was measured.
+    /// Missing if the period has no measured readings.
+    /// </summary>
+    public decimal? AverageConsumption { get; set; }
+
+    /// <summary>
+    /// The most that one device used per measured hour, in kWh, within a UTC hour.
+    /// Missing if the period has no measured readings.
+    /// </summary>
+    public decimal? PeakConsumption { get; set; }
+
+    /// <summary>
+    /// UTC start of the hour with the peak
+    /// </summary>
+    public DateTime? PeakTime { get; set; }
+
     public DatePeriod Period { get; set; } = new();
-    
+
     public DateTime Timestamp { get; set; }
-    
+
     public List<DeviceConsumptionBreakdown> DeviceBreakdown { get; set; } = new();
 }
 
@@ -36,44 +53,84 @@ public class DeviceConsumptionBreakdown
 {
     public string DeviceId { get; set; } = string.Empty;
     public string DeviceName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// An electricity meter, which measures what the other devices use a second time
+    /// </summary>
+    public bool IsMeter { get; set; }
+
+    /// <summary>
+    /// False for electricity meters, solar panels, inverters and batteries
+    /// </summary>
+    public bool CountsAsUse { get; set; }
+
     public decimal Consumption { get; set; }
     public decimal Percentage { get; set; }
 }
 
 /// <summary>
-/// Detailed cost analysis for energy consumption
+/// Costs over a period. Without a price, the currency, the price and all costs are missing.
 /// </summary>
 public class EnergyCostAnalysisDto
 {
-    public decimal TotalCost { get; set; }
-    
-    public decimal AverageCostPerKwh { get; set; }
-    
+    /// <summary>
+    /// ISO 4217 code of the currency of all costs, such as EUR
+    /// </summary>
+    public string? Currency { get; set; }
+
+    /// <summary>
+    /// The price that is set now. It counts for the whole period.
+    /// </summary>
+    public decimal? PricePerKwh { get; set; }
+
+    public decimal? TotalCost { get; set; }
+
+    /// <summary>
+    /// The part of the total from legacy readings, which have no measured period. It is
+    /// usually too high, because each was counted as an hour.
+    /// </summary>
+    public decimal? LegacyCost { get; set; }
+
+    /// <summary>
+    /// A row for each day with readings, the oldest first
+    /// </summary>
     public List<DailyCostBreakdown> DailyCosts { get; set; } = new();
-    
+
     public DatePeriod Period { get; set; } = new();
-    
-    public List<CostOptimizationSuggestion> Suggestions { get; set; } = new();
 }
 
 /// <summary>
-/// Daily cost breakdown
+/// Energy and cost of one day
 /// </summary>
 public class DailyCostBreakdown
 {
-    public DateTime Date { get; set; }
-    public decimal Consumption { get; set; }
-    public decimal Cost { get; set; }
-}
+    /// <summary>
+    /// The day in the requested time zone
+    /// </summary>
+    public DateOnly Date { get; set; }
 
-/// <summary>
-/// Cost optimization suggestion
-/// </summary>
-public class CostOptimizationSuggestion
-{
-    public string Title { get; set; } = string.Empty;
-    public string Description { get; set; } = string.Empty;
-    public decimal EstimatedSavings { get; set; }
+    /// <summary>
+    /// Energy in kWh
+    /// </summary>
+    public decimal Consumption { get; set; }
+
+    public decimal? Cost { get; set; }
+
+    /// <summary>
+    /// The part of the cost from legacy readings, which have no measured period
+    /// </summary>
+    public decimal? LegacyCost { get; set; }
+
+    /// <summary>
+    /// The part of the consumption that is not use: from electricity meters, which measure what the other
+    /// devices use a second time, and from solar panels, inverters and batteries
+    /// </summary>
+    public decimal MeterConsumption { get; set; }
+
+    /// <summary>
+    /// The part of the cost from the same devices
+    /// </summary>
+    public decimal? MeterCost { get; set; }
 }
 
 /// <summary>
@@ -81,14 +138,44 @@ public class CostOptimizationSuggestion
 /// </summary>
 public class EnergyForecastDto
 {
+    /// <summary>
+    /// False when there is too little recent history to predict from
+    /// </summary>
+    public bool HasSufficientData { get; set; }
+
+    /// <summary>
+    /// Empty without sufficient data
+    /// </summary>
     public List<ForecastDataPoint> Forecast { get; set; } = new();
-    
+
     public int HoursAhead { get; set; }
-    
-    public decimal PredictedConsumption { get; set; }
-    
-    public decimal ConfidenceLevel { get; set; }
-    
+
+    /// <summary>
+    /// Total for all hours, or null without sufficient data
+    /// </summary>
+    public decimal? PredictedConsumption { get; set; }
+
+    /// <summary>
+    /// How the prediction is made
+    /// </summary>
+    public string Method { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Whole UTC hours that the prediction is based on
+    /// </summary>
+    public DatePeriod BaselinePeriod { get; set; } = new();
+
+    /// <summary>
+    /// How many hours of the baseline period any device measured, at least in part
+    /// </summary>
+    public int HoursWithReadings { get; set; }
+
+    /// <summary>
+    /// How many devices with measured intervals in the baseline period are not in the
+    /// prediction, because the intervals cover too little of the time
+    /// </summary>
+    public int DevicesLeftOut { get; set; }
+
     public DateTime GeneratedAt { get; set; }
 }
 
@@ -99,6 +186,4 @@ public class ForecastDataPoint
 {
     public DateTime Timestamp { get; set; }
     public decimal PredictedConsumption { get; set; }
-    public decimal LowerBound { get; set; }
-    public decimal UpperBound { get; set; }
 }

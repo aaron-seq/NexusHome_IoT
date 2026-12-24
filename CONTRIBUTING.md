@@ -17,7 +17,7 @@ Follow [.editorconfig](.editorconfig) and nearby C# conventions: PascalCase publ
 
 Use asynchronous EF operations, `AsNoTracking` for read-only entity queries, and transactions when several writes must succeed together. Validate MQTT topics/payloads before processing and handle malformed input explicitly. Keep Core/Application/Infrastructure/API responsibilities cohesive; see the [architecture guide](docs/ARCHITECTURE.md) for current coupling rather than assuming separate assemblies.
 
-Unit tests use xUnit, Moq, and FluentAssertions. HTTP integration tests use `WebApplicationFactory` and an in-memory database; they do not prove SQL Server or physical-device behavior. Test success/failure boundaries, cancellation, and external failures where relevant. Preserve public routes, JSON contracts, recovery paths, and useful fixtures. CI does not enforce a coverage threshold.
+Unit tests use xUnit, Moq, and FluentAssertions. HTTP integration tests use `WebApplicationFactory` with an in-memory database or SQLite, and in CI also SQL Server; they do not prove how a physical device behaves. Test success/failure boundaries, cancellation, and external failures where relevant. Preserve public routes, JSON contracts, recovery paths, and useful fixtures. CI does not enforce a coverage threshold.
 
 ## Issues and releases
 

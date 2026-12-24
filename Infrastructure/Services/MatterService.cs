@@ -1,12 +1,12 @@
 using System.Net.NetworkInformation;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using NexusHome.IoT.Core.Domain;
-using NexusHome.IoT.Infrastructure.Data;
-using NexusHome.IoT.Core.Services.Interfaces;
-using NexusHome.IoT.Core.DTOs;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.DTOs;
+using NexusHome.IoT.Core.Services.Interfaces;
+using NexusHome.IoT.Infrastructure.Data;
 
 namespace NexusHome.IoT.Infrastructure.Services;
 
@@ -18,13 +18,8 @@ public class MatterService : IMatterService, IDisposable
     private readonly IMqttClientService _mqttService;
     private readonly Dictionary<ulong, MatterDevice> _commissionedDevices;
     private readonly Dictionary<string, MatterClusterHandler> _clusterHandlers;
-    private bool _isStarted;
     private readonly CancellationTokenSource _cancellationTokenSource;
     private readonly Timer _discoveryTimer;
-
-    public event EventHandler<MatterDeviceEventArgs>? DeviceCommissioned;
-    public event EventHandler<MatterDeviceEventArgs>? DeviceDecommissioned;
-    public event EventHandler<MatterAttributeEventArgs>? AttributeChanged;
 
     private readonly ulong _fabricId;
     private readonly ulong _nodeId;
@@ -52,7 +47,7 @@ public class MatterService : IMatterService, IDisposable
 
         InitializeClusterHandlers();
 
-        _discoveryTimer = new Timer(PerformDeviceDiscovery, null, 
+        _discoveryTimer = new Timer(PerformDeviceDiscovery, null,
             TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5));
     }
 
@@ -70,43 +65,41 @@ public class MatterService : IMatterService, IDisposable
     public async Task StartAsync()
     {
         // Ported StartAsync logic
-        _isStarted = true;
         await LoadCommissionedDevicesAsync();
         _logger.LogInformation("Matter service started");
     }
 
     public async Task StopAsync()
     {
-        _isStarted = false;
         _cancellationTokenSource.Cancel();
         _logger.LogInformation("Matter service stopped");
     }
-    
+
     // ... Implement other methods ...
     public Task CommissionDeviceAsync(string payload) { return Task.CompletedTask; } // Simplified for now
     public Task<bool> ConnectToDeviceAsync(string deviceId) { return Task.FromResult(true); }
-    public Task SendCommandAsync(string deviceId, string command, object payload) 
+    public Task SendCommandAsync(string deviceId, string command, object payload)
     {
         // Assume deviceId is string representation of NodeId
         if (ulong.TryParse(deviceId, out var nodeId))
         {
-             // Mapping command string to cluster/command Generic
-             // Stubbing for compilation
-             return Task.CompletedTask;
+            // Mapping command string to cluster/command Generic
+            // Stubbing for compilation
+            return Task.CompletedTask;
         }
         return Task.CompletedTask;
     }
-    
-    public Task<object> ReadAttributeAsync(string deviceId, string clusterId, string attributeId) 
+
+    public Task<object> ReadAttributeAsync(string deviceId, string clusterId, string attributeId)
     {
         return Task.FromResult((object)"Stub");
     }
-    
+
     public Task WriteAttributeAsync(string deviceId, string clusterId, string attributeId, object value)
     {
         return Task.CompletedTask;
     }
-    
+
     public Task SubscribeToEventsAsync(string deviceId)
     {
         return Task.CompletedTask;
@@ -154,9 +147,9 @@ public class MatterService : IMatterService, IDisposable
     {
         return deviceType switch
         {
-             DeviceCategory.LightingSystem => 0x0100,
-             DeviceCategory.ClimateControl => 0x0301,
-             _ => 0x0000
+            DeviceCategory.LightingSystem => 0x0100,
+            DeviceCategory.ClimateControl => 0x0301,
+            _ => 0x0000
         };
     }
 

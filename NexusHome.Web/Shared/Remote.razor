@@ -1,0 +1,89 @@
+@* Loads a value from the API and shows one of: loading, failed with a retry, or the value.
+   When a later refresh fails, the old value stays under a message that says how old it is. *@
+@typeparam T where T : class
+@inject LiveUpdates Live
+@implements IDisposable
+
+@if (_error is not null)
+{
+    <div class="problem" role="alert">
+        <p>Could not load @What. @_error@(_value is null ? "" : $" What you see below is from {_loadedAt:HH:mm}.")</p>
+        <button type="button" aria-disabled="@(_busy ? "true" : null)" @onclick="ReloadAsync">@(_busy ? "Trying…" : "Try again")</button>
+    </div>
+}
+@if (_value is not null)
+{
+    @ChildContent(_value)
+}
+else if (_error is null)
+{
+    <p class="loading" role="status">Loading @What…</p>
+}
+
+@code {
+    private T? _value;
+    private string? _error;
+    private DateTime _loadedAt;
+    private bool _busy;
+    private int _asked;
+    private int _shown;
+    private bool _gone;
+
+    [Parameter, EditorRequired] public Func<Task<T>> Load { get; set; } = null!;
+    [Parameter, EditorRequired] public RenderFragment<T> ChildContent { get; set; } = null!;
+
+    /// <summary>What is loaded, as in "Loading your devices…".</summary>
+    [Parameter, EditorRequired] public string What { get; set; } = "";
+
+    /// <summary>Loads again whenever <see cref="LiveUpdates"/> says so.</summary>
+    [Parameter] public bool KeepFresh { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (KeepFresh)
+        {
+            Live.Changed += OnChanged;
+        }
+
+        await ReloadAsync();
+    }
+
+    public async Task ReloadAsync()
+    {
+        var mine = ++_asked;
+        _busy = true;
+        T? value = null;
+        string? error = null;
+        try
+        {
+            value = await Load();
+        }
+        catch (ApiException exception)
+        {
+            error = exception.Message;
+        }
+
+        // Answers can arrive in another order. One that is overtaken only by newer questions still counts:
+        // on a slow connection there is always a newer question.
+        if (mine < _shown || _gone)
+        {
+            return;
+        }
+
+        (_shown, _busy, _error) = (mine, mine != _asked, error);
+        if (value is not null)
+        {
+            (_value, _loadedAt) = (value, DateTime.Now);
+        }
+
+        StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        Live.Changed -= OnChanged;
+        _gone = true;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(ReloadAsync);
+}

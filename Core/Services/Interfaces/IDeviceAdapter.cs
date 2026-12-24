@@ -9,7 +9,7 @@ public interface IDeviceAdapter : IAsyncDisposable
     /// Gets the protocol name (e.g., "Matter", "MQTT", "Zigbee").
     /// </summary>
     string ProtocolName { get; }
-    
+
     /// <summary>
     /// Gets whether the adapter is currently connected and operational.
     /// </summary>
@@ -24,6 +24,7 @@ public interface IDeviceAdapter : IAsyncDisposable
     /// Connects to a specific device.
     /// </summary>
     /// <param name="deviceId">Unique device identifier</param>
+    /// <param name="cancellationToken">Cancels the call</param>
     /// <returns>True if connection successful</returns>
     Task<bool> ConnectAsync(string deviceId, CancellationToken cancellationToken = default);
 
@@ -82,7 +83,7 @@ public class DeviceCommand
 {
     public string CommandName { get; set; } = string.Empty;
     public Dictionary<string, object> Parameters { get; set; } = new();
-    
+
     public static DeviceCommand TurnOn() => new() { CommandName = "TurnOn" };
     public static DeviceCommand TurnOff() => new() { CommandName = "TurnOff" };
     public static DeviceCommand Toggle() => new() { CommandName = "Toggle" };
@@ -98,7 +99,7 @@ public class CommandResult
     public bool Success { get; set; }
     public string? ErrorMessage { get; set; }
     public object? Data { get; set; }
-    
+
     public static CommandResult Ok(object? data = null) => new() { Success = true, Data = data };
     public static CommandResult Fail(string error) => new() { Success = false, ErrorMessage = error };
 }

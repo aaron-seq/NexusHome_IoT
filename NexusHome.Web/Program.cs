@@ -7,12 +7,14 @@ var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
-// Configure HttpClient
-builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) });
-builder.Services.AddScoped<NexusHome.Web.Services.LayoutStateService>();
+// The API serves this client, so its address is the page's own unless ApiBaseUrl names another.
+var apiAddress = builder.Configuration["ApiBaseUrl"] is { Length: > 0 } configured
+    ? configured.TrimEnd('/') + "/"
+    : builder.HostEnvironment.BaseAddress;
 
-// Register services
-builder.Services.AddScoped<ApiService>();
-builder.Services.AddScoped<SignalRService>();
+builder.Services.AddScoped(_ => new HttpClient { BaseAddress = new Uri(apiAddress), Timeout = TimeSpan.FromSeconds(20) });
+builder.Services.AddScoped<Session>();
+builder.Services.AddScoped<ApiClient>();
+builder.Services.AddScoped<LiveUpdates>();
 
 await builder.Build().RunAsync();

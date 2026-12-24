@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 
 namespace NexusHome.IoT.API.Middleware;
 
@@ -55,6 +56,7 @@ public class ErrorHandlingMiddleware
         {
             ArgumentException => (int)HttpStatusCode.BadRequest,
             KeyNotFoundException => (int)HttpStatusCode.NotFound,
+            DbUpdateConcurrencyException => (int)HttpStatusCode.Conflict,
             UnauthorizedAccessException => (int)HttpStatusCode.Unauthorized,
             NotImplementedException => (int)HttpStatusCode.NotImplemented,
             TimeoutException => (int)HttpStatusCode.RequestTimeout,

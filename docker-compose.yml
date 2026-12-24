@@ -26,7 +26,13 @@ services:
       - InitialAdmin__Username=${InitialAdmin__Username:-}
       - InitialAdmin__Email=${InitialAdmin__Email:-}
       - InitialAdmin__Password=${InitialAdmin__Password:-}
-      - WeatherApi__ApiKey=${WEATHER_API_KEY:-}
+      - EnergyRetention__RawReadingDays=${EnergyRetention__RawReadingDays:-}
+      - EnergyRetention__DryRun=${EnergyRetention__DryRun:-true}
+      - EnergyPrice__PerKwh=${EnergyPrice__PerKwh:-}
+      - EnergyPrice__Currency=${EnergyPrice__Currency:-}
+      # The gateway below. The port above is published only on this computer, so only
+      # programs on it, such as a reverse proxy, reach the API from that address.
+      - ForwardedHeaders__TrustedProxies=${ForwardedHeaders__TrustedProxies-172.30.37.1}
     depends_on:
       sqlserver:
         condition: service_healthy
@@ -35,7 +41,6 @@ services:
       mqtt-broker:
         condition: service_healthy
     volumes:
-      - app-logs:/app/logs
       - app-data:/app/data
       - app-uploads:/app/uploads
     networks:
@@ -45,7 +50,8 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 60s
+      # As in the Dockerfile, for a start that upgrades a large database.
+      start_period: 10m
 
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
@@ -96,7 +102,7 @@ services:
     environment:
       - MqttBroker__Username=${MqttBroker__Username}
       - MqttBroker__Password=${MqttBroker__Password}
-    # Keeps the API's login in step with .env. Logins added for devices are left alone.
+    # Keeps the API's login and its rights in step with .env. Logins added for devices are left alone.
     command:
       - sh
       - -ec
@@ -109,11 +115,15 @@ services:
         logins=/mosquitto/data/passwords
         (umask 077; touch "$$logins")
         mosquitto_passwd -b "$$logins" "$$MqttBroker__Username" "$$MqttBroker__Password"
-        chown mosquitto:mosquitto "$$logins"
-        chmod 600 "$$logins"
+        acl=/mosquitto/data/acl
+        printf 'user %s\ntopic readwrite nexushome/#\ntopic read $$SYS/broker/uptime\n\n' "$$MqttBroker__Username" > "$$acl"
+        cat /mosquitto/config/mosquitto.acl >> "$$acl"
+        chown mosquitto:mosquitto "$$logins" "$$acl"
+        chmod 600 "$$logins" "$$acl"
         exec mosquitto -c /mosquitto/config/mosquitto.conf
     volumes:
       - ./Configuration/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./Configuration/mosquitto.acl:/mosquitto/config/mosquitto.acl:ro
       - mqtt-data:/mosquitto/data
       - mqtt-logs:/mosquitto/log
     networks:
@@ -130,10 +140,14 @@ volumes:
   redis-data:
   mqtt-data:
   mqtt-logs:
-  app-logs:
   app-data:
   app-uploads:
 
 networks:
   nexushome-net:
     driver: bridge
+    # Fixed, so that the API can recognise a reverse proxy on this computer.
+    ipam:
+      config:
+        - subnet: 172.30.37.0/24
+          gateway: 172.30.37.1

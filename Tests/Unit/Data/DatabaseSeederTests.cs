@@ -30,7 +30,7 @@ public sealed class DatabaseSeederTests : IDisposable
         await SeedAsync(environment);
 
         (await _context.SmartDevices.AnyAsync()).Should().Be(expected);
-        (await _context.AutomationRules.AnyAsync()).Should().Be(expected);
+        (await _context.AutomationRules.AnyAsync()).Should().BeFalse("a rule for a demo device could not run");
         (await _context.EnergyConsumptions.AnyAsync()).Should().Be(expected);
     }
 
@@ -57,15 +57,19 @@ public sealed class DatabaseSeederTests : IDisposable
         _logger.Output.Should().Contain("InitialAdmin");
     }
 
-    [Fact]
-    public async Task Production_WithShortPassword_CreatesNoUserAndDoesNotLogThePassword()
+    // BCrypt ignores everything after 72 bytes; each "é" takes two.
+    [Theory]
+    [InlineData(11, 'x')]
+    [InlineData(73, 'x')]
+    [InlineData(37, 'é')]
+    public async Task Production_WithPasswordOfTheWrongLength_CreatesNoUserAndDoesNotLogThePassword(int length, char character)
     {
-        const string shortPassword = "short-pw-1";
+        var password = new string(character, length);
 
-        await SeedAsync("Production", password: shortPassword);
+        await SeedAsync("Production", password: password);
 
         (await _context.Users.AnyAsync()).Should().BeFalse();
-        _logger.Output.Should().Contain("InitialAdmin").And.NotContain(shortPassword);
+        _logger.Output.Should().Contain("InitialAdmin").And.Contain("72").And.NotContain(password);
     }
 
     [Fact]

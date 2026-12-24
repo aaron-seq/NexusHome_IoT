@@ -136,10 +136,10 @@ public class ColorControlClusterHandler : ClusterHandlerBase
         _colorMode = ColorMode.HueSaturation;
         _remainingTime = 0;
         OnHueSaturationChanged?.Invoke(_currentHue, _currentSaturation);
-        
-        _logger.LogInformation("Hue set to {Hue} ({Direction}, transition: {TransitionTime}ms)", 
+
+        _logger.LogInformation("Hue set to {Hue} ({Direction}, transition: {TransitionTime}ms)",
             _currentHue, direction, transitionTime * 100);
-        
+
         return Task.CompletedTask;
     }
 
@@ -149,10 +149,10 @@ public class ColorControlClusterHandler : ClusterHandlerBase
         _colorMode = ColorMode.HueSaturation;
         _remainingTime = 0;
         OnHueSaturationChanged?.Invoke(_currentHue, _currentSaturation);
-        
-        _logger.LogInformation("Saturation set to {Saturation} (transition: {TransitionTime}ms)", 
+
+        _logger.LogInformation("Saturation set to {Saturation} (transition: {TransitionTime}ms)",
             _currentSaturation, transitionTime * 100);
-        
+
         return Task.CompletedTask;
     }
 
@@ -163,10 +163,10 @@ public class ColorControlClusterHandler : ClusterHandlerBase
         _colorMode = ColorMode.HueSaturation;
         _remainingTime = 0;
         OnHueSaturationChanged?.Invoke(_currentHue, _currentSaturation);
-        
-        _logger.LogInformation("Hue/Saturation set to {Hue}/{Saturation} (transition: {TransitionTime}ms)", 
+
+        _logger.LogInformation("Hue/Saturation set to {Hue}/{Saturation} (transition: {TransitionTime}ms)",
             _currentHue, _currentSaturation, transitionTime * 100);
-        
+
         return Task.CompletedTask;
     }
 
@@ -177,10 +177,10 @@ public class ColorControlClusterHandler : ClusterHandlerBase
         _colorMode = ColorMode.CurrentXY;
         _remainingTime = 0;
         OnXYChanged?.Invoke(_currentX, _currentY);
-        
-        _logger.LogInformation("Color XY set to ({X}, {Y}) (transition: {TransitionTime}ms)", 
+
+        _logger.LogInformation("Color XY set to ({X}, {Y}) (transition: {TransitionTime}ms)",
             _currentX / 65535.0, _currentY / 65535.0, transitionTime * 100);
-        
+
         return Task.CompletedTask;
     }
 
@@ -190,11 +190,11 @@ public class ColorControlClusterHandler : ClusterHandlerBase
         _colorMode = ColorMode.ColorTemperature;
         _remainingTime = 0;
         OnColorTemperatureChanged?.Invoke(_colorTemperatureMireds);
-        
+
         var kelvin = 1000000 / _colorTemperatureMireds;
-        _logger.LogInformation("Color temperature set to {Mireds} mireds ({Kelvin}K) (transition: {TransitionTime}ms)", 
+        _logger.LogInformation("Color temperature set to {Mireds} mireds ({Kelvin}K) (transition: {TransitionTime}ms)",
             _colorTemperatureMireds, kelvin, transitionTime * 100);
-        
+
         return Task.CompletedTask;
     }
 
@@ -216,7 +216,7 @@ public class ColorControlClusterHandler : ClusterHandlerBase
             ATTR_COLOR_CAPABILITIES => new() { AttributeId = attributeId, Value = (ushort)(ColorCapabilities.HueSaturation | ColorCapabilities.XY | ColorCapabilities.ColorTemperature), Type = ClusterAttributeType.Bitmap16, Success = true },
             _ => new() { AttributeId = attributeId, Success = false, ErrorMessage = $"Unknown attribute: 0x{attributeId:X4}" }
         };
-        
+
         return Task.FromResult(result);
     }
 
@@ -231,7 +231,7 @@ public class ColorControlClusterHandler : ClusterHandlerBase
                     _colorMode = ColorMode.ColorTemperature;
                     OnColorTemperatureChanged?.Invoke(_colorTemperatureMireds);
                     return Task.FromResult(true);
-                    
+
                 default:
                     return Task.FromResult(false);
             }
@@ -270,7 +270,7 @@ public class ColorControlClusterHandler : ClusterHandlerBase
     public byte CurrentSaturation => _currentSaturation;
     public ushort ColorTemperatureKelvin => (ushort)(1000000 / _colorTemperatureMireds);
     public ColorMode CurrentColorMode => _colorMode;
-    
+
     // RGB conversion helpers
     public (byte R, byte G, byte B) GetRgb()
     {
@@ -283,7 +283,7 @@ public class ColorControlClusterHandler : ClusterHandlerBase
             _ => KelvinToRgb(1000000 / _colorTemperatureMireds)
         };
     }
-    
+
     public void SetRgb(byte r, byte g, byte b)
     {
         var (h, s, v) = RgbToHsv(r, g, b);
@@ -292,7 +292,7 @@ public class ColorControlClusterHandler : ClusterHandlerBase
         _colorMode = ColorMode.HueSaturation;
         OnHueSaturationChanged?.Invoke(_currentHue, _currentSaturation);
     }
-    
+
     public void SetColorTemperature(int kelvin)
     {
         var mireds = (ushort)(1000000 / Math.Clamp(kelvin, 2000, 6500));
@@ -305,7 +305,7 @@ public class ColorControlClusterHandler : ClusterHandlerBase
         var c = v * s;
         var x = c * (1 - Math.Abs(h / 60 % 2 - 1));
         var m = v - c;
-        
+
         var (r1, g1, b1) = h switch
         {
             < 60 => (c, x, 0.0),
@@ -315,20 +315,20 @@ public class ColorControlClusterHandler : ClusterHandlerBase
             < 300 => (x, 0.0, c),
             _ => (c, 0.0, x)
         };
-        
+
         return ((byte)((r1 + m) * 255), (byte)((g1 + m) * 255), (byte)((b1 + m) * 255));
     }
-    
+
     private static (double H, double S, double V) RgbToHsv(byte r, byte g, byte b)
     {
         var rf = r / 255.0;
         var gf = g / 255.0;
         var bf = b / 255.0;
-        
+
         var max = Math.Max(rf, Math.Max(gf, bf));
         var min = Math.Min(rf, Math.Min(gf, bf));
         var delta = max - min;
-        
+
         double h = 0;
         if (delta > 0)
         {
@@ -337,11 +337,11 @@ public class ColorControlClusterHandler : ClusterHandlerBase
             else h = 60 * ((rf - gf) / delta + 4);
         }
         if (h < 0) h += 360;
-        
+
         var s = max > 0 ? delta / max : 0;
         return (h, s, max);
     }
-    
+
     private static (byte R, byte G, byte B) XyToRgb(double x, double y)
     {
         // Simplified CIE XY to RGB conversion
@@ -349,23 +349,23 @@ public class ColorControlClusterHandler : ClusterHandlerBase
         var Y = 1.0;
         var X = (Y / y) * x;
         var Z = (Y / y) * z;
-        
+
         var r = X * 3.2406 - Y * 1.5372 - Z * 0.4986;
         var g = -X * 0.9689 + Y * 1.8758 + Z * 0.0415;
         var b = X * 0.0557 - Y * 0.2040 + Z * 1.0570;
-        
+
         return (
             (byte)Math.Clamp(r * 255, 0, 255),
             (byte)Math.Clamp(g * 255, 0, 255),
             (byte)Math.Clamp(b * 255, 0, 255)
         );
     }
-    
+
     private static (byte R, byte G, byte B) KelvinToRgb(int kelvin)
     {
         var temp = kelvin / 100.0;
         double r, g, b;
-        
+
         if (temp <= 66)
         {
             r = 255;
@@ -378,7 +378,7 @@ public class ColorControlClusterHandler : ClusterHandlerBase
             g = 288.1221695283 * Math.Pow(temp - 60, -0.0755148492);
             b = 255;
         }
-        
+
         return (
             (byte)Math.Clamp(r, 0, 255),
             (byte)Math.Clamp(g, 0, 255),
