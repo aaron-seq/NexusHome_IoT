@@ -31,14 +31,14 @@ public abstract class WebClientTestBase : IClassFixture<WebClientFixture>, IAsyn
         _blocked.Should().BeEmpty("the content security policy must allow what the pages need");
     }
 
-    protected async Task OpenBrowserAsync(int width, int height, ColorScheme colors)
+    protected async Task OpenBrowserAsync(int width, int height, ColorScheme colors, string timeZone = "Asia/Kolkata", string locale = "en-GB")
     {
         _context = await _fixture.Browser.NewContextAsync(new()
         {
             BaseURL = _fixture.Address,
             ColorScheme = colors,
-            Locale = "en-GB",
-            TimezoneId = "Asia/Kolkata",
+            Locale = locale,
+            TimezoneId = timeZone,
             ViewportSize = new() { Width = width, Height = height }
         });
         _context.SetDefaultTimeout(15_000);

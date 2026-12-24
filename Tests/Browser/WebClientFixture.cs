@@ -106,6 +106,8 @@ public sealed class WebClientFixture : IAsyncLifetime
                     // Every test signs in from the same address.
                     ["RateLimit__AttemptsPerAddress"] = "1000",
                     ["RateLimit__AttemptsPerAccount"] = "1000",
+                    ["EnergyPrice__PerKwh"] = "0.30",
+                    ["EnergyPrice__Currency"] = "EUR",
                     ["MqttBroker__Host"] = "127.0.0.1",
                     ["MqttBroker__Port"] = $"{_brokerPort}"
                 }
@@ -240,6 +242,21 @@ public sealed class WebClientFixture : IAsyncLifetime
             Message = ruleMessage ?? $"{deviceName} has not reported since {time:yyyy-MM-dd HH:mm} UTC.",
             CreatedAt = time,
             UpdatedAt = time
+        });
+        await context.SaveChangesAsync();
+    }
+
+    /// <summary>Stores what a device used in the minute that starts then.</summary>
+    public async Task AddEnergyAsync(string deviceId, DateTime start, decimal kilowattHours)
+    {
+        await using var context = OpenDatabase();
+        var device = await context.SmartDevices.SingleAsync(d => d.UniqueDeviceIdentifier == deviceId);
+        context.EnergyConsumptions.Add(new DeviceEnergyConsumption
+        {
+            SmartHomeDeviceId = device.Id,
+            MeasurementTimestamp = start,
+            IntervalEnd = start.AddMinutes(1),
+            PowerConsumptionKilowattHours = kilowattHours
         });
         await context.SaveChangesAsync();
     }

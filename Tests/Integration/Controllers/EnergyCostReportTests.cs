@@ -117,6 +117,8 @@ public sealed class EnergyCostReportTests
         {
             (null, "2026-03-08T00:00Z", "2026-03-11T00:00Z", [24, 24, 24]),
             ("Asia/Kolkata", "2026-03-08T00:00+05:30", "2026-03-11T00:00+05:30", [24, 24, 24]),
+            // What Chrome calls the first one. Ubuntu keeps such names in a package that is not always there.
+            ("Asia/Calcutta", "2026-03-08T00:00+05:30", "2026-03-11T00:00+05:30", [24, 24, 24]),
             ("Asia/Kathmandu", "2026-03-08T00:00+05:45", "2026-03-11T00:00+05:45", [24, 24, 24]),
             ("Etc/GMT+5", "2026-03-08T00:00-05:00", "2026-03-11T00:00-05:00", [24, 24, 24]),
             ("America/Argentina/Buenos_Aires", "2026-03-08T00:00-03:00", "2026-03-11T00:00-03:00", [24, 24, 24]),

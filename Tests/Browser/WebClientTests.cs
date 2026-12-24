@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.Playwright;
@@ -15,10 +17,15 @@ namespace NexusHome.IoT.Tests.Browser;
 public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase(fixture)
 {
     private const string Meter = "Main Power Monitor";
+    private const string ThermostatId = "smart-thermostat-01";
 
     [Fact]
     public async Task Home_ShowsWhatTheApiReports()
     {
+        // A reading on each side of midnight in India, where the browser is.
+        var midnight = DateTime.UtcNow.AddHours(5.5).Date.AddHours(-5.5);
+        await _fixture.AddEnergyAsync(LampId, midnight.AddMinutes(-1), 8);
+        await _fixture.AddEnergyAsync(LampId, midnight, 2);
         await SignInAsync("/");
 
         // The simulation adds readings once a minute, so ask the API again if one arrived in between.
@@ -28,8 +35,7 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
             await GoToAsync("Home");
             using var client = await _fixture.SignedInHttpClientAsync();
             var devices = await client.GetFromJsonAsync<JsonElement[]>("/api/Device");
-            var today = DateTime.UtcNow.Date;
-            var cost = await client.GetFromJsonAsync<JsonElement>($"/api/Energy/cost?from={today:yyyy-MM-dd}T00:00:00Z");
+            var cost = await client.GetFromJsonAsync<JsonElement>($"/api/Energy/cost?from={midnight:O}&timeZone=Asia/Kolkata");
             var online = devices!.Where(d => d.GetProperty("isOnline").GetBoolean()).ToLookup(d => d.GetProperty("deviceId").GetString() == MeterId);
             var watts = online[false].Sum(d => d.GetProperty("powerConsumption").GetDecimal());
             var meterWatts = online[true].Single().GetProperty("powerConsumption").GetDecimal();
@@ -39,14 +45,13 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
                 .ToContainTextAsync(meterWatts >= 1000 ? $"{meterWatts / 1000:0.00} kW" : $"{meterWatts:0.#} W", new() { Timeout = 3000 });
             var costToday = cost.GetProperty("dailyCosts")[0];
             var energy = costToday.GetProperty("consumption").GetDecimal() - costToday.GetProperty("meterConsumption").GetDecimal();
-            await Expect(_page.GetByTestId("energy-today"))
-                .ToHaveTextAsync(energy < 0.1m ? $"{energy * 1000:0.##} Wh" : $"{energy:0.00} kWh", new() { Timeout = 3000 });
+            await Expect(_page.GetByTestId("energy-today")).ToHaveTextAsync($"{energy:0.00} kWh", new() { Timeout = 3000 });
+            await Expect(_page.GetByText($"Costs €{energy * 0.30m:0.00}", new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = 3000 });
         });
 
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Kitchen" })).ToBeVisibleAsync();
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Electrical Panel" })).ToHaveCountAsync(0);
         await Expect(_page.GetByText("switches are on. Your devices use")).ToBeVisibleAsync();
-        await Expect(_page.GetByText("Costs roughly")).ToBeVisibleAsync();
     }
 
     [Fact]
@@ -354,7 +359,7 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
                   { "id": 4, "deviceId": "battery", "name": "Battery", "type": "BatteryStorageSystem", "location": "Garden", "isOnline": true, "powerConsumption": 500, "lastSeen": "{{seen}}" }
                 ]
                 """),
-            ("**/api/Energy/cost*", $$"""{ "dailyCosts": [{ "date": "{{day}}T00:00:00Z", "consumption": 9, "cost": 1 }] }"""),
+            ("**/api/Energy/cost*", $$"""{ "dailyCosts": [{ "date": "{{day}}", "consumption": 9, "cost": 1 }] }"""),
             ("**/api/Energy/consumption*", """
                 { "deviceBreakdown": [
                   { "deviceId": "roof", "deviceName": "Roof", "consumption": 6 },
@@ -390,18 +395,15 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
     {
         await SignInAsync("/energy");
 
-        await _page.GetByLabel("Period").SelectOptionAsync("custom");
-        await _page.GetByLabel("From").FillAsync("2024-12-25");
-        await _page.GetByLabel("To", new() { Exact = true }).FillAsync("2024-12-31");
-        await _page.GetByRole(AriaRole.Button, new() { Name = "Show", Exact = true }).ClickAsync();
+        await ShowDemoDaysAsync();
 
         // Seven demo days: 24 h * (150 + 12 + 50 W) + 3 devices * 138 Wh = 5.502 kWh a day, and the meter 24 h * 1200 W + 138 Wh.
         await Expect(_page.GetByTestId("energy-total")).ToHaveTextAsync("38.51 kWh");
-        await Expect(_page.GetByTestId("energy-cost")).ToHaveTextAsync("4.62");
-        await Expect(_page.GetByText("A rough estimate without a currency")).ToBeVisibleAsync();
+        await Expect(_page.GetByTestId("energy-cost")).ToHaveTextAsync("€11.55");
+        await Expect(_page.GetByText("At €0.30 per kWh")).ToBeVisibleAsync();
         await Expect(_page.GetByRole(AriaRole.Img, new() { Name = "Energy per day" })).ToBeVisibleAsync();
         await _page.GetByText("Show as a table").ClickAsync();
-        await Expect(_page.GetByRole(AriaRole.Table).GetByRole(AriaRole.Row)).ToHaveCountAsync(8);
+        await Expect(_page.GetByRole(AriaRole.Table).GetByRole(AriaRole.Row)).ToHaveCountAsync(9);
         await Expect(_page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = "Living Room Thermostat" })).ToContainTextAsync("68%");
         await Expect(_page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = Meter })).ToHaveTextAsync($"{Meter}202.57 kWh");
 
@@ -413,11 +415,148 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await _page.GetByRole(AriaRole.Button, new() { Name = "Show", Exact = true }).ClickAsync();
         await Expect(_page.GetByText("There is not enough history yet for a forecast")).ToBeVisibleAsync();
 
-        await _page.GetByLabel("From").FillAsync("2020-01-01");
-        await _page.GetByLabel("To", new() { Exact = true }).FillAsync("2020-01-02");
-        await _page.GetByRole(AriaRole.Button, new() { Name = "Show", Exact = true }).ClickAsync();
+        await ShowPeriodAsync("2020-01-01", "2020-01-02");
         await Expect(_page.GetByText("No readings in this period")).ToBeVisibleAsync();
         await Expect(_page.GetByTestId("energy-total")).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [InlineData("Asia/Kolkata", "2025-06-10", "2025-06-09T18:30Z", "2025-06-10T18:30Z")]
+    // The clocks go back, so this day has 25 hours.
+    [InlineData("Europe/Berlin", "2025-10-26", "2025-10-25T22:00Z", "2025-10-26T23:00Z")]
+    // They go back to midnight, so this day starts twice.
+    [InlineData("Atlantic/Azores", "2024-10-27", "2024-10-27T00:00Z", "2024-10-28T01:00Z")]
+    public async Task Energy_CountsDaysFromMidnightWhereTheBrowserIs(string timeZone, string date, string start, string end)
+    {
+        var day = DateOnly.Parse(date, CultureInfo.InvariantCulture);
+        foreach (var (time, before, after) in new[] { (start, 1, 2), (end, 4, 8) })
+        {
+            var midnight = DateTime.Parse(time, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal);
+            await _fixture.AddEnergyAsync(LampId, midnight.AddMinutes(-1), before);
+            await _fixture.AddEnergyAsync(LampId, midnight, after);
+        }
+
+        await _context.DisposeAsync();
+        await OpenBrowserAsync(1280, 800, ColorScheme.Light, timeZone);
+        await SignInAsync("/energy");
+        await ShowPeriodAsync(date, $"{day.AddDays(1):O}");
+        await _page.GetByText("Show as a table").ClickAsync();
+
+        await Expect(_page.GetByRole(AriaRole.Table).GetByRole(AriaRole.Row)).ToHaveTextAsync(new[]
+        {
+            "DayEnergy",
+            day.ToString("d MMM", CultureInfo.InvariantCulture) + "6.00 kWh",
+            day.AddDays(1).ToString("d MMM", CultureInfo.InvariantCulture) + "8.00 kWh"
+        });
+        await Expect(_page.GetByTestId("energy-total")).ToHaveTextAsync("14.00 kWh");
+        await Expect(_page.GetByTestId("energy-cost")).ToHaveTextAsync("€4.20");
+    }
+
+    [Fact]
+    public async Task BrowserWithoutAKnownTimeZone_GetsDaysInUtc()
+    {
+        await _page.AddInitScriptAsync(
+            """
+            const real = Intl.DateTimeFormat.prototype.resolvedOptions;
+            Intl.DateTimeFormat.prototype.resolvedOptions = function () { return { ...real.call(this), timeZone: 'Etc/Unknown' }; };
+            """);
+
+        var request = await _page.RunAndWaitForRequestAsync(() => SignInAsync("/"), new Regex("/api/Energy/cost"));
+
+        request.Url.Should().Contain("T00:00:00Z").And.Contain("timeZone=UTC");
+        await Expect(_page.GetByTestId("power-now")).ToBeVisibleAsync();
+    }
+
+    [Theory]
+    [InlineData("de-DE", "EUR", 0.30, "11,55 €", "At 0,30 € per kWh")]
+    // Yen have no decimals.
+    [InlineData("en-GB", "JPY", 31.5, "JP¥1,213", "At JP¥31.5 per kWh")]
+    [InlineData("en-GB", "EUR", 0.0001, "less than €0.01", "At €0.0001 per kWh")]
+    public async Task Energy_ShowsCostsInTheCurrencyOfThePrice(string locale, string currency, double price, string cost, string note)
+    {
+        await _context.DisposeAsync();
+        await OpenBrowserAsync(1280, 800, ColorScheme.Light, locale: locale);
+        await AnswerWithPriceAsync(currency, price);
+        await SignInAsync("/energy");
+
+        await ShowDemoDaysAsync();
+
+        await Expect(_page.GetByTestId("energy-cost")).ToHaveTextAsync(cost);
+        await Expect(_page.GetByText(note)).ToBeVisibleAsync();
+    }
+
+    [Theory]
+    [InlineData(320)]
+    [InlineData(375)]
+    [InlineData(1280)]
+    public async Task WithoutAPrice_NoAmountIsShownAndTheEnergyPageSaysHowToSetOne(int width)
+    {
+        await AnswerWithPriceAsync(null, null);
+        await _page.SetViewportSizeAsync(width, 800);
+        await SignInAsync("/");
+        await Expect(_page.GetByTestId("energy-today")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Costs")).ToHaveCountAsync(0);
+        await CheckPageAsync("home without a price");
+
+        await GoToAsync("Energy");
+        await Expect(_page.GetByTestId("energy-total")).ToBeVisibleAsync();
+        await Expect(_page.GetByTestId("energy-cost")).ToHaveCountAsync(0);
+        await Expect(_page.GetByText("EnergyPrice__PerKwh")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("EnergyPrice__Currency")).ToBeVisibleAsync();
+        await CheckPageAsync("energy without a price");
+    }
+
+    [Fact]
+    public async Task WithoutAPrice_AUserReadsWhomToAsk()
+    {
+        const string password = "another password 1";
+        var name = await _fixture.AddUserAsync(TemporaryPassword, password);
+        await AnswerWithPriceAsync(null, null);
+
+        await SignInAsync("/energy", password, name);
+
+        await Expect(_page.GetByText("ask the person who runs NexusHome")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("EnergyPrice__")).ToHaveCountAsync(0);
+        await Expect(_page.GetByTestId("energy-cost")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task Energy_StopsATooLongPeriodAtTheField()
+    {
+        await _page.SetViewportSizeAsync(320, 800);
+        await SignInAsync("/energy");
+        await Expect(_page.GetByTestId("energy-total")).ToBeVisibleAsync();
+        var asked = 0;
+        _page.Request += (_, request) => asked += request.Url.Contains("/api/Energy/cost") ? 1 : 0;
+
+        await ShowPeriodAsync("2023-01-01", "2024-12-31");
+
+        var to = _page.GetByLabel("To", new() { Exact = true });
+        await Expect(to).ToHaveAccessibleDescriptionAsync("Choose at most 92 days.");
+        await Expect(to).ToHaveAttributeAsync("aria-invalid", "true");
+        asked.Should().Be(0);
+        await CheckPageAsync("energy with a wrong period");
+
+        await ShowPeriodAsync("2023-01-01", "2023-01-02");
+        await Expect(_page.GetByText("No readings in this period")).ToBeVisibleAsync();
+        await Expect(to).ToHaveAccessibleDescriptionAsync("");
+    }
+
+    [Fact]
+    public async Task Device_ShowsTheHoursOfTheClockWhereTheBrowserIs()
+    {
+        // The hours of India start at half past in UTC.
+        var now = DateTime.UtcNow.AddHours(5.5);
+        var hour = now.Date.AddHours(now.Hour - 3);
+        await _fixture.AddEnergyAsync(ThermostatId, hour.AddHours(-5.5), 3);
+        await _fixture.AddEnergyAsync(ThermostatId, hour.AddHours(-5.5).AddMinutes(59), 4);
+
+        await SignInAsync("/devices");
+        await _page.GetByRole(AriaRole.Link, new() { Name = "Living Room Thermostat" }).ClickAsync();
+        await _page.GetByText("Show as a table").ClickAsync();
+
+        await Expect(_page.GetByRole(AriaRole.Row).Filter(new() { HasText = hour.ToString("ddd HH:mm", CultureInfo.InvariantCulture) }))
+            .ToContainTextAsync("7.00 kWh");
     }
 
     [Fact]
@@ -666,7 +805,7 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
             ("**/api/Device", "[]"),
             ("**/api/Automation/rules", "[]"),
             ("**/api/v1/Alerts*", """{ "items": [], "totalCount": 0, "pageNumber": 1, "pageSize": 50 }"""),
-            ("**/api/Energy/cost*", """{ "averageCostPerKwh": 0.12, "dailyCosts": [] }"""),
+            ("**/api/Energy/cost*", """{ "dailyCosts": [] }"""),
             ("**/api/Energy/consumption*", """{ "deviceBreakdown": [] }""")
         })
         {
@@ -846,7 +985,13 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
             """);
         for (var stop = 1; stop < stops; stop++)
         {
-            await _page.Keyboard.PressAsync("Tab");
+            // A date has a stop for each of its parts.
+            do
+            {
+                await _page.Keyboard.PressAsync("Tab");
+            }
+            while (await _page.EvaluateAsync<bool>("last => stops[last].type === 'date' && document.activeElement === stops[last]", stop - 1));
+
             (await _page.EvaluateAsync<string>(
                 """
                 expected => {
@@ -862,6 +1007,34 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
                 """, stop)).Should().BeEmpty("the keyboard focus must be easy to follow on the {0} page", page);
         }
     }
+
+    private async Task ShowPeriodAsync(string from, string to)
+    {
+        await _page.GetByLabel("Period").SelectOptionAsync("custom");
+        await _page.GetByLabel("From").FillAsync(from);
+        await _page.GetByLabel("To", new() { Exact = true }).FillAsync(to);
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Show", Exact = true }).ClickAsync();
+    }
+
+    // The last of the seven days ends on 1 January at 5:30 in India.
+    private Task ShowDemoDaysAsync() => ShowPeriodAsync("2024-12-25", "2025-01-01");
+
+    // The API reads the price only when it starts, so the test changes its answer.
+    private Task AnswerWithPriceAsync(string? currency, double? price) =>
+        _page.RouteAsync("**/api/Energy/cost*", async route =>
+        {
+            var answer = await route.FetchAsync();
+            var report = JsonNode.Parse(await answer.TextAsync())!.AsObject();
+            report.Remove("currency");
+            report.Remove("pricePerKwh");
+            if (price != null)
+            {
+                report["currency"] = currency;
+                report["pricePerKwh"] = price;
+            }
+
+            await route.FulfillAsync(new() { Response = answer, Body = report.ToJsonString() });
+        });
 
     private IEnumerable<string?> LampCommands() =>
         _fixture.Commands.Where(sent => sent.Topic.Split('/').Contains(LampId)).Select(sent => sent.Command);
