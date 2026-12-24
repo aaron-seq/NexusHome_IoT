@@ -376,7 +376,7 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await GoToAsync("Energy");
         await Expect(_page.GetByTestId("energy-total")).ToHaveTextAsync("1.00 kWh");
         await Expect(_page.GetByRole(AriaRole.Region, new() { Name = "What used the most" }).GetByRole(AriaRole.Listitem))
-            .ToHaveTextAsync(new Regex("^Desk lamp.*100%$"));
+            .ToHaveTextAsync("Desk lamp 1.00 kWh, 100%");
 
         await GoToAsync("Devices");
         await Expect(_page.GetByText("Solar panels", new() { Exact = true })).ToBeVisibleAsync();
