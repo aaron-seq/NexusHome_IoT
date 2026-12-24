@@ -178,31 +178,28 @@ public class EnergyController : ControllerBase
 
         try
         {
-            // At most 96 rows for each day leave the database, however many readings there are. Every zone is now
-            // a multiple of 15 minutes from UTC, so a quarter of an hour is never part of two local days.
+            // At most 96 rows for each day, meters and legacy readings apart, leave the database, however many
+            // readings there are. Every zone is now a multiple of 15 minutes from UTC, so a quarter of an hour is
+            // never part of two local days. The device type must be in the key: EF would read all readings again
+            // for each group if a sum used it.
             var quarters = await _context.EnergyConsumptions
                 .Where(e => e.MeasurementTimestamp >= startDate && e.MeasurementTimestamp < endDate)
-                .Select(e => new
-                {
-                    e.MeasurementTimestamp,
-                    e.PowerConsumptionKilowattHours,
-                    IsLegacy = e.IntervalEnd == null,
-                    IsMeter = e.SmartHomeDevice.DeviceType == DeviceCategory.ElectricityMeterDevice
-                })
                 .GroupBy(e => new
                 {
                     e.MeasurementTimestamp.Date,
                     e.MeasurementTimestamp.Hour,
-                    Quarter = e.MeasurementTimestamp.Minute / 15
+                    Quarter = e.MeasurementTimestamp.Minute / 15,
+                    IsLegacy = e.IntervalEnd == null,
+                    IsMeter = e.SmartHomeDevice.DeviceType == DeviceCategory.ElectricityMeterDevice
                 })
                 .Select(g => new
                 {
                     g.Key.Date,
                     g.Key.Hour,
                     g.Key.Quarter,
-                    Consumption = g.Sum(e => e.PowerConsumptionKilowattHours),
-                    LegacyConsumption = g.Where(e => e.IsLegacy).Sum(e => e.PowerConsumptionKilowattHours),
-                    MeterConsumption = g.Where(e => e.IsMeter).Sum(e => e.PowerConsumptionKilowattHours)
+                    g.Key.IsLegacy,
+                    g.Key.IsMeter,
+                    Consumption = g.Sum(e => e.PowerConsumptionKilowattHours)
                 })
                 .ToListAsync(HttpContext.RequestAborted);
 
@@ -211,7 +208,7 @@ public class EnergyController : ControllerBase
                 Currency = _price.PerKwh == null ? null : _price.Currency!.ToUpperInvariant(),
                 PricePerKwh = _price.PerKwh,
                 TotalCost = quarters.Sum(q => q.Consumption) * _price.PerKwh,
-                LegacyCost = quarters.Sum(q => q.LegacyConsumption) * _price.PerKwh,
+                LegacyCost = quarters.Where(q => q.IsLegacy).Sum(q => q.Consumption) * _price.PerKwh,
                 DailyCosts = quarters
                     .GroupBy(q => DateOnly.FromDateTime(
                         TimeZoneInfo.ConvertTimeFromUtc(q.Date.AddMinutes(q.Hour * 60 + q.Quarter * 15), zone)))
@@ -221,9 +218,9 @@ public class EnergyController : ControllerBase
                         Date = day.Key,
                         Consumption = day.Sum(q => q.Consumption),
                         Cost = day.Sum(q => q.Consumption) * _price.PerKwh,
-                        LegacyCost = day.Sum(q => q.LegacyConsumption) * _price.PerKwh,
-                        MeterConsumption = day.Sum(q => q.MeterConsumption),
-                        MeterCost = day.Sum(q => q.MeterConsumption) * _price.PerKwh
+                        LegacyCost = day.Where(q => q.IsLegacy).Sum(q => q.Consumption) * _price.PerKwh,
+                        MeterConsumption = day.Where(q => q.IsMeter).Sum(q => q.Consumption),
+                        MeterCost = day.Where(q => q.IsMeter).Sum(q => q.Consumption) * _price.PerKwh
                     })
                     .ToList(),
                 Period = new DatePeriod { From = startDate, To = endDate }

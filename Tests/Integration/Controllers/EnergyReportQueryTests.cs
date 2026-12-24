@@ -103,6 +103,7 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
         report["dailyCosts"]!.AsArray().Should().HaveCount(days + 1);
         // The last read finds the end of the result.
         database.Reads.Sum().Should().BeLessThanOrEqualTo(days * 96 + 1);
+        elapsed.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10), "each reading is read once, not once for each group");
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
