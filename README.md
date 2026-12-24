@@ -147,7 +147,7 @@ NexusHome is for reading and extending .NET code. If you want something else, th
 
 ## Roadmap
 
-Work is grouped into [milestones](https://github.com/aaron-seq/NexusHome_IoT/milestones). The next feature steps are [storing telemetry that arrives over MQTT](https://github.com/aaron-seq/NexusHome_IoT/issues/60) and [a one-command demo with simulated devices](https://github.com/aaron-seq/NexusHome_IoT/issues/61).
+Work is grouped into [milestones](https://github.com/aaron-seq/NexusHome_IoT/milestones). Help is most useful with the parts that the table above calls simulated or placeholders.
 
 ## Documentation
 

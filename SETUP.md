@@ -1,6 +1,6 @@
 # Setup and configuration
 
-Use the [README quickstart](README.md#quickstart) to restore, build, and start the API. The solution includes the API, its tests and [NexusHome.Web](NexusHome.Web/NexusHome.Web.csproj), the Blazor web client that the API serves. Development defaults to local SQLite and demo data; Docker, SQL Server, Redis, and MQTT are optional for inspecting the API.
+Use the [README quickstart](README.md#quickstart) to restore, build, and start the API. The solution includes the API, its tests, [NexusHome.Web](NexusHome.Web/NexusHome.Web.csproj), the Blazor web client that the API serves, and [NexusHome.Simulator](NexusHome.Simulator/Program.cs), the devices of the [demo](README.md). Development defaults to local SQLite and demo data; Docker, SQL Server, Redis, and MQTT are optional for inspecting the API.
 
 ## Configuration
 

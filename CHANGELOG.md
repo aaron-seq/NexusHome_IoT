@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - The API serves a new web client with sign-in, devices, energy, rules, alerts and an account page. It shows only stored data, on phones and computers, in light and dark ([#42](https://github.com/aaron-seq/NexusHome_IoT/issues/42))
+- `docker compose -f demo/compose.yml up --build` starts a demo with five simulated devices that report over MQTT ([#61](https://github.com/aaron-seq/NexusHome_IoT/issues/61))
 - An alert when a device stops reporting, at `/api/v1/Alerts` and live on `/hubs/notifications` ([#94](https://github.com/aaron-seq/NexusHome_IoT/issues/94))
 - Devices report telemetry and their on/off state over MQTT, and clients hear about it live on `/hubs/deviceStatus` ([#60](https://github.com/aaron-seq/NexusHome_IoT/issues/60))
 - Power rules create an alert, for example when the washing machine stays below 5 watts for 3 minutes ([#95](https://github.com/aaron-seq/NexusHome_IoT/issues/95))
