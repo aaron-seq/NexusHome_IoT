@@ -1,0 +1,116 @@
+# NexusHome with simulated devices, started by the command in the README. It shares nothing with
+# docker-compose.yml: it has its own project name, volumes and secrets, and uses no value from .env.
+name: nexushome-demo
+
+services:
+  # Makes the secrets at the first start. They stay in a volume that only these services mount.
+  setup:
+    image: eclipse-mosquitto:2.0
+    network_mode: none
+    attach: false
+    volumes:
+      - secrets:/secrets
+      - .:/demo
+    # The image would leave volumes without a name behind.
+    tmpfs: &no-volumes
+      - /mosquitto/data
+      - /mosquitto/log
+    command:
+      - sh
+      - -ec
+      - |
+        random() { tr -dc 'a-hjkmnp-z2-9' < /dev/urandom | head -c "$$1"; }
+        if [ ! -s /secrets/secrets.env ]; then
+          {
+            echo "JwtAuthentication__SecretKey=$$(random 48)"
+            echo "InitialAdmin__Password=$$(random 16)"
+            echo "MqttBroker__Password=$$(random 32)"
+            echo "SIMULATOR_MQTT_PASSWORD=$$(random 32)"
+          } > /secrets/new
+          mv /secrets/new /secrets/secrets.env
+        fi
+        # A copy for the owner of this folder, to look up the password. Git ignores it.
+        umask 077
+        cp /secrets/secrets.env /demo/secrets.env
+        # Folders of Windows have no such owner.
+        chown "$$(stat -c %u:%g /demo)" /demo/secrets.env 2> /dev/null || true
+
+  broker:
+    image: eclipse-mosquitto:2.0
+    attach: false
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    volumes:
+      - secrets:/secrets:ro
+      - ../Configuration/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    tmpfs: *no-volumes
+    command:
+      - sh
+      - -ec
+      - |
+        . /secrets/secrets.env
+        cd /mosquitto/data
+        umask 077
+        mosquitto_passwd -b -c passwords api "$$MqttBroker__Password"
+        mosquitto_passwd -b passwords simulator "$$SIMULATOR_MQTT_PASSWORD"
+        cat > acl <<END
+        user api
+        topic readwrite nexushome/#
+
+        user simulator
+        topic write nexushome/devices/+/telemetry
+        topic write nexushome/devices/+/status
+        topic read nexushome/devices/+/cmd
+        END
+        chown mosquitto:mosquitto passwords acl
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
+
+  api:
+    build:
+      context: ..
+      target: final
+    attach: false
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      broker:
+        condition: service_started
+    ports:
+      - "127.0.0.1:5080:8080"
+    environment:
+      Database__Provider: Sqlite
+      ConnectionStrings__DefaultConnection: Data Source=/app/data/demo.db
+      InitialAdmin__Username: demo
+      MqttBroker__Host: broker
+      MqttBroker__Username: api
+      Security__UseHttpsRedirection: "false"
+      # The shortest there is, so that nobody has to wait long for the offline alert.
+      DeviceConfiguration__MaxOfflineTimeMinutes: 1
+    volumes:
+      - secrets:/secrets:ro
+      - data:/app/data
+    entrypoint: ["sh", "-ec", "set -a; . /secrets/secrets.env; exec dotnet NexusHome.IoT.dll"]
+
+  # The only service whose output the terminal shows.
+  simulator:
+    build:
+      context: ..
+      target: simulator
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      api:
+        condition: service_started
+    environment:
+      API_URL: http://api:8080
+      API_USERNAME: demo
+      DEMO_URL: http://localhost:5080
+      MQTT_HOST: broker
+    volumes:
+      - secrets:/secrets:ro
+    entrypoint: ["sh", "-ec", "set -a; . /secrets/secrets.env; exec dotnet NexusHome.Simulator.dll"]
+
+volumes:
+  secrets:
+  data:

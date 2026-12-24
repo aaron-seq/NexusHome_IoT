@@ -8,6 +8,18 @@ A smart home in .NET 10 that you can read end to end: devices over MQTT or HTTP,
 
 [Quickstart](#quickstart) · [What works today](#what-works-today) · [How it fits together](#how-it-fits-together) · [Alternatives](#alternatives) · [Roadmap](#roadmap) · [Docs](#documentation) · [Contributing](CONTRIBUTING.md)
 
+With Docker, one command starts it with an MQTT broker and five simulated devices:
+
+```sh
+git clone https://github.com/aaron-seq/NexusHome_IoT.git
+cd NexusHome_IoT
+docker compose -f demo/compose.yml up --build
+```
+
+Then open [localhost:5080](http://localhost:5080) and sign in as `demo` with the password that the terminal shows. After about three minutes the washing machine has finished and the garage freezer has gone offline, and both have raised an alert. Ctrl+C stops the demo and keeps its data; `docker compose -f demo/compose.yml down -v` deletes it.
+
+![The home page of the demo: the garage freezer is offline, a bar for the power that each room uses, and two open alerts](docs/images/demo.png)
+
 > [!IMPORTANT]
 > This is a learning project, not a finished home hub. Several parts return simulated data, and the table below says which. Do not expose it to the internet or rely on it to control real equipment.
 
@@ -120,6 +132,7 @@ Dotted lines are optional or live updates. The [architecture guide](docs/ARCHITE
 | [Infrastructure/](Infrastructure) | Database, MQTT, Matter and background workers |
 | [Tests/](Tests) | xUnit unit and HTTP integration tests |
 | [NexusHome.Web/](NexusHome.Web) | Blazor WebAssembly client, served by the API |
+| [NexusHome.Simulator/](NexusHome.Simulator), [demo/](demo) | Simulated devices and the Compose file that starts the demo |
 
 ## Alternatives
 
