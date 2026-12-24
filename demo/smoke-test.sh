@@ -68,9 +68,9 @@ echo "Readings of the fridge: $before, then $(readings)"
 
 echo "== A device obeys a command"
 lamp_uses() { api Device/demo-lamp | jq -e ".powerConsumption $1" > /dev/null; }
-api Device/demo-lamp/toggle -X POST
+api Device/demo-lamp/toggle -X POST | jq -r .message
 wait_for 15 "the lamp uses nothing" lamp_uses "== 0"
-api Device/demo-lamp/toggle -X POST
+api Device/demo-lamp/toggle -X POST | jq -r .message
 wait_for 15 "the lamp uses power again" lamp_uses "> 0"
 
 echo "== Only this computer can connect, and only to the API"

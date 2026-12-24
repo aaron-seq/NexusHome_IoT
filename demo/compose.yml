@@ -11,6 +11,10 @@ services:
     volumes:
       - secrets:/secrets
       - .:/demo
+    # The image would leave volumes without a name behind.
+    tmpfs: &no-volumes
+      - /mosquitto/data
+      - /mosquitto/log
     command:
       - sh
       - -ec
@@ -40,9 +44,7 @@ services:
     volumes:
       - secrets:/secrets:ro
       - ../Configuration/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
-    tmpfs:
-      - /mosquitto/data
-      - /mosquitto/log
+    tmpfs: *no-volumes
     command:
       - sh
       - -ec

@@ -128,6 +128,7 @@ flowchart LR
 | [Infrastructure/](Infrastructure) | Database, MQTT, Matter and background workers |
 | [Tests/](Tests) | xUnit unit and HTTP integration tests |
 | [NexusHome.Web/](NexusHome.Web) | Blazor WebAssembly client, served by the API |
+| [NexusHome.Simulator/](NexusHome.Simulator), [demo/](demo) | Simulated devices and the Compose file that starts the demo |
 
 ## Alternatives
 
