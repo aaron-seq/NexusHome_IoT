@@ -115,7 +115,7 @@ public sealed class DeviceLifecycleTests : IDisposable
     }
 
     [Fact]
-    public async Task RegisterAndToggle_WithBroker_PublishToTheDeviceTopics()
+    public async Task RegisterAndToggle_WithBroker_PublishOnlyTheCommand()
     {
         var port = UnusedPort();
         var topics = new ConcurrentQueue<string>();
@@ -140,8 +140,8 @@ public sealed class DeviceLifecycleTests : IDisposable
 
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         toggled.StatusCode.Should().Be(HttpStatusCode.Accepted);
-        await WaitUntilAsync(() => topics.Count >= 2, "both messages to reach the broker");
-        topics.Should().Equal($"nexushome/devices/{DeviceId}/status", $"nexushome/commands/{DeviceId}");
+        await WaitUntilAsync(() => topics.Count >= 1, "the command to reach the broker");
+        topics.Should().Equal($"nexushome/devices/{DeviceId}/cmd");
     }
 
     [Theory]

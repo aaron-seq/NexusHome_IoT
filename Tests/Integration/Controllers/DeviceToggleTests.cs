@@ -55,7 +55,7 @@ public sealed class DeviceToggleTests : IDisposable
     {
         await RegisterAsync();
         _factory.Broker
-            .Setup(broker => broker.PublishAsync($"nexushome/commands/{DeviceId}",
+            .Setup(broker => broker.PublishAsync($"nexushome/devices/{DeviceId}/cmd",
                 It.IsAny<string>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Not connected"));
         var before = await ReadStoredDeviceAsync();
@@ -138,7 +138,7 @@ public sealed class DeviceToggleTests : IDisposable
     private IEnumerable<string?> SentCommands() =>
         _factory.Broker.Invocations
             .Where(call => call.Method.Name == nameof(IMqttClientService.PublishAsync)
-                && (string)call.Arguments[0] == $"nexushome/commands/{DeviceId}")
+                && (string)call.Arguments[0] == $"nexushome/devices/{DeviceId}/cmd")
             .Select(call => JsonSerializer.Deserialize<JsonElement>((string)call.Arguments[1]).GetProperty("Command").GetString());
 
     public void Dispose()

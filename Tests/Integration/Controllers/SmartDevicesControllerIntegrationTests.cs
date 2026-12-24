@@ -663,7 +663,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
     {
         var device = await SeedSingleTestDevice();
         _factory.Broker
-            .Setup(broker => broker.PublishAsync($"nexushome/commands/{device.UniqueDeviceIdentifier}",
+            .Setup(broker => broker.PublishAsync($"nexushome/devices/{device.UniqueDeviceIdentifier}/cmd",
                 It.IsAny<string>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Not connected"));
 
@@ -719,7 +719,7 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
     private List<string> PublishedTo(SmartHomeDevice device) =>
         _factory.Broker.Invocations
             .Where(call => call.Method.Name == nameof(IMqttClientService.PublishAsync)
-                && (string)call.Arguments[0] == $"nexushome/commands/{device.UniqueDeviceIdentifier}")
+                && (string)call.Arguments[0] == $"nexushome/devices/{device.UniqueDeviceIdentifier}/cmd")
             .Select(call => (string)call.Arguments[1])
             .ToList();
 
