@@ -6,6 +6,7 @@ using MQTTnet.Extensions.ManagedClient;
 using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Configuration;
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
@@ -21,6 +22,9 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
 {
     // A healthy broker answers within milliseconds.
     private static readonly TimeSpan AcknowledgementTimeout = TimeSpan.FromSeconds(5);
+
+    // The limit in Configuration/mosquitto.conf. Mosquitto confirms a larger message, but discards it.
+    private const int MaxPayloadBytes = 65536;
 
     private readonly ILogger<EnhancedMqttClientService> _logger;
     private readonly MqttBrokerSettings _mqttConfiguration;
@@ -39,6 +43,14 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
         _mqttConfiguration = mqttConfiguration.Value ?? throw new ArgumentNullException(nameof(mqttConfiguration));
         _subscriptionHandlers = new ConcurrentDictionary<string, Func<string, ReadOnlyMemory<byte>, bool, Task>>();
         _connectionSemaphore = new SemaphoreSlim(1, 1);
+
+        // A broker allows one connection per ID and ends the older one. Only a session that it keeps
+        // needs the same ID at the next start.
+        ClientIdentifier = _mqttConfiguration.ClientId ?? "NexusHome-IoT-Platform";
+        if (_mqttConfiguration.CleanSession)
+        {
+            ClientIdentifier += "-" + RandomNumberGenerator.GetHexString(16, lowercase: true);
+        }
         
         var mqttFactory = new MqttFactory();
         _managedMqttClient = mqttFactory.CreateManagedMqttClient();
@@ -54,7 +66,7 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
     /// <summary>
     /// Unique client identifier for MQTT connection tracking
     /// </summary>
-    public string ClientIdentifier => _mqttConfiguration.ClientId ?? "NexusHome-IoT-Platform";
+    public string ClientIdentifier { get; }
 
     /// <summary>
     /// Event triggered when MQTT broker connection is established
@@ -183,6 +195,12 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
             throw new ArgumentException("Message payload cannot be null or empty", nameof(messagePayload));
         }
 
+        var payload = Encoding.UTF8.GetBytes(messagePayload);
+        if (payload.Length > MaxPayloadBytes)
+        {
+            throw new ArgumentException($"Message payload cannot be larger than {MaxPayloadBytes} bytes", nameof(messagePayload));
+        }
+
         ValidateConnectionState();
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -192,7 +210,7 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
         {
             var innerMessage = new MqttApplicationMessageBuilder()
                 .WithTopic(topicName)
-                .WithPayload(Encoding.UTF8.GetBytes(messagePayload))
+                .WithPayload(payload)
                 .WithQualityOfServiceLevel((MQTTnet.Protocol.MqttQualityOfServiceLevel)qualityOfService)
                 .WithRetainFlag(retainMessage)
                 .Build();
@@ -206,7 +224,7 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
             }
             
             _logger.LogDebug("Published message to topic {TopicName} with QoS {QualityOfService}, payload length: {PayloadLength} bytes",
-                topicName, qualityOfService, messagePayload.Length);
+                topicName, qualityOfService, payload.Length);
         }
         catch (Exception exception)
         {
@@ -216,8 +234,9 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
     }
 
     /// <summary>
-    /// Subscribes to MQTT topic pattern with message handler callback
+    /// Subscribes to MQTT topic pattern with message handler callback and logs what the broker answers
     /// </summary>
+    /// <remarks>Lasts for this connection only. Subscribe again at <see cref="ConnectionEstablished"/>.</remarks>
     /// <param name="topicPattern">MQTT topic pattern with wildcard support</param>
     /// <param name="messageHandler">Gets the topic, the payload and whether the message was retained</param>
     /// <param name="qualityOfService">Subscription QoS level</param>
@@ -234,6 +253,9 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
 
         ValidateConnectionState();
 
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(AcknowledgementTimeout);
+
         try
         {
             // Store message handler for this topic pattern
@@ -244,10 +266,21 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
                 .WithQualityOfServiceLevel((MQTTnet.Protocol.MqttQualityOfServiceLevel)qualityOfService)
                 .Build();
 
-            await _managedMqttClient.SubscribeAsync(new[] { topicFilter });
-            
-            _logger.LogInformation("Successfully subscribed to topic pattern {TopicPattern} with QoS {QualityOfService}",
-                topicPattern, qualityOfService);
+            // Not the managed client, which only queues it and keeps the answer to itself.
+            var result = await _managedMqttClient.InternalClient.SubscribeAsync(topicFilter, timeout.Token);
+            foreach (var answer in result.Items)
+            {
+                if (answer.ResultCode > MqttClientSubscribeResultCode.GrantedQoS2)
+                {
+                    _logger.LogWarning("The MQTT broker refused the subscription to {TopicPattern}: {ResultCode}. Check the rights of the API's login",
+                        topicPattern, answer.ResultCode);
+                }
+                else
+                {
+                    _logger.LogInformation("The MQTT broker accepted the subscription to {TopicPattern}: {ResultCode}",
+                        topicPattern, answer.ResultCode);
+                }
+            }
         }
         catch (Exception exception)
         {

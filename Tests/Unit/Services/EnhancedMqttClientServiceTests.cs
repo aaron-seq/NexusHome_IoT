@@ -62,7 +62,7 @@ public class EnhancedMqttClientServiceTests : IDisposable
 
         // Assert
         service.Should().NotBeNull();
-        service.ClientIdentifier.Should().Be(_testMqttSettings.ClientId);
+        service.ClientIdentifier.Should().StartWith(_testMqttSettings.ClientId);
         service.IsConnected.Should().BeFalse();
     }
 
@@ -248,13 +248,27 @@ public class EnhancedMqttClientServiceTests : IDisposable
     [Fact]
     [Trait("Category", "Unit")]
     [Trait("Component", "MqttClient")]
-    public void ClientIdentifier_ShouldReturnConfiguredClientId()
+    public void ClientIdentifier_IsAsConfiguredWhenTheBrokerKeepsTheSession_AndElseUniqueToEachInstance()
     {
-        // Arrange & Act
-        var clientIdentifier = _mqttClientService.ClientIdentifier;
+        using var other = new EnhancedMqttClientService(_mockLogger.Object, _mockOptions.Object);
+        _testMqttSettings.CleanSession = false;
+        using var withKeptSession = new EnhancedMqttClientService(_mockLogger.Object, _mockOptions.Object);
 
-        // Assert
-        clientIdentifier.Should().Be(_testMqttSettings.ClientId);
+        withKeptSession.ClientIdentifier.Should().Be("test-client-id");
+        _mqttClientService.ClientIdentifier.Should().MatchRegex("^test-client-id-[0-9a-f]{16}$");
+        other.ClientIdentifier.Should().NotBe(_mqttClientService.ClientIdentifier);
+    }
+
+    [Theory]
+    [InlineData(65_536, "not connected")]
+    [InlineData(65_537, "65536 bytes")]
+    [Trait("Category", "Unit")]
+    [Trait("Component", "MqttClient")]
+    public async Task PublishAsync_RefusesWhatTheBrokerWouldConfirmAndDiscard(int size, string reason)
+    {
+        var publish = () => _mqttClientService.PublishAsync("test/topic", new string('x', size));
+
+        (await publish.Should().ThrowAsync<Exception>()).Which.Message.Should().Contain(reason);
     }
 
     [Fact]

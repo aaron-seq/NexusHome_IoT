@@ -62,15 +62,15 @@ There is one scheme, `nexushome/devices/{id}/{telemetry|status|cmd}`, where `{id
 | --- | --- | --- |
 | `nexushome/devices/{id}/telemetry` | Device | `{"powerConsumption": 42.5}`, `{"interval": {"start": "2026-01-01T10:00:00Z", "end": "2026-01-01T10:15:00Z", "averageWatts": 40}}`, or both |
 | `nexushome/devices/{id}/status` | Device | `{"state": "on"}` or `{"state": "off"}`, which replaces the state the API assumed after its last command |
-| `nexushome/devices/{id}/cmd` | API, QoS 1, not retained | `{"Command": "on", "Timestamp": "..."}`; commands sent through the API also have `ExecutionId`, `Parameters`, `Priority`, `TimeoutSeconds` and `RequireConfirmation` |
+| `nexushome/devices/{id}/cmd` | API, not retained | `{"Command": "on", "Timestamp": "..."}`; commands sent through the API also have `ExecutionId`, `Parameters`, `Priority`, `TimeoutSeconds` and `RequireConfirmation` |
 
-Telemetry has the same shape and limits as `POST /api/Device/telemetry`: power only updates the current power, and only a measured interval records energy, once even if it arrives twice. Both kinds of message show that the device is online. `{}` on the telemetry topic is enough for that.
+The API publishes and subscribes with QoS 1. Telemetry has the same shape and limits as `POST /api/Device/telemetry`: power only updates the current power, and only a measured interval records energy, once even if it arrives twice. Both kinds of message show that the device is online. `{}` on the telemetry topic is enough for that.
 
 - The identifier in the topic decides. One in the payload is ignored. A device whose identifier contains `/`, which new ones cannot, can only use HTTP.
 - A message is dropped if it is larger than 4096 bytes, not valid, for an unknown or deleted device, or overlaps an interval that is already stored. It is also dropped if the device sends more than 5 a second after a first 300, or if 1000 are already waiting for the database. The log says why, without the payload and at most once a minute for each reason.
-- MQTT does not tell the device that a message was dropped. Use HTTP for readings that must not get lost.
+- Messages are also lost when the database fails to save them, while the API is away, and when the API stops before it has saved everything that is waiting. MQTT does not tell the device about any of this, so use HTTP for readings that must not get lost.
 - Retained messages from before the API connected are ignored, because they do not show that a device is alive now. For the same reason, do not let the broker publish a valid status as the device's last will.
-- Keep `MqttBroker__CleanSession` at its default of `true`. Otherwise the broker saves up messages while the API is away, and they count as sent when they arrive.
+- Keep `MqttBroker__CleanSession` at its default of `true`. Otherwise the broker saves up messages while the API is away, and they count as sent when they arrive. With `true`, the API also adds random characters to `MqttBroker__ClientId` at each start, because a broker ends the older of two connections with the same ID.
 
 After saving a message, the API updates the device's shadow and sends `ReceiveStatusUpdate(deviceId, status)` to every signed-in client on `/hubs/deviceStatus`. The status is `online` after telemetry, or the `on` or `off` that the device confirmed. No message is sent when a device goes silent; read `isOnline` from the API for that.
 

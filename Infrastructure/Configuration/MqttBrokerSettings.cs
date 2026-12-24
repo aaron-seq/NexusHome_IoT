@@ -34,8 +34,7 @@ public class MqttBrokerSettings
     public string? Password { get; set; }
 
     /// <summary>
-    /// Unique client identifier for MQTT connection
-    /// Must be unique across all connected clients
+    /// Start of the client identifier. Each start of the API adds random characters, unless CleanSession is false
     /// </summary>
     [Required]
     [StringLength(100, MinimumLength = 1)]

@@ -25,8 +25,7 @@ public sealed class MqttIntakeService : BackgroundService
     private readonly Channel<Report> _received = Channel.CreateBounded<Report>(1000);
 
     // Separate, so that a Redis or a browser that does not answer holds up no database write.
-    private readonly Channel<Report> _saved = Channel.CreateBounded<Report>(
-        new BoundedChannelOptions(1000) { FullMode = BoundedChannelFullMode.DropOldest });
+    private readonly Channel<Report> _saved;
 
     // 300 at once let a device send what it measured during an outage.
     private readonly PartitionedRateLimiter<string> _limiter = PartitionedRateLimiter.Create<string, string>(
@@ -56,18 +55,39 @@ public sealed class MqttIntakeService : BackgroundService
         _hub = hub;
         _clock = clock;
         _logger = logger;
+        _saved = Channel.CreateBounded<Report>(
+            new BoundedChannelOptions(1000) { FullMode = BoundedChannelFullMode.DropOldest },
+            report => Warn(report.DeviceId, "was saved, but not passed on to clients and the shadow: too many updates are waiting", null));
     }
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    public override async Task StartAsync(CancellationToken cancellationToken)
     {
+        // Not in ExecuteAsync, which .NET 10 may run only after MqttConnectionService has connected.
         // At every connection, because the broker forgets the subscriptions of a clean session.
-        _mqtt.ConnectionEstablished += async () =>
+        _mqtt.ConnectionEstablished += SubscribeAsync;
+        if (_mqtt.IsConnected)
         {
-            await _mqtt.SubscribeAsync(DeviceTopics.AllTelemetry, ReceiveAsync);
-            await _mqtt.SubscribeAsync(DeviceTopics.AllStatus, ReceiveAsync);
-        };
-        return Task.WhenAll(SaveReportsAsync(), ShareReportsAsync(stoppingToken));
+            try
+            {
+                await SubscribeAsync();
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(exception, "Devices are not heard over MQTT until the next connection to the broker");
+            }
+        }
+
+        await base.StartAsync(cancellationToken);
     }
+
+    private async Task SubscribeAsync()
+    {
+        await _mqtt.SubscribeAsync(DeviceTopics.AllTelemetry, ReceiveAsync);
+        await _mqtt.SubscribeAsync(DeviceTopics.AllStatus, ReceiveAsync);
+    }
+
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(SaveReportsAsync(), ShareReportsAsync(stoppingToken));
 
     /// <summary>
     /// Saves what was received, as far as the host allows time for it. MqttConnectionService has
@@ -174,7 +194,7 @@ public sealed class MqttIntakeService : BackgroundService
                 var device = await devices.GetDeviceByIdAsync(report.DeviceId);
                 bool? saved = device?.UniqueDeviceIdentifier != report.DeviceId ? null
                     : report.Telemetry != null ? await devices.SaveTelemetryAsync(report.Telemetry)
-                    : await devices.ConfirmStateAsync(report.DeviceId, report.Status == "on") ? true : null;
+                    : await devices.ConfirmStateAsync(device!.Id, report.Status == "on") ? true : null;
                 if (saved == true)
                 {
                     _saved.Writer.TryWrite(report);
