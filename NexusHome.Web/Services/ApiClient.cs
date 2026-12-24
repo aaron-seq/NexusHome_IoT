@@ -47,6 +47,12 @@ public sealed class ApiClient(Session session)
 
     public Task DeleteRuleAsync(int id) => session.SendWithoutAnswerAsync(HttpMethod.Delete, $"api/Automation/rules/{id}");
 
+    /// <summary>The newest alerts that are open, or that someone marked as seen.</summary>
+    public Task<AlertPage> GetAlertsAsync(bool seen, int count) =>
+        session.SendAsync<AlertPage>(HttpMethod.Get, $"api/v1/Alerts?acknowledged={(seen ? "true" : "false")}&pageNumber=1&pageSize={count}");
+
+    public Task MarkAlertAsSeenAsync(int id) => session.SendWithoutAnswerAsync(HttpMethod.Post, $"api/v1/Alerts/{id}/acknowledge");
+
     public Task ChangePasswordAsync(string currentPassword, string newPassword) =>
         session.SendWithoutAnswerAsync(HttpMethod.Post, "api/v1/Auth/change-password", new { currentPassword, newPassword });
 
@@ -77,6 +83,12 @@ public sealed class Device
     public string Room => string.IsNullOrWhiteSpace(Location) ? "No room" : Location;
     public string State => !IsOnline ? "Offline" : IsActive ? "On" : "Off";
 }
+
+public sealed record Alert(
+    int Id, string DeviceId, string DeviceName, string Severity, string Message, DateTime CreatedAt, bool IsAcknowledged, DateTime? AcknowledgedAt);
+
+/// <param name="TotalCount">Of all matching alerts, not only of the ones sent.</param>
+public sealed record AlertPage(List<Alert> Items, int TotalCount);
 
 public sealed record Reading(DateTime Timestamp, decimal PowerConsumptionKwh);
 

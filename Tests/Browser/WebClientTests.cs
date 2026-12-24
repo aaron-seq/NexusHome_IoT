@@ -728,8 +728,9 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         });
     }
 
+    // Not exact: the name of Alerts includes how many are open.
     private Task GoToAsync(string page) =>
-        _page.GetByRole(AriaRole.Navigation).GetByRole(AriaRole.Link, new() { Name = page, Exact = true }).ClickAsync();
+        _page.GetByRole(AriaRole.Navigation).GetByRole(AriaRole.Link, new() { Name = page }).ClickAsync();
 
     private ILocator Heading(string name) => _page.GetByRole(AriaRole.Heading, new() { Name = name, Level = 1, Exact = true });
 

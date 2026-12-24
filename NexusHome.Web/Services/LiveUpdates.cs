@@ -3,40 +3,79 @@ using Microsoft.AspNetCore.SignalR.Client;
 namespace NexusHome.Web.Services;
 
 /// <summary>
-/// Listens for device changes while someone is signed in. The API sends none yet (#60), so pages
-/// also ask for new values themselves. It closes a connection when its access token expires, and
-/// the automatic reconnect then asks for a new token.
+/// Tells the pages when to load their values again: when the API reports something, after a lost
+/// connection, and every 30 seconds in any case, because the API does not report every change (#60).
+/// It closes a connection when the access token expires, and reconnecting asks for a new one.
 /// </summary>
-public sealed class LiveUpdates(Session session, HttpClient http, ILogger<LiveUpdates> logger) : IAsyncDisposable
+public sealed class LiveUpdates(Session session, HttpClient http, ILogger<LiveUpdates> logger)
 {
-    private HubConnection? _hub;
+    private static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(30);
 
-    public event Action? DevicesChanged;
+    public event Action? Changed;
 
-    public async Task StartAsync()
+    public event Action<Alert>? AlertRaised;
+
+    /// <summary>For a page that changed something which is also shown elsewhere.</summary>
+    public void TellChanged() => Changed?.Invoke();
+
+    /// <summary>Runs until the user is <paramref name="gone"/>.</summary>
+    public async Task RunAsync(CancellationToken gone)
     {
-        _hub = new HubConnectionBuilder()
-            .WithUrl(new Uri(http.BaseAddress!, "hubs/deviceStatus"), options => options.AccessTokenProvider = session.GetTokenAsync)
-            .WithAutomaticReconnect()
-            .Build();
-        _hub.On<string, string>("ReceiveStatusUpdate", (_, _) => DevicesChanged?.Invoke());
+        await using var devices = Create("hubs/deviceStatus");
+        devices.On<string, string>("ReceiveStatusUpdate", (_, _) => TellChanged());
+        await using var notifications = Create("hubs/notifications");
+        notifications.On<Alert>("ReceiveDeviceAlert", alert =>
+        {
+            AlertRaised?.Invoke(alert);
+            TellChanged();
+        });
 
+        using var timer = new PeriodicTimer(RefreshEvery);
         try
         {
-            await _hub.StartAsync();
+            do
+            {
+                // The automatic reconnect gives up after a while, and does not cover the first attempt.
+                await Task.WhenAll(ConnectAsync(devices, gone), ConnectAsync(notifications, gone));
+                await timer.WaitForNextTickAsync(gone);
+                TellChanged();
+            }
+            while (true);
         }
-        catch (Exception exception)
+        catch (OperationCanceledException)
         {
-            logger.LogInformation(exception, "No live updates. Pages keep asking for new values");
+            // The user signed out.
         }
     }
 
-    public async ValueTask DisposeAsync()
+    private HubConnection Create(string path)
     {
-        if (_hub is not null)
+        var hub = new HubConnectionBuilder()
+            .WithUrl(new Uri(http.BaseAddress!, path), options => options.AccessTokenProvider = session.GetTokenAsync)
+            .WithAutomaticReconnect()
+            .Build();
+        hub.Reconnected += _ =>
         {
-            await _hub.DisposeAsync();
-            _hub = null;
+            TellChanged();
+            return Task.CompletedTask;
+        };
+        return hub;
+    }
+
+    private async Task ConnectAsync(HubConnection hub, CancellationToken gone)
+    {
+        if (hub.State != HubConnectionState.Disconnected)
+        {
+            return;
+        }
+
+        try
+        {
+            await hub.StartAsync(gone);
+        }
+        catch (Exception exception) when (!gone.IsCancellationRequested)
+        {
+            logger.LogInformation(exception, "No live updates. Pages keep asking for new values");
         }
     }
 }

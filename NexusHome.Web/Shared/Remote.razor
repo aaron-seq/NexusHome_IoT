@@ -7,13 +7,7 @@
 @if (_error is not null)
 {
     <div class="problem" role="alert">
-        <p>
-            Could not load @What. @_error
-            @if (_value is not null)
-            {
-                <text>What you see below is from @_loadedAt.ToString("HH:mm").</text>
-            }
-        </p>
+        <p>Could not load @What. @_error@(_value is null ? "" : $" What you see below is from {_loadedAt:HH:mm}.")</p>
         <button type="button" aria-disabled="@(_busy ? "true" : null)" @onclick="ReloadAsync">@(_busy ? "Trying…" : "Try again")</button>
     </div>
 }
@@ -27,13 +21,12 @@ else if (_error is null)
 }
 
 @code {
-    private static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(30);
-    private readonly CancellationTokenSource _gone = new();
     private T? _value;
     private string? _error;
     private DateTime _loadedAt;
     private bool _busy;
     private int _latest;
+    private bool _gone;
 
     [Parameter, EditorRequired] public Func<Task<T>> Load { get; set; } = null!;
     [Parameter, EditorRequired] public RenderFragment<T> ChildContent { get; set; } = null!;
@@ -41,15 +34,14 @@ else if (_error is null)
     /// <summary>What is loaded, as in "Loading your devices…".</summary>
     [Parameter, EditorRequired] public string What { get; set; } = "";
 
-    /// <summary>Loads again every 30 seconds and when the API reports a change.</summary>
+    /// <summary>Loads again whenever <see cref="LiveUpdates"/> says so.</summary>
     [Parameter] public bool KeepFresh { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
         if (KeepFresh)
         {
-            Live.DevicesChanged += OnDevicesChanged;
-            _ = RefreshAsync();
+            Live.Changed += OnChanged;
         }
 
         await ReloadAsync();
@@ -71,7 +63,7 @@ else if (_error is null)
         }
 
         // Only the newest request counts, whichever order the answers arrive in.
-        if (mine != _latest || _gone.IsCancellationRequested)
+        if (mine != _latest || _gone)
         {
             return;
         }
@@ -87,25 +79,9 @@ else if (_error is null)
 
     public void Dispose()
     {
-        Live.DevicesChanged -= OnDevicesChanged;
-        _gone.Cancel();
+        Live.Changed -= OnChanged;
+        _gone = true;
     }
 
-    private void OnDevicesChanged() => _ = InvokeAsync(ReloadAsync);
-
-    private async Task RefreshAsync()
-    {
-        using var timer = new PeriodicTimer(RefreshEvery);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(_gone.Token))
-            {
-                await ReloadAsync();
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed.
-        }
-    }
+    private void OnChanged() => _ = InvokeAsync(ReloadAsync);
 }
