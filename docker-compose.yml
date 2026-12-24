@@ -26,7 +26,6 @@ services:
       - InitialAdmin__Username=${InitialAdmin__Username:-}
       - InitialAdmin__Email=${InitialAdmin__Email:-}
       - InitialAdmin__Password=${InitialAdmin__Password:-}
-      - WeatherApi__ApiKey=${WEATHER_API_KEY:-}
       # The gateway below. The port above is published only on this computer, so only
       # programs on it, such as a reverse proxy, reach the API from that address.
       - ForwardedHeaders__TrustedProxies=${ForwardedHeaders__TrustedProxies-172.30.37.1}

@@ -2,10 +2,17 @@ using Microsoft.AspNetCore.SignalR;
 using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Application.Hubs;
 using NexusHome.IoT.Core.Domain;
-using NexusHome.IoT.Core.Services.Interfaces;
 using NexusHome.IoT.Infrastructure.Data;
 
 namespace NexusHome.IoT.Core.Services;
+
+public enum AlertSeverity
+{
+    Information,
+    Warning,
+    Error,
+    Critical
+}
 
 /// <summary>Creates alerts about devices.</summary>
 public sealed class DeviceAlerts(

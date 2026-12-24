@@ -9,7 +9,7 @@
 | API | [Program.cs](../Program.cs) wires DI, JWT policies, CORS, middleware, controllers, hubs, and hosted services. Controllers exist in both `API/Controllers/` and `Controllers/`. |
 | Application | [DTOs](../Application/DTOs) and [device status hub](../Application/Hubs/SmartDeviceStatusHub.cs). |
 | Core | [Domain entities](../Core/Domain), [services and interfaces](../Core/Services) for automation, energy, shadows, and maintenance. |
-| Infrastructure | [SmartHomeDbContext](../Infrastructure/Data/SmartHomeDbContext.cs), MQTT/weather/utility services, Matter clusters, and device adapters. |
+| Infrastructure | [SmartHomeDbContext](../Infrastructure/Data/SmartHomeDbContext.cs), MQTT services, Matter clusters, and device adapters. |
 | Client | [NexusHome.Web](../NexusHome.Web/NexusHome.Web.csproj) is a separate Blazor WebAssembly app. CI builds it, but no test covers it. |
 | Tests | [Tests](../Tests/NexusHome.IoT.Tests.csproj) contains unit tests and HTTP integration fixtures. |
 
@@ -74,10 +74,10 @@ Telemetry has the same shape and limits as `POST /api/Device/telemetry`: power o
 
 After saving a message, the API updates the device's shadow and sends `ReceiveStatusUpdate(deviceId, status)` to every signed-in client on `/hubs/deviceStatus`. The status is `online` after telemetry, or the `on` or `off` that the device confirmed. No message is sent when a device goes silent; read `isOnline` from the API for that.
 
-Hosted services cover data collection, energy monitoring/optimization, automation, and maintenance. Inspect registrations and implementations before changing lifetimes or removing seemingly unused types. [PredictionController](../API/Controllers/PredictionController.cs) uses a simulated [prediction service](../Core/Services/PredictiveMaintenanceService.cs).
+Hosted services cover the MQTT connection and intake, offline alerts, power rules, the energy optimization placeholder and, in Development, simulated readings. Inspect registrations and implementations before changing lifetimes or removing seemingly unused types. [PredictionController](../API/Controllers/PredictionController.cs) uses a simulated [prediction service](../Core/Services/PredictiveMaintenanceService.cs).
 
 ## Evidence limits
 
-[UtilityPriceProvider](../Infrastructure/Services/UtilityPriceProvider.cs) supplies mock time-of-day prices, and [OpenWeatherMapProvider](../Infrastructure/Services/OpenWeatherMapProvider.cs) returns fixed sample weather. Predictive/UI paths include simulations and fallbacks. No checked-in reproducible benchmark supports historical claims about response latency, throughput, energy savings, predictive accuracy, or coverage percentages. Package references for Azure, schedulers, logging, or rate limiting do not establish active integrations; verify runtime calls in the host and services.
+Maintenance predictions, Matter, BLE and energy optimisation are simulated. No checked-in reproducible benchmark supports historical claims about response latency, throughput, energy savings, predictive accuracy, or coverage percentages. Package references for Azure, schedulers, logging, or rate limiting do not establish active integrations; verify runtime calls in the host and services.
 
 See [SETUP.md](../SETUP.md#containers-and-hosting) for container configuration, [SECURITY.md](../SECURITY.md) for reporting/operational guidance, and [CHANGELOG.md](../CHANGELOG.md) for historical release notes. The changelog and ADRs retain their historical claims and decisions; this guide describes the current checkout.

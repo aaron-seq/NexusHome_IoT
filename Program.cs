@@ -82,7 +82,6 @@ if (useRandomKey)
 // ---------------------------------------------------------------------------
 builder.Services.Configure<JwtAuthenticationSettings>(builder.Configuration.GetSection("JwtAuthentication"));
 builder.Services.Configure<MqttBrokerSettings>(builder.Configuration.GetSection("MqttBroker"));
-builder.Services.Configure<WeatherApiSettings>(builder.Configuration.GetSection("WeatherApi"));
 
 const string MaxOfflineTimePath = "DeviceConfiguration:MaxOfflineTimeMinutes";
 var maxOfflineMinutes = builder.Configuration.GetValue(MaxOfflineTimePath, 5);
@@ -376,22 +375,15 @@ builder.Services.AddScoped<IAutomationRuleEngine, AutomationRuleEngine>();
 builder.Services.AddScoped<IPredictiveMaintenanceService, PredictiveMaintenanceService>();
 builder.Services.AddScoped<IEnergyOptimizationService, EnergyOptimizationService>();
 builder.Services.AddScoped<IMatterService, MatterService>();
-builder.Services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
 builder.Services.AddScoped<DeviceAlerts>();
 
 builder.Services.AddSingleton<IMqttClientService, EnhancedMqttClientService>();
-builder.Services.AddHttpClient<IWeatherDataProvider, OpenWeatherMapProvider>(client =>
-{
-    client.Timeout = TimeSpan.FromSeconds(30);
-});
-builder.Services.AddHttpClient<IUtilityPriceProvider, UtilityPriceProvider>(client =>
-{
-    client.Timeout = TimeSpan.FromSeconds(45);
-});
 
 // Holds live mDNS discovery state, so it must outlive a single request scope.
 builder.Services.AddSingleton<MatterDiscoveryService>();
-// One for all requests, because it keeps the shadows in memory when there is no Redis./nbuilder.Services.AddSingleton<DeviceShadowService>();/nbuilder.Services.AddScoped<IDeviceAdapter, MatterDeviceAdapter>();
+// One for all requests, because it keeps the shadows in memory when there is no Redis.
+builder.Services.AddSingleton<DeviceShadowService>();
+builder.Services.AddScoped<IDeviceAdapter, MatterDeviceAdapter>();
 builder.Services.AddScoped<MatterDeviceAdapter>();
 builder.Services.AddScoped<BleSimulationService>();
 
@@ -401,9 +393,7 @@ if (builder.Environment.IsDevelopment())
     builder.Services.AddHostedService<DeviceDataCollectionService>();
 }
 
-builder.Services.AddHostedService<EnergyMonitoringBackgroundService>();
 builder.Services.AddHostedService<OfflineAlertService>();
-builder.Services.AddHostedService<MaintenanceSchedulingService>();
 builder.Services.AddHostedService<AutomationRuleProcessorService>();
 builder.Services.AddOptions<EnergyOptimizationSettings>()
     .BindConfiguration("EnergyOptimization")
