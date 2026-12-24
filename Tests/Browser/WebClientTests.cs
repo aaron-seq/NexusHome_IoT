@@ -385,13 +385,13 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
     }
 
     [Fact]
-    public async Task SolarPanelsAndBatteries_AreNeitherCountedAsUseNorOfferedForNewDevices()
+    public async Task SolarPanelsAndBatteries_AreShownApartFromUse()
     {
         var suffix = $"{Guid.NewGuid():N}"[..8];
         var midnight = DateTime.UtcNow.AddHours(5.5).Date.AddHours(-5.5);
         var summer = new DateTime(2025, 7, 1, 12, 0, 0, DateTimeKind.Utc);
         using var client = await _fixture.SignedInHttpClientAsync();
-        foreach (var (type, name, kilowattHours) in new[] { (4, "Roof", 6), (5, "Inverter", 5), (6, "Battery", 2) })
+        foreach (var (type, name, kilowattHours) in new[] { (4, "Roof", 2m), (5, "Inverter", 1.9m), (6, "Battery", 1m) })
         {
             var id = $"{name}-{suffix}";
             await AddDeviceAsync(id, name, type, "Garden");
@@ -400,8 +400,11 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
             await _fixture.AddEnergyAsync(id, summer, kilowattHours);
         }
 
+        // Giving back what it took in.
+        await _fixture.AddEnergyAsync($"Battery-{suffix}", summer.AddHours(8), 1);
+        await _fixture.AddEnergyAsync($"Roof-{suffix}", summer.AddDays(7), 2);
         await _fixture.AddEnergyAsync(LampId, midnight.AddMinutes(1), 1);
-        await _fixture.AddEnergyAsync(LampId, summer, 1);
+        await _fixture.AddEnergyAsync(LampId, summer, 3);
         await _fixture.AddEnergyAsync(MeterId, summer, 4);
         try
         {
@@ -421,18 +424,28 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
             });
             await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Kitchen" })).ToBeVisibleAsync();
             await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Garden" })).ToHaveCountAsync(0);
+            await Expect(Rows("Solar production")).ToHaveTextAsync(new[] { "Roof3.00 kW", "Inverter3.00 kW" });
+            await Expect(Rows("Home batteries")).ToHaveTextAsync("Battery3.00 kW");
+            await CheckOnPhoneAndComputerAsync("home with solar panels");
 
             // Its readings stay.
             (await client.DeleteAsync($"/api/v1/SmartDevices/Roof-{suffix}?forceDelete=true")).EnsureSuccessStatusCode();
             await GoToAsync("Energy");
             await ShowPeriodAsync("2025-07-01", "2025-07-02");
             await _page.GetByText("Show as a table").ClickAsync();
-            await Expect(_page.GetByRole(AriaRole.Table).GetByRole(AriaRole.Row)).ToHaveTextAsync(new[] { "DayEnergy", "1 Jul1.00 kWh", "2 JulNo readings" });
-            await Expect(_page.GetByTestId("energy-total")).ToHaveTextAsync("1.00 kWh");
-            await Expect(_page.GetByRole(AriaRole.Region, new() { Name = "What used the most" }).GetByRole(AriaRole.Listitem))
-                .ToHaveTextAsync($"{Lamp} 1.00 kWh, 100%");
-            await Expect(_page.GetByRole(AriaRole.Region, new() { Name = "Electricity meter" }).GetByRole(AriaRole.Listitem))
-                .ToHaveTextAsync($"{Meter}4.00 kWh");
+            await Expect(_page.GetByRole(AriaRole.Table).GetByRole(AriaRole.Row)).ToHaveTextAsync(new[] { "DayEnergy", "1 Jul3.00 kWh", "2 JulNo readings" });
+            await Expect(_page.GetByTestId("energy-total")).ToHaveTextAsync("3.00 kWh");
+            await Expect(_page.GetByTestId("energy-cost")).ToHaveTextAsync("€0.90");
+            await Expect(Rows("What used the most")).ToHaveTextAsync($"{Lamp} 3.00 kWh, 100%");
+            await Expect(Rows("Solar production")).ToHaveTextAsync(new[] { "Roof2.00 kWh", "Inverter1.90 kWh" });
+            await Expect(Rows("Home batteries")).ToHaveTextAsync("Battery2.00 kWh");
+            await Expect(_page.GetByText("do not say whether it takes power in or gives it back")).ToBeVisibleAsync();
+            await Expect(Rows("Electricity meter")).ToHaveTextAsync($"{Meter}4.00 kWh");
+            await CheckOnPhoneAndComputerAsync("energy with solar panels");
+
+            await ShowPeriodAsync("2025-07-08", "2025-07-08");
+            await Expect(_page.GetByText("Nothing that uses power has readings in this period.")).ToBeVisibleAsync();
+            await Expect(Rows("Solar production")).ToHaveTextAsync("Roof2.00 kWh");
 
             await GoToAsync("Devices");
             await Expect(_page.GetByText("Home battery", new() { Exact = true })).ToBeVisibleAsync();
@@ -447,10 +460,21 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
 
         await _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" }).ClickAsync();
         (await _page.GetByLabel("Type").Locator("option").AllTextContentsAsync())
-            .Should().Contain("Light").And.NotIntersectWith(new[] { "Solar panels", "Solar inverter", "Home battery" });
+            .Should().Contain(new[] { "Light", "Solar panels", "Solar inverter", "Home battery" });
+
+        ILocator Rows(string panel) => _page.GetByRole(AriaRole.Region, new() { Name = panel }).GetByRole(AriaRole.Listitem);
 
         bool CountsAsUse(JsonElement device) =>
             device.GetProperty("deviceId").GetString() is { } id && id != MeterId && !id.EndsWith(suffix);
+
+        async Task CheckOnPhoneAndComputerAsync(string page)
+        {
+            foreach (var width in new[] { 320, 1280 })
+            {
+                await _page.SetViewportSizeAsync(width, 800);
+                await CheckPageAsync(page);
+            }
+        }
     }
 
     [Fact]
@@ -909,7 +933,7 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
             ("**/api/Automation/rules", "[]"),
             ("**/api/v1/Alerts*", """{ "items": [], "totalCount": 0, "pageNumber": 1, "pageSize": 50 }"""),
             ("**/api/Energy/cost*", """{ "dailyCosts": [] }"""),
-            ("**/api/Energy/consumption*", """{ "deviceBreakdown": [] }""")
+            ("**/api/Energy/consumption*", """{ "deviceBreakdown": [], "production": [], "batteries": [] }""")
         })
         {
             await _page.RouteAsync(address, route => route.FulfillAsync(new() { ContentType = "application/json", Body = nothing }));

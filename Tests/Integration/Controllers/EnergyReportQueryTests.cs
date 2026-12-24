@@ -306,16 +306,46 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task Home_WithSolarPanelsAndABattery_UsesOnlyWhatItsDevicesUse(string provider)
+    {
+        await using var database = await TestDatabase.CreateAsync(provider);
+        var roof = new SmartHomeDevice { UniqueDeviceIdentifier = "roof", DeviceFriendlyName = "Roof", DeviceType = DeviceCategory.SolarPanelSystem };
+        var battery = new SmartHomeDevice { UniqueDeviceIdentifier = "battery", DeviceFriendlyName = "Battery", DeviceType = DeviceCategory.BatteryStorageSystem };
+        database.Context.AddRange(roof, battery);
+        await database.Context.SaveChangesAsync();
+        var day = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        await database.AddAsync(
+            Measured(database.Heater, day.AddHours(12), 60, 3m),
+            Measured(roof.Id, day.AddHours(12), 60, 2m),
+            // Charging, and giving it back.
+            Measured(battery.Id, day.AddHours(12), 60, 1m),
+            Measured(battery.Id, day.AddHours(20), 60, 1m));
+
+        var cost = Json(await database.Controller().GetCostAnalysis(day, day.AddDays(1)));
+        var consumption = Json(await database.Controller().GetConsumption(day, day.AddDays(1)));
+
+        using var all = new AssertionScope();
+        ((decimal?)consumption["totalConsumption"]).Should().Be(3m);
+        consumption["deviceBreakdown"]!.AsArray().Select(d => ((string?)d!["deviceId"], (decimal?)d["consumption"], (decimal?)d["percentage"]))
+            .Should().Equal(("heater", 3m, 100m));
+        Apart(consumption, "production").Should().Equal(("roof", "Roof", 2m, 0m));
+        Apart(consumption, "batteries").Should().Equal(("battery", "Battery", 2m, 0m));
+        ((decimal?)cost["totalCost"]).Should().Be(0.36m);
+        cost["dailyCosts"]!.AsArray().Select(d => ((decimal?)d!["consumption"], (decimal?)d["cost"], (decimal?)d["meterConsumption"], (decimal?)d["meterCost"]))
+            .Should().Equal((3m, 0.36m, 0m, 0m));
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
     public async Task Reports_TellWhatDevicesUseFromWhatMetersSolarPanelsAndBatteriesMeasure(string provider)
     {
         await using var database = await TestDatabase.CreateAsync(provider);
         // Each measures more kilowatts than the next one, and the heater 1.
         SmartHomeDevice[] others =
         [
-            new() { UniqueDeviceIdentifier = "meter", DeviceType = DeviceCategory.ElectricityMeterDevice },
             new() { UniqueDeviceIdentifier = "roof", DeviceType = DeviceCategory.SolarPanelSystem },
             new() { UniqueDeviceIdentifier = "inverter", DeviceType = DeviceCategory.SolarInverterUnit },
-            new() { UniqueDeviceIdentifier = "battery", DeviceType = DeviceCategory.BatteryStorageSystem }
+            new() { UniqueDeviceIdentifier = "battery", DeviceType = DeviceCategory.BatteryStorageSystem },
+            new() { UniqueDeviceIdentifier = "meter", DeviceType = DeviceCategory.ElectricityMeterDevice }
         ];
         database.Context.AddRange(others);
         await database.Context.SaveChangesAsync();
@@ -324,6 +354,7 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
         await database.AddAsync(Enumerable.Range(0, 48)
             .SelectMany(hour => others.Select((device, i) => Measured(device.Id, start.AddHours(hour), 60, 5m - i))
                 .Append(Measured(database.Heater, start.AddHours(hour), 60, 1m)))
+            .Append(Reading(others[0].Id, start, 60m))
             .ToArray());
 
         var cost = Json(await database.Controller().GetCostAnalysis(start, end));
@@ -331,15 +362,21 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
         var forecast = Json(await database.Controller().GetEnergyForecast());
 
         using var all = new AssertionScope();
+        ((decimal?)cost["totalCost"]).Should().Be(17.28m);
+        ((decimal?)cost["legacyCost"]).Should().Be(0m, "only the panels have a legacy reading");
         var days = cost["dailyCosts"]!.AsArray();
-        days.Sum(d => (decimal)d!["consumption"]!).Should().Be(720m);
-        days.Sum(d => (decimal)d!["meterConsumption"]!).Should().Be(672m);
-        days.Sum(d => (decimal)d!["cost"]!).Should().Be(86.4m);
-        days.Sum(d => (decimal)d!["meterCost"]!).Should().Be(80.64m);
-        consumption["deviceBreakdown"]!.AsArray()
-            .Select(d => ((string)d!["deviceId"]!, (bool)d["isMeter"]!, (bool?)d["countsAsUse"], (decimal)d["consumption"]!))
-            .Should().Equal(("meter", true, false, 240m), ("roof", false, false, 192m), ("inverter", false, false, 144m),
-                ("battery", false, false, 96m), ("heater", false, true, 48m));
+        days.Sum(d => (decimal)d!["consumption"]!).Should().Be(144m);
+        days.Sum(d => (decimal)d!["meterConsumption"]!).Should().Be(96m);
+        days.Sum(d => (decimal)d!["cost"]!).Should().Be(17.28m);
+        days.Sum(d => (decimal)d!["meterCost"]!).Should().Be(11.52m);
+        ((decimal?)consumption["totalConsumption"]).Should().Be(144m);
+        ((decimal?)consumption["legacyConsumption"]).Should().Be(0m);
+        ((decimal?)consumption["averageConsumption"]).Should().Be(1.5m);
+        ((decimal?)consumption["peakConsumption"]).Should().Be(2m);
+        consumption["deviceBreakdown"]!.AsArray().Select(d => ((string?)d!["deviceId"], (bool?)d["isMeter"], (decimal?)d["consumption"]))
+            .Should().Equal(("meter", true, 96m), ("heater", false, 48m));
+        Apart(consumption, "production").Should().Equal(("roof", "", 300m, 60m), ("inverter", "", 192m, 0m));
+        Apart(consumption, "batteries").Should().Equal(("battery", "", 144m, 0m));
         ((decimal?)forecast["predictedConsumption"]).Should().Be(24m, "only the heater uses power");
     }
 
@@ -465,6 +502,9 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
         plans[0].Should().Contain(index);
         reports.Distinct().Should().HaveCount(2, "an index does not change the result for either period");
     }
+
+    private static IEnumerable<(string?, string?, decimal?, decimal?)> Apart(JsonNode report, string part) => report[part]!.AsArray()
+        .Select(d => ((string?)d!["deviceId"], (string?)d["deviceName"], (decimal?)d["energy"], (decimal?)d["legacyEnergy"]));
 
     /// <summary>A reading that knows how many minutes it covers.</summary>
     private static DeviceEnergyConsumption Measured(int deviceId, DateTime start, int minutes, decimal kwh)

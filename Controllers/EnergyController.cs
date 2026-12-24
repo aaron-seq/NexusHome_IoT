@@ -28,11 +28,12 @@ public class EnergyController : ControllerBase
     // Room for a leap year in which the clocks change.
     private static readonly TimeSpan MaxCostPeriod = TimeSpan.FromDays(367);
 
-    // A meter measures what the other devices use a second time. The others make power or store it.
-    private static readonly DeviceCategory[] NotUse =
-    [
-        DeviceCategory.ElectricityMeterDevice, DeviceCategory.SolarPanelSystem, DeviceCategory.SolarInverterUnit, DeviceCategory.BatteryStorageSystem
-    ];
+    // These make power or store it, so no total includes them.
+    private static readonly DeviceCategory[] Producers = [DeviceCategory.SolarPanelSystem, DeviceCategory.SolarInverterUnit];
+    private static readonly DeviceCategory[] MakesOrStoresPower = [.. Producers, DeviceCategory.BatteryStorageSystem];
+
+    // A meter measures what the other devices use a second time.
+    private static readonly DeviceCategory[] NotUse = [.. MakesOrStoresPower, DeviceCategory.ElectricityMeterDevice];
 
     private readonly SmartHomeDbContext _context;
     private readonly EnergyPriceSettings _price;
@@ -49,6 +50,10 @@ public class EnergyController : ControllerBase
     /// <summary>
     /// Get total energy consumption summary for a period
     /// </summary>
+    /// <remarks>
+    /// What solar panels and inverters made is in <c>production</c>, and what went through home batteries in
+    /// <c>batteries</c>. Nothing else in the summary includes them.
+    /// </remarks>
     /// <param name="from">Start date (optional, defaults to 30 days ago)</param>
     /// <param name="to">End date, exclusive: a reading that starts then is left out (optional, defaults to now)</param>
     /// <returns>Energy consumption summary</returns>
@@ -70,16 +75,10 @@ public class EnergyController : ControllerBase
                 .AsNoTracking()
                 .Where(e => e.MeasurementTimestamp >= startDate && e.MeasurementTimestamp < endDate);
 
-            // Nullable so the sums return null instead of throwing when the
-            // period contains no readings.
-            var totalConsumption = await readingsInPeriod.SumAsync(e => (decimal?)e.PowerConsumptionKilowattHours) ?? 0m;
-            var legacyConsumption = await readingsInPeriod
-                .Where(e => e.IntervalEnd == null)
-                .SumAsync(e => (decimal?)e.PowerConsumptionKilowattHours) ?? 0m;
-
             // ponytail: up to two rows for each device and hour, so a report over years reads many.
             // Working it out in SQL needs a covered time that both providers can calculate.
-            var measuredHours = (await ReadMeasuredHoursAsync(readingsInPeriod))
+            var measuredHours = (await ReadMeasuredHoursAsync(
+                    readingsInPeriod.Where(e => !MakesOrStoresPower.Contains(e.SmartHomeDevice.DeviceType))))
                 .GroupBy(part => (part.DeviceId, part.Hour))
                 .Select(parts => (parts.Key.Hour, CoveredTicks: parts.Sum(p => p.CoveredTicks), Energy: parts.Sum(p => p.Energy)))
                 .Where(hour => hour.CoveredTicks > 0)
@@ -90,41 +89,44 @@ public class EnergyController : ControllerBase
                 .OrderBy(hour => hour.Hour) // The first of several equal hours, not the one that the database reads first.
                 .MaxBy(hour => hour.Consumption);
 
-            // Device breakdown. SmartHomeDevice is the mapped navigation; the
-            // Device alias is [NotMapped] and cannot be translated to SQL.
+            // At most two rows for each device, legacy readings apart. SmartHomeDevice is the mapped
+            // navigation; the Device alias is [NotMapped] and cannot be translated to SQL.
             var deviceTotals = await readingsInPeriod
                 .GroupBy(e => new
                 {
                     e.SmartHomeDevice.DeviceFriendlyName,
                     e.SmartHomeDevice.UniqueDeviceIdentifier,
-                    e.SmartHomeDevice.DeviceType
+                    e.SmartHomeDevice.DeviceType,
+                    IsLegacy = e.IntervalEnd == null
                 })
                 .Select(g => new
                 {
                     g.Key.DeviceFriendlyName,
                     g.Key.UniqueDeviceIdentifier,
                     g.Key.DeviceType,
-                    Consumption = g.Sum(e => e.PowerConsumptionKilowattHours)
+                    g.Key.IsLegacy,
+                    Energy = g.Sum(e => e.PowerConsumptionKilowattHours)
                 })
                 .ToListAsync();
-
-            var deviceBreakdown = deviceTotals
-                .Select(d => new DeviceConsumptionBreakdown
+            var devices = deviceTotals
+                .GroupBy(d => (d.UniqueDeviceIdentifier, d.DeviceFriendlyName, d.DeviceType))
+                .Select(d => new
                 {
-                    DeviceId = d.UniqueDeviceIdentifier,
-                    DeviceName = d.DeviceFriendlyName,
-                    IsMeter = d.DeviceType == DeviceCategory.ElectricityMeterDevice,
-                    CountsAsUse = !NotUse.Contains(d.DeviceType),
-                    Consumption = d.Consumption,
-                    Percentage = totalConsumption > 0 ? (d.Consumption / totalConsumption) * 100 : 0
+                    Id = d.Key.UniqueDeviceIdentifier,
+                    Name = d.Key.DeviceFriendlyName,
+                    Type = d.Key.DeviceType,
+                    Energy = d.Sum(part => part.Energy),
+                    LegacyEnergy = d.Where(part => part.IsLegacy).Sum(part => part.Energy)
                 })
-                .OrderByDescending(d => d.Consumption).ThenBy(d => d.DeviceId)
+                .OrderByDescending(d => d.Energy).ThenBy(d => d.Id)
                 .ToList();
+            var consumers = devices.Where(d => !MakesOrStoresPower.Contains(d.Type)).ToList();
+            var totalConsumption = consumers.Sum(d => d.Energy);
 
             var summary = new EnergyConsumptionSummaryDto
             {
                 TotalConsumption = totalConsumption,
-                LegacyConsumption = legacyConsumption,
+                LegacyConsumption = consumers.Sum(d => d.LegacyEnergy),
                 AverageConsumption = coveredTicks > 0
                     ? measuredHours.Sum(hour => hour.Energy) * TimeSpan.TicksPerHour / coveredTicks
                     : null,
@@ -132,8 +134,24 @@ public class EnergyController : ControllerBase
                 PeakTime = peak?.Hour,
                 Period = new DatePeriod { From = startDate, To = endDate },
                 Timestamp = DateTime.UtcNow,
-                DeviceBreakdown = deviceBreakdown
+                DeviceBreakdown = consumers
+                    .Select(d => new DeviceConsumptionBreakdown
+                    {
+                        DeviceId = d.Id,
+                        DeviceName = d.Name,
+                        IsMeter = d.Type == DeviceCategory.ElectricityMeterDevice,
+                        Consumption = d.Energy,
+                        Percentage = totalConsumption > 0 ? (d.Energy / totalConsumption) * 100 : 0
+                    })
+                    .ToList(),
+                Production = Apart(Producers),
+                Batteries = Apart([DeviceCategory.BatteryStorageSystem])
             };
+
+            List<DeviceEnergyDto> Apart(DeviceCategory[] types) => devices
+                .Where(d => types.Contains(d.Type))
+                .Select(d => new DeviceEnergyDto { DeviceId = d.Id, DeviceName = d.Name, Energy = d.Energy, LegacyEnergy = d.LegacyEnergy })
+                .ToList();
 
             _logger.LogInformation("Retrieved energy consumption summary for period {From} to {To}", startDate, endDate);
 
@@ -153,7 +171,8 @@ public class EnergyController : ControllerBase
     /// Costs are the energy times the price that is set now, whenever the energy was used. Without a price,
     /// <c>currency</c>, <c>pricePerKwh</c> and all costs are missing. <c>dailyCosts</c> has a row for each day
     /// with readings, and a reading counts on the day when it starts. A day runs from midnight to midnight in
-    /// <c>timeZone</c>, so it has 23 or 25 hours when the clocks change.
+    /// <c>timeZone</c>, so it has 23 or 25 hours when the clocks change. Solar panels, inverters and batteries
+    /// are left out.
     /// </remarks>
     /// <param name="from">Start date (optional, defaults to 30 days ago)</param>
     /// <param name="to">End date, exclusive: a reading that starts then is left out (optional, defaults to now). At most 367 days after the start</param>
@@ -186,19 +205,20 @@ public class EnergyController : ControllerBase
 
         try
         {
-            // At most 96 rows for each day, legacy readings and what is not use apart, leave the database, however many
+            // At most 96 rows for each day, legacy readings and electricity meters apart, leave the database, however many
             // readings there are. Every zone is now a multiple of 15 minutes from UTC, so a quarter of an hour is
             // never part of two local days. The device type must be in the key: EF would read all readings again
             // for each group if a sum used it.
             var quarters = await _context.EnergyConsumptions
-                .Where(e => e.MeasurementTimestamp >= startDate && e.MeasurementTimestamp < endDate)
+                .Where(e => e.MeasurementTimestamp >= startDate && e.MeasurementTimestamp < endDate
+                    && !MakesOrStoresPower.Contains(e.SmartHomeDevice.DeviceType))
                 .GroupBy(e => new
                 {
                     e.MeasurementTimestamp.Date,
                     e.MeasurementTimestamp.Hour,
                     Quarter = e.MeasurementTimestamp.Minute / 15,
                     IsLegacy = e.IntervalEnd == null,
-                    IsNotUse = NotUse.Contains(e.SmartHomeDevice.DeviceType)
+                    IsMeter = e.SmartHomeDevice.DeviceType == DeviceCategory.ElectricityMeterDevice
                 })
                 .Select(g => new
                 {
@@ -206,7 +226,7 @@ public class EnergyController : ControllerBase
                     g.Key.Hour,
                     g.Key.Quarter,
                     g.Key.IsLegacy,
-                    g.Key.IsNotUse,
+                    g.Key.IsMeter,
                     Consumption = g.Sum(e => e.PowerConsumptionKilowattHours)
                 })
                 .ToListAsync(HttpContext.RequestAborted);
@@ -227,8 +247,8 @@ public class EnergyController : ControllerBase
                         Consumption = day.Sum(q => q.Consumption),
                         Cost = day.Sum(q => q.Consumption) * _price.PerKwh,
                         LegacyCost = day.Where(q => q.IsLegacy).Sum(q => q.Consumption) * _price.PerKwh,
-                        MeterConsumption = day.Where(q => q.IsNotUse).Sum(q => q.Consumption),
-                        MeterCost = day.Where(q => q.IsNotUse).Sum(q => q.Consumption) * _price.PerKwh
+                        MeterConsumption = day.Where(q => q.IsMeter).Sum(q => q.Consumption),
+                        MeterCost = day.Where(q => q.IsMeter).Sum(q => q.Consumption) * _price.PerKwh
                     })
                     .ToList(),
                 Period = new DatePeriod { From = startDate, To = endDate }

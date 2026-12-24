@@ -1,0 +1,29 @@
+@* What no total of the use includes, and why. *@
+@foreach (var (id, title, readings, note) in new[]
+{
+    ("solar", "Solar production", Production, "What you make is not use, so the totals leave it out."
+        + (Production.Count > 1 ? " An inverter passes on what its panels make, so do not add it to them." : "")),
+    ("batteries", "Home batteries", Batteries, "A battery's readings do not say whether it takes power in or gives it back. If it reports both, they count together here. The totals leave them out."),
+    ("meters", "Electricity meter", Meters, "A meter measures what your devices use a second time, so the totals leave it out.")
+})
+{
+    if (readings.Count > 0)
+    {
+        <section class="panel" aria-labelledby="@id">
+            <h2 id="@id">@title</h2>
+            <ul class="rows">
+                @foreach (var (name, reading) in readings)
+                {
+                    <li><span>@name</span><span class="figure">@reading</span></li>
+                }
+            </ul>
+            <p class="note">@note</p>
+        </section>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<(string Name, string Reading)> Production { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<(string Name, string Reading)> Batteries { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<(string Name, string Reading)> Meters { get; set; } = [];
+}

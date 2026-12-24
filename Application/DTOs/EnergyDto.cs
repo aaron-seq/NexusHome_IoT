@@ -35,6 +35,37 @@ public class EnergyConsumptionSummaryDto
     public DateTime Timestamp { get; set; }
 
     public List<DeviceConsumptionBreakdown> DeviceBreakdown { get; set; } = new();
+
+    /// <summary>
+    /// What each solar panel system and inverter made. An inverter passes on what its panels
+    /// make, so the two do not add up.
+    /// </summary>
+    public List<DeviceEnergyDto> Production { get; set; } = new();
+
+    /// <summary>
+    /// What went through each home battery. A reading does not say whether the battery took the
+    /// energy in or gave it back, so both are in one number.
+    /// </summary>
+    public List<DeviceEnergyDto> Batteries { get; set; } = new();
+}
+
+/// <summary>
+/// Energy of a device that is not use
+/// </summary>
+public class DeviceEnergyDto
+{
+    public string DeviceId { get; set; } = string.Empty;
+    public string DeviceName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Energy in kWh
+    /// </summary>
+    public decimal Energy { get; set; }
+
+    /// <summary>
+    /// The part from legacy readings, which have no measured period. It is usually too high.
+    /// </summary>
+    public decimal LegacyEnergy { get; set; }
 }
 
 /// <summary>
@@ -58,11 +89,6 @@ public class DeviceConsumptionBreakdown
     /// An electricity meter, which measures what the other devices use a second time
     /// </summary>
     public bool IsMeter { get; set; }
-
-    /// <summary>
-    /// False for electricity meters, solar panels, inverters and batteries
-    /// </summary>
-    public bool CountsAsUse { get; set; }
 
     public decimal Consumption { get; set; }
     public decimal Percentage { get; set; }
@@ -122,13 +148,12 @@ public class DailyCostBreakdown
     public decimal? LegacyCost { get; set; }
 
     /// <summary>
-    /// The part of the consumption that is not use: from electricity meters, which measure what the other
-    /// devices use a second time, and from solar panels, inverters and batteries
+    /// The part of the consumption from electricity meters, which measure what the other devices use a second time
     /// </summary>
     public decimal MeterConsumption { get; set; }
 
     /// <summary>
-    /// The part of the cost from the same devices
+    /// The part of the cost from electricity meters
     /// </summary>
     public decimal? MeterCost { get; set; }
 }

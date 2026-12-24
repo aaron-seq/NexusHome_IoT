@@ -122,7 +122,8 @@ public sealed class SqliteUpgradeTests : IDisposable
         var devices = await client.GetFromJsonAsync<List<JsonElement>>("/api/Device");
         devices!.Select(device => device.GetProperty("deviceId").GetString()).Should().BeEquivalentTo("heat-pump-01", "solar-01");
         var energy = await client.GetFromJsonAsync<JsonElement>("/api/Energy/consumption?from=2026-11-30&to=2026-12-01");
-        energy.GetProperty("legacyConsumption").GetDecimal().Should().Be(100000002.469m);
+        energy.GetProperty("legacyConsumption").GetDecimal().Should().Be(100000002.4689m);
+        energy.GetProperty("production")[0].GetProperty("legacyEnergy").GetDecimal().Should().Be(0.0001m, "solar-01 is a solar panel");
 
         var end = DateTime.UtcNow.Date;
         var sent = await client.PostAsJsonAsync("/api/Device/telemetry", new

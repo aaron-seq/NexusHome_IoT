@@ -125,18 +125,33 @@ Energy is recorded from measured intervals, not from the number of reports. Send
 - Reports count an interval on the day when it starts, and leave out one that starts exactly at `to`. The forecast spreads it over the hours it covers.
 - `averageConsumption` and `peakConsumption` are kWh per measured hour of a device, whatever the length of its intervals. They are missing when the period has no intervals.
 
-Readings stored before this contract have no interval and are called legacy. Each was counted as a full hour, so a device that reported every minute shows about 60 times its real use. Their values are kept and never recalculated, because their real length is unknown. Reports still include them and show their share as `legacyConsumption` and `legacyCost`, device history marks them `isLegacy`, and the average, the peak and the forecast leave them out.
+Readings stored before this contract have no interval and are called legacy. Each was counted as a full hour, so a device that reported every minute shows about 60 times its real use. Their values are kept and never recalculated, because their real length is unknown. Reports still include them and show their share as `legacyConsumption`, `legacyEnergy` and `legacyCost`, device history marks them `isLegacy`, and the average, the peak and the forecast leave them out.
 
 Going back to a migration before `AddEnergyIntervals` removes the end of every interval and rounds energy and cost to fewer digits. Measured readings then look like legacy ones, and migrating forward again does not undo this, so make a backup first.
 
 In Development, the demo devices get a simulated reading every minute, so your own intervals for them can get `409`. Devices that you register are not simulated.
+
+### Solar panels and batteries
+
+Solar panels, inverters and home batteries send the same [readings](#energy-readings) as any other device. The type that you choose when you add the device says what they mean:
+
+| Type | `deviceType` in `POST /api/v1/SmartDevices` | Its power and energy |
+| --- | --- | --- |
+| Solar panels | 4 | What the panels make |
+| Solar inverter | 5 | What the inverter passes on from its panels |
+| Home battery | 6 | What goes through the battery, in or out |
+
+- Send production as a positive number. Power below 0 gets `400`.
+- Use, costs, averages, peaks and the forecast leave these devices out. `GET /api/Energy/consumption` lists them in `production` and `batteries`, with the `energy` of each device in kWh.
+- Production has no total, because an inverter passes on what its panels make. If both report, the same energy is in the list twice.
+- A reading does not say whether a battery took power in or gave it back, so a battery that charges 1 kWh and gives it back shows 2 kWh. To see the two apart, add the battery as two devices, such as `battery-in` and `battery-out`, and send each direction with its own ID.
 
 ### Costs and days
 
 `GET /api/Energy/cost` returns the total cost of a period, and in `dailyCosts` the energy and cost of each day with readings.
 
 - Costs are the stored energy times the price in `EnergyPrice__PerKwh` that is set now, so the first price you set covers the whole history. A new price also changes the costs of earlier periods. [Load the new price](#configuration) after a change. Without a price, the report has the energy but no costs.
-- The totals include everything that sends readings. `meterConsumption` and `meterCost` are the part from electricity meters, solar panels, inverters and batteries, so subtract them to get what your devices used.
+- The totals include electricity meters, which measure what your devices use a second time. `meterConsumption` and `meterCost` are their part, so subtract them to get what your devices used. [Solar panels, inverters and batteries](#solar-panels-and-batteries) are left out.
 - Days run from midnight to midnight in the time zone that you name in `timeZone`, such as `Asia/Kolkata`, or UTC. A day when the clocks change has 23 or 25 hours. An unknown or empty name gets `400`. Old names such as `Asia/Calcutta`, which Chrome still uses, work too.
 - `from` and `to` are moments. For whole local days, give them the offset of that zone, with `+` written as `%2B`: `from=2026-03-01T00:00%2B05:30`. The period can be at most 367 days long.
 
@@ -153,6 +168,7 @@ A meter that reports every minute adds about half a million readings a year. The
 What changes for readings older than that many days:
 
 - Measured intervals of a device that follow each other without a gap inside one hour (UTC) become one interval with their total energy. Voltage, current, frequency and power factor become averages. Legacy readings of one hour are added up too, and stay legacy.
+- Only readings of the same device are combined, so use, production and batteries stay apart.
 - Intervals that run into the next hour, and gaps, stay as they are. A device that leaves a gap between all its intervals therefore keeps every reading. To avoid that, start each interval at the end of the one before.
 - Totals, cost, averages, peak hours and the forecast stay the same for periods that start and end at a full hour UTC. In another period, a combined reading counts at its start. That includes local days where the time zone is not a whole number of hours from UTC, as in India: up to half an hour of use moves to the day before or after.
 - The use within an hour, and which minute drew the most, are gone.

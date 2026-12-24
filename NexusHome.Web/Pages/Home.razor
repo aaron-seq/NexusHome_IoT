@@ -61,8 +61,6 @@
                 </section>
             }
 
-            <Meters Readings="home.Meters" />
-
             <section class="panel" aria-labelledby="today">
                 <h2 id="today">Energy today</h2>
                 @if (home.Today.DailyCosts.FirstOrDefault()?.DeviceConsumption is { } energy)
@@ -78,6 +76,8 @@
                     <p>No readings yet today.</p>
                 }
             </section>
+
+            <Apart Production="home.PowerOf(Show.MakesPower)" Batteries="home.PowerOf(Show.IsBattery)" Meters="home.PowerOf(Show.IsMeter)" />
         </div>
 
         @if (home.Rooms.Count > 0)
@@ -125,8 +125,8 @@
 
         public CostReport Today { get; } = today;
 
-        public List<(string, string)> Meters { get; } = devices.Where(Show.IsMeter)
-            .Select(meter => (meter.Name, meter.IsOnline ? Show.Power(meter.PowerConsumption) : "Offline"))
+        public List<(string, string)> PowerOf(Func<Device, bool> kind) => Devices.Where(kind)
+            .Select(device => (device.Name, device.IsOnline ? Show.Power(device.PowerConsumption) : "Offline"))
             .ToList();
 
         // An offline device's last value says nothing about now, so a room of those has no value.

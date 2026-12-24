@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Administrators can add, disable and enable household accounts and change their role, at `/api/v1/Accounts` ([#96](https://github.com/aaron-seq/NexusHome_IoT/issues/96))
 - Costs use your own price and currency, `EnergyPrice__PerKwh` and `EnergyPrice__Currency`. Without them no cost is shown ([#108](https://github.com/aaron-seq/NexusHome_IoT/issues/108))
 - Days in energy reports start at midnight where you are. `/api/Energy/cost` takes a `timeZone` ([#109](https://github.com/aaron-seq/NexusHome_IoT/issues/109))
+- Solar production and home batteries are shown apart from use, on Home and Energy and as `production` and `batteries` in `GET /api/Energy/consumption`. See [solar panels and batteries](SETUP.md#solar-panels-and-batteries) ([#112](https://github.com/aaron-seq/NexusHome_IoT/issues/112))
 - Refresh tokens, sign-out, and limits on sign-in attempts for each address and account ([#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37))
 - `POST /api/v1/Auth/change-password` ([#69](https://github.com/aaron-seq/NexusHome_IoT/issues/69))
 - `/api/v1/SmartDevices` has pages, a category filter, `POST …/commands` and `POST …/telemetry`. Deleting a device that is online needs `forceDelete=true` ([#35](https://github.com/aaron-seq/NexusHome_IoT/issues/35))
@@ -85,7 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `averageConsumption` and `peakConsumption` are kWh per measured hour, and missing without measured intervals
 - The forecast averages the energy of well-measured devices by UTC hour. It says `hasSufficientData: false` when there is too little history, and `confidenceLevel`, `lowerBound` and `upperBound` are gone ([#47](https://github.com/aaron-seq/NexusHome_IoT/issues/47))
 - The API adds a random part to `MqttBroker__ClientId`, unless `MqttBroker__CleanSession` is `false`. The `MqttBroker__Topics` settings are gone
-- The forecast leaves out electricity meters, solar panels, inverters and batteries. `GET /api/Energy/consumption` marks them with `countsAsUse: false`
+- Energy totals, averages, peaks, costs and the forecast leave out solar panels, inverters and batteries, which made them too high ([#112](https://github.com/aaron-seq/NexusHome_IoT/issues/112)). The forecast leaves out electricity meters too
 - User names ignore case when signing in
 - The API does not start if `JwtAuthentication__ExpirationMinutes` is below 1 or `RefreshTokenExpirationDays` is not 1 to 365. It checks the settings before it upgrades the database
 - The log writes text values in quotes
