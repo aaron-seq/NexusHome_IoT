@@ -19,14 +19,14 @@ Consult development Swagger and controller attributes for exact models and opera
 
 | Controller | Base route |
 | --- | --- |
-| [AuthController](../API/Controllers/AuthController.cs) | `/api/v1/Auth` (`POST login`) |
+| [AuthController](../API/Controllers/AuthController.cs) | `/api/v1/Auth` (`POST login`, `refresh`, `logout`, `change-password`) |
 | [SmartDevicesController](../API/Controllers/SmartDevicesController.cs) | `/api/v1/SmartDevices` |
 | [DeviceController](../Controllers/DeviceController.cs) | `/api/Device` |
 | [EnergyController](../Controllers/EnergyController.cs) | `/api/Energy` |
 | [AutomationController](../Controllers/AutomationController.cs) | `/api/Automation` |
 | [PredictionController](../API/Controllers/PredictionController.cs) | `/api/Prediction` |
 
-Every controller and hub requires `UserAccess`; only login, the health probes and, in Development, Swagger are anonymous. Login verifies BCrypt passwords; token/session limitations remain. [Program.cs](../Program.cs) maps `/hubs/deviceStatus`, `/hubs/energy`, and `/hubs/notifications`. Without Redis, SignalR remains local and device-shadow persistence is disabled. It also maps `/hubs/maintenance`, `/health/live` (independent of external services), and `/health/ready` (database check); see [setup details](../SETUP.md).
+Controllers and hubs require `UserAccess`, except `change-password`, which any signed-in role may use. Only login, refresh, logout, the health probes and, in Development, Swagger are anonymous; refresh and logout identify the sign-in by its cookie. Login verifies BCrypt passwords, and [UserSession](../Core/Domain/UserSession.cs) holds one row per sign-in; see [first API use](../SETUP.md#first-api-use). [Program.cs](../Program.cs) maps `/hubs/deviceStatus`, `/hubs/energy`, and `/hubs/notifications`. Without Redis, SignalR remains local and device-shadow persistence is disabled. It also maps `/hubs/maintenance`, `/health/live` (independent of external services), and `/health/ready` (database check); see [setup details](../SETUP.md).
 
 ## Device and background work
 
