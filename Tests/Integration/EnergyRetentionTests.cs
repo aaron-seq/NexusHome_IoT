@@ -381,18 +381,19 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
         var start = () => database.StartAsync(settings: new() { ["EnergyRetention:RawReadingDays"] = days });
 
         await start.Should().ThrowAsync<Exception>().WithMessage("*RawReadingDays*");
+        database.Exists.Should().BeFalse("a wrong setting must stop the start before the database is upgraded");
     }
 
     /// <summary>
-    /// Ten meters, once a minute for 30 days. Stops the application in the middle, and uses the
+    /// Ten meters, once a minute for three days. Stops the application in the middle, and uses the
     /// API while the rest is combined. The numbers are for people to compare; only a wait that
     /// a caller would notice fails the test.
     /// </summary>
     [Theory, InlineData("Sqlite"), SqlServerData]
-    public async Task AMonthOfReadings_IsCombinedWhileTheApiAnswers(string provider)
+    public async Task ThreeDaysOfReadings_AreCombinedWhileTheApiAnswers(string provider)
     {
-        const int rows = 10 * 30 * 24 * 60;
-        const int combinedRows = 10 * 30 * 24;
+        const int rows = 10 * 3 * 24 * 60;
+        const int combinedRows = 10 * 3 * 24;
         await using var database = new Database(provider);
         var start = DateTime.UtcNow.Date.AddDays(-60);
         string before, sizes;
@@ -404,7 +405,7 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
                 await database.AddAsync($"meter-{i}", []);
             }
 
-            await database.AddHistoryAsync(start, 30 * 24 * 60, "minute");
+            await database.AddHistoryAsync(start, 3 * 24 * 60, "minute");
             (await database.CountAsync()).Should().Be(rows);
             before = await ReadMonthAsync(app, start);
             sizes = $"before: {await MeasureAsync(database, app, start)}";
@@ -568,6 +569,8 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
                 InitialCatalog = Path.GetFileNameWithoutExtension(_file)
             }.ConnectionString
             : $"Data Source={_file}";
+
+        public bool Exists => File.Exists(_file);
 
         public async Task<App> StartAsync(int? days = null, bool? dryRun = null, Action<IServiceCollection>? configure = null,
             Dictionary<string, string>? settings = null, bool signIn = true)

@@ -86,15 +86,17 @@ public sealed class SecurityDefaultsTests : IClassFixture<SmartDeviceWebApplicat
     }
 
     [Theory]
-    [InlineData("0")]
-    [InlineData("-5")]
-    public void AccessTokensThatHaveAlreadyExpired_StopTheStart(string minutes)
+    [InlineData("ExpirationMinutes", "0")]
+    [InlineData("ExpirationMinutes", "-5")]
+    [InlineData("RefreshTokenExpirationDays", "0")]
+    [InlineData("RefreshTokenExpirationDays", "366")]
+    public void TokenLifetimesOutsideTheLimits_StopTheStart(string setting, string value)
     {
-        using var host = _factory.WithWebHostBuilder(builder => builder.UseSetting("JwtAuthentication:ExpirationMinutes", minutes));
+        using var host = _factory.WithWebHostBuilder(builder => builder.UseSetting($"JwtAuthentication:{setting}", value));
 
         var start = () => host.CreateClient();
 
-        start.Should().Throw<InvalidOperationException>().WithMessage("*JwtAuthentication:ExpirationMinutes*");
+        start.Should().Throw<InvalidOperationException>().WithMessage($"*JwtAuthentication:{setting}*");
     }
 
     [Theory]
