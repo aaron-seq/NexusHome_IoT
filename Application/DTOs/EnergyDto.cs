@@ -7,11 +7,28 @@ public class EnergyConsumptionSummaryDto
 {
     public decimal TotalConsumption { get; set; }
     
-    public decimal AverageConsumption { get; set; }
+    /// <summary>
+    /// The part of the total from legacy readings, which have no measured period. It is
+    /// usually too high, because each was counted as an hour.
+    /// </summary>
+    public decimal LegacyConsumption { get; set; }
     
-    public decimal PeakConsumption { get; set; }
+    /// <summary>
+    /// What a device used per hour, in kWh, on average over the time that was measured.
+    /// Missing if the period has no measured readings.
+    /// </summary>
+    public decimal? AverageConsumption { get; set; }
     
-    public DateTime PeakTime { get; set; }
+    /// <summary>
+    /// The most that one device used per measured hour, in kWh, within a UTC hour.
+    /// Missing if the period has no measured readings.
+    /// </summary>
+    public decimal? PeakConsumption { get; set; }
+    
+    /// <summary>
+    /// UTC start of the hour with the peak
+    /// </summary>
+    public DateTime? PeakTime { get; set; }
     
     public DatePeriod Period { get; set; } = new();
     
@@ -47,6 +64,12 @@ public class EnergyCostAnalysisDto
 {
     public decimal TotalCost { get; set; }
     
+    /// <summary>
+    /// The part of the total from legacy readings, which have no measured period. It is
+    /// usually too high, because each was counted as an hour.
+    /// </summary>
+    public decimal LegacyCost { get; set; }
+    
     public decimal AverageCostPerKwh { get; set; }
     
     public List<DailyCostBreakdown> DailyCosts { get; set; } = new();
@@ -64,6 +87,11 @@ public class DailyCostBreakdown
     public DateTime Date { get; set; }
     public decimal Consumption { get; set; }
     public decimal Cost { get; set; }
+
+    /// <summary>
+    /// The part of the cost from legacy readings, which have no measured period
+    /// </summary>
+    public decimal LegacyCost { get; set; }
 }
 
 /// <summary>
@@ -109,9 +137,15 @@ public class EnergyForecastDto
     public DatePeriod BaselinePeriod { get; set; } = new();
 
     /// <summary>
-    /// How many hours of the baseline period have readings
+    /// How many hours of the baseline period any device measured, at least in part
     /// </summary>
     public int HoursWithReadings { get; set; }
+
+    /// <summary>
+    /// How many devices with measured intervals in the baseline period are not in the
+    /// prediction, because the intervals cover too little of the time
+    /// </summary>
+    public int DevicesLeftOut { get; set; }
     
     public DateTime GeneratedAt { get; set; }
 }

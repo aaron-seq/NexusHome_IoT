@@ -24,6 +24,9 @@ namespace NexusHome.IoT.Infrastructure.Data
         public DbSet<IntelligentAutomationRule> AutomationRules => Set<IntelligentAutomationRule>();
         public DbSet<EnergyOptimizationRule> EnergyOptimizationRules => Set<EnergyOptimizationRule>();
 
+        protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+            configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
@@ -41,11 +44,28 @@ namespace NexusHome.IoT.Infrastructure.Data
                 entity.HasIndex(device => device.UniqueDeviceIdentifier).IsUnique();
             });
 
-            // Energy and alert queries are almost always time-ranged per device,
+            // Device history and alert queries are time-ranged per device,
             // so index the pair rather than the columns separately.
             modelBuilder.Entity<DeviceEnergyConsumption>(entity =>
             {
                 entity.HasIndex(reading => new { reading.SmartHomeDeviceId, reading.MeasurementTimestamp });
+
+                // A retry cannot store the same interval twice. Legacy readings may share a timestamp.
+                entity.HasIndex(reading => new { reading.SmartHomeDeviceId, reading.MeasurementTimestamp },
+                        "IX_EnergyConsumptions_MeasuredInterval")
+                    .IsUnique()
+                    .HasFilter("[IntervalEnd] IS NOT NULL");
+
+                // The energy reports cover all devices. With these columns SQL Server answers them from the
+                // index alone; without, it reads the whole table for all but the shortest periods.
+                entity.HasIndex(reading => reading.MeasurementTimestamp)
+                    .IncludeProperties(reading => new
+                    {
+                        reading.SmartHomeDeviceId,
+                        reading.PowerConsumptionKilowattHours,
+                        reading.CalculatedCostAmount,
+                        reading.IntervalEnd
+                    });
             });
 
             modelBuilder.Entity<DeviceAlert>(entity =>
@@ -65,6 +85,14 @@ namespace NexusHome.IoT.Infrastructure.Data
 
             ConfigureSqliteDecimalSupport(modelBuilder);
         }
+
+        /// <summary>
+        /// Every stored time is UTC, but the databases return it without a kind. JSON would
+        /// then leave out the Z, and clients would read it as local time.
+        /// </summary>
+        private sealed class UtcDateTimeConverter() : ValueConverter<DateTime, DateTime>(
+            value => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : value,
+            value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
         /// <summary>
         /// SQLite has no native decimal type and refuses to translate aggregate
