@@ -81,11 +81,18 @@ public sealed class AutomationRuleEngine(
     private async Task EvaluateAsync(
         IntelligentAutomationRule rule, IEnumerable<Reading> readings, DateTime now, CancellationToken cancellationToken)
     {
-        var details = rule.Details;
+        var stored = rule.Details;
+        if (stored.Since > now && stored.Since <= now + MaxAge)
+        {
+            // Saved by a clock that is a little ahead of this one. The readings until then are used, so wait for it.
+            return;
+        }
+
+        // Waiting for a time that is further ahead would block the rule, so it starts again.
+        var details = stored.Since <= now ? stored : stored.StartAgain(now);
         var power = details.Power!;
         var minutes = TimeSpan.FromMinutes(power.Minutes);
-        // A time in the future comes from a server clock that was ahead. Waiting for it would block the rule.
-        var (isArmed, since, runs) = (details.IsArmed, details.Since > now ? null : details.Since, false);
+        var (isArmed, since, runs) = (details.IsArmed, details.Since, false);
         DateTime? metSince = null;
         DateTime? lastEnd = null;
         foreach (var reading in readings)
@@ -94,7 +101,7 @@ public sealed class AutomationRuleEngine(
             {
                 metSince = null;
                 // An interval that began earlier may owe its average to the time before.
-                if (!isArmed && (since == null || reading.Start >= since))
+                if (!isArmed && reading.Start >= since)
                 {
                     (isArmed, since) = (true, reading.End);
                 }
@@ -106,7 +113,7 @@ public sealed class AutomationRuleEngine(
                     metSince = reading.Start;
                 }
 
-                if (isArmed && (since == null || reading.End > since)
+                if (isArmed && reading.End > since
                     && reading.End - metSince >= minutes && reading.End >= now - MaxAge)
                 {
                     (isArmed, since, runs) = (false, reading.End, true);
@@ -116,7 +123,8 @@ public sealed class AutomationRuleEngine(
             lastEnd = reading.End;
         }
 
-        if (!runs && isArmed == details.IsArmed)
+        // Every change moves it.
+        if (since == stored.Since)
         {
             return;
         }

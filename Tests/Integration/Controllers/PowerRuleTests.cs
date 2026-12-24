@@ -275,17 +275,53 @@ public sealed class PowerRuleTests
         (await app.AlertsAsync()).Should().ContainSingle();
     }
 
-    [Fact]
-    public async Task RuleSavedWhileTheClockWasAhead_Runs()
+    [Theory, InlineData(60), InlineData(3)]
+    public async Task RuleSavedWhileTheClockWasAhead_Runs(int minutesAhead)
     {
         await using var app = await TestApp.StartAsync();
         await app.RegisterAsync(Washer);
-        app.Now = app.Now.AddHours(1);
+        app.Now = app.Now.AddMinutes(minutesAhead);
         await app.CreateRuleAsync("Washing machine is done", Trigger("below", 5, 3));
-        app.Now = app.Now.AddHours(-1);
+        app.Now = app.Now.AddMinutes(-minutesAhead);
+        await app.CheckAsync();
 
-        await app.MeasureAsync(Washer, 500, 2, 2, 2, 2);
+        await app.MeasureAsync(Washer, 2, 2, 2, 500, 2, 2, 2, 2);
 
+        (await app.AlertsAsync()).Should().ContainSingle();
+    }
+
+    /// <summary>The same happens with a second server whose clock is a little behind.</summary>
+    [Fact]
+    public async Task ClockSetBackAfterAnAlert_CreatesNoSecondOne()
+    {
+        await using var app = await TestApp.StartAsync();
+        await app.RegisterAsync(Washer);
+        await app.CreateRuleAsync("Washing machine is done", Trigger("below", 5, 3));
+        await app.MeasureAsync(Washer, 500, 2, 2, 2);
+
+        app.Now = app.Now.AddSeconds(-5);
+        await app.CheckAsync();
+        app.Now = app.Now.AddSeconds(10);
+        await app.CheckAsync();
+
+        (await app.AlertsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ClockSetBackWhileTheMachineStarts_DoesNotSayThatItIsDone()
+    {
+        await using var app = await TestApp.StartAsync();
+        await app.RegisterAsync(Washer);
+        await app.CreateRuleAsync("Washing machine is done", Trigger("below", 5, 3));
+        await app.MeasureAsync(Washer, 2, 2, 2, 2, 500);
+
+        app.Now = app.Now.AddSeconds(-5);
+        await app.CheckAsync();
+        var started = await app.AlertsAsync();
+        app.Now = app.Now.AddSeconds(5);
+        await app.MeasureAsync(Washer, 2, 2, 2);
+
+        started.Should().BeEmpty();
         (await app.AlertsAsync()).Should().ContainSingle();
     }
 
