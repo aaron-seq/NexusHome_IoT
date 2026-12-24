@@ -559,8 +559,8 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
             ("Home", _page.GetByTestId("power-now")),
             ("Devices", _page.GetByRole(AriaRole.Switch, new() { Name = Lamp })),
             ("Energy", _page.GetByTestId("energy-total")),
-            ("Rules", _page.GetByText("Evening Lights On")),
-            ("Alerts", _page.GetByText("The lamp went quiet."))
+            ("Alerts", _page.GetByText("The lamp went quiet.")),
+            ("Rules", _page.GetByText("Evening Lights On"))
         })
         {
             await GoToAsync(link);
