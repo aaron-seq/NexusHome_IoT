@@ -88,6 +88,8 @@ public class SmartDeviceManager : ISmartDeviceManager
         // Registering a device is not a report from it, whatever the request says.
         device.IsCurrentlyOnline = false;
         device.LastReport = null;
+        // Nobody knows yet, and most people first want to switch it on.
+        device.CurrentStatus = DeviceOperationalStatus.InactiveOrIdle;
         
         var deleted = await _context.SmartDevices
             .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == device.UniqueDeviceIdentifier && !d.IsActive);
