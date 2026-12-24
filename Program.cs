@@ -132,7 +132,6 @@ builder.Services.AddDbContext<SmartHomeDbContext>(options =>
 var jwtSettings = builder.Configuration.GetSection("JwtAuthentication").Get<JwtAuthenticationSettings>()
     ?? new JwtAuthenticationSettings();
 
-builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -365,7 +364,6 @@ builder.Services.AddOptions<EnergyOptimizationSettings>()
     .BindConfiguration("EnergyOptimization")
     .ValidateDataAnnotations()
     .ValidateOnStart();
-builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHostedService<EnergyOptimizationBackgroundService>();
 builder.Services.AddHostedService<MqttConnectionService>();
 
