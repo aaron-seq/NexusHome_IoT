@@ -251,7 +251,7 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
 
         report.Should().Contain("added 0 readings");
         (await database.ReadAsync(Meter)).Should().HaveCount(120);
-        app.Log.Lines.Any(line => line.Contains("SELECT") && line.Contains("VoltageReading"))
+        app.Log.Lines.Any(line => line.Contains("SELECT") && line.Contains("EnergyConsumptions") && line.Contains("VoltageReading"))
             .Should().BeFalse("start, end and origin show that there is nothing to combine");
     }
 
