@@ -95,7 +95,7 @@ public sealed class OfflineAlertTests : IDisposable
         await RegisterAsync(client, "never-reported");
         await RegisterAsync(client, "deleted");
         await ReportAsync(client, "deleted");
-        (await client.DeleteAsync("/api/v1/SmartDevices/deleted")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await client.DeleteAsync("/api/v1/SmartDevices/deleted?forceDelete=true")).StatusCode.Should().Be(HttpStatusCode.NoContent);
         await PassAsync(JustTooQuiet);
 
         (await ListAsync(client)).Should().BeEmpty();
@@ -438,7 +438,7 @@ public sealed class OfflineAlertTests : IDisposable
         }
     }
 
-    /// <summary>The tests set the time and start each check of the worker, the only one that waits on this clock.</summary>
+    /// <summary>The tests set the time and start each check of the worker, the only one that waits 30 seconds on this clock.</summary>
     private sealed class TestClock : TimeProvider
     {
         private readonly SemaphoreSlim _checkDone = new(0);
@@ -450,6 +450,11 @@ public sealed class OfflineAlertTests : IDisposable
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
+            if (dueTime != TimeSpan.FromSeconds(30))
+            {
+                return base.CreateTimer(callback, state, dueTime, period);
+            }
+
             _untilNextCheck = base.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, period);
             _checkDone.Release();
             return _untilNextCheck;
