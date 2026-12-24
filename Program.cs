@@ -494,12 +494,19 @@ static async Task<bool> InitializeDatabaseAsync(WebApplication app)
 
         if (context.Database.IsRelational())
         {
+            var requestTimeout = context.Database.GetCommandTimeout();
             if (context.Database.IsSqlite())
             {
                 await SqliteUpgrade.PrepareAsync(context, logger);
             }
+            else
+            {
+                // Changing a column rewrites its table, which can take longer than a request may.
+                context.Database.SetCommandTimeout(TimeSpan.FromHours(1));
+            }
 
             await context.Database.MigrateAsync();
+            context.Database.SetCommandTimeout(requestTimeout);
             logger.LogInformation("Applied database migrations ({Provider})", context.Database.ProviderName);
         }
         else

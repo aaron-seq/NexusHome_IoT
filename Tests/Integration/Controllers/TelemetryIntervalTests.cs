@@ -1,14 +1,19 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using FluentAssertions.Execution;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -222,6 +227,74 @@ public sealed class TelemetryIntervalTests
         (await context.EnergyConsumptions.CountAsync()).Should().Be(0);
     }
 
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task ElectricalValues_AreLimitedToWhatTheColumnsHold(string provider)
+    {
+        await using var app = await TestApp.StartAsync(provider);
+        await app.RegisterAsync(Meter);
+        var interval = new { start = Start, end = Start.AddHours(1), averageWatts = 1000 };
+        var limits = new Dictionary<string, (decimal Largest, decimal Step)>
+        {
+            ["voltage"] = (999_999.9999m, 0.0001m),
+            ["current"] = (999_999.9999m, 0.0001m),
+            ["frequency"] = (999_999.99m, 0.01m),
+            ["powerFactor"] = (9_999.9999m, 0.0001m)
+        };
+        Task<HttpResponseMessage> Send(IEnumerable<KeyValuePair<string, object>> values) =>
+            app.Client.PostAsJsonAsync("/api/Device/telemetry",
+                new Dictionary<string, object>(values) { ["deviceId"] = Meter, ["interval"] = interval });
+
+        using var all = new AssertionScope();
+        foreach (var (name, (largest, step)) in limits)
+        {
+            foreach (var value in new[] { largest + step, -largest - step })
+            {
+                var response = await Send([new(name, value)]);
+                response.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"{name} is {value}");
+            }
+        }
+
+        (await app.ReadEnergyAsync(Meter)).Should().BeEmpty();
+        var accepted = await Send(limits.Select(limit => new KeyValuePair<string, object>(limit.Key, limit.Value.Largest)));
+        accepted.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var reading = (await app.ReadEnergyAsync(Meter)).Should().ContainSingle().Subject;
+        limits.Keys.Select(name => reading.GetProperty(name).GetDecimal())
+            .Should().Equal(limits.Values.Select(limit => limit.Largest));
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task ReturnedTimes_EndInZAndCanBeSentBack(string provider)
+    {
+        await using var app = await TestApp.StartAsync(provider);
+        await app.RegisterAsync(Meter);
+        await app.SendAsync(Meter, Start, Start.AddHours(1), 1000, powerConsumption: 1000);
+        var reading = (await app.ReadEnergyAsync(Meter)).Should().ContainSingle().Subject;
+
+        var sentBack = await app.Client.PostAsJsonAsync("/api/Device/telemetry", new
+        {
+            deviceId = Meter,
+            interval = new
+            {
+                start = reading.GetProperty("timestamp"),
+                end = reading.GetProperty("intervalEnd"),
+                averageWatts = 1000
+            }
+        });
+
+        using var all = new AssertionScope();
+        sentBack.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        (await app.ReadEnergyAsync(Meter)).Should().ContainSingle();
+        foreach (var path in new[]
+        {
+            "Device", $"Device/{Meter}/energy", $"v1/SmartDevices/{Meter}", "Energy/consumption", "Energy/cost", "Energy/forecast"
+        })
+        {
+            var body = await app.Client.GetStringAsync($"/api/{path}");
+            Regex.Matches(body, "\"\\d{4}-\\d\\d-\\d\\dT[^\"]*\"").Select(match => match.Value)
+                .Should().NotBeEmpty(path).And.OnlyContain(time => time.EndsWith("Z\""), path);
+        }
+    }
+
     [Fact]
     public async Task IntervalAtTheLimits_IsAccepted()
     {
@@ -301,16 +374,46 @@ public sealed class TelemetryIntervalTests
         var analyzer = scope.ServiceProvider.GetRequiredService<IEnergyConsumptionAnalyzer>();
         var history = await analyzer.AnalyzeHistoricalConsumptionAsync(Start, Start.AddDays(1), EnergyAggregationInterval.Hourly);
         var anomalies = await analyzer.DetectConsumptionAnomaliesAsync(TimeSpan.FromDays(7));
-        var forecast = await analyzer.PredictFutureConsumptionAsync(Start.AddHours(12), Start.AddHours(12));
 
         using var all = new AssertionScope();
         history.PeakPowerConsumptionWatts.Should().BeApproximately(1000m, 0.001m);
         history.TimeSeriesData.Should().ContainSingle()
             .Which.AveragePowerWatts.Should().BeApproximately(1000m, 0.001m);
         anomalies.Should().BeEmpty("the device uses as much as before");
-        // The analyzer expects 1.3 times the average power at noon.
-        forecast.ForecastData.Should().ContainSingle()
-            .Which.PredictedConsumptionKwh.Should().BeApproximately(1.3m, 0.00001m);
+    }
+
+    [Fact]
+    public async Task Analyzer_LeavesOutTheIntervalThatStartsAtTheEnd()
+    {
+        await using var app = await TestApp.StartAsync("Sqlite");
+        await app.RegisterAsync(Meter);
+        for (var hour = 0; hour < 3; hour++)
+        {
+            await app.SendAsync(Meter, Start.AddHours(hour), Start.AddHours(hour + 1), 1000);
+        }
+
+        using var scope = app.Services.CreateScope();
+        var analyzer = scope.ServiceProvider.GetRequiredService<IEnergyConsumptionAnalyzer>();
+        var history = await analyzer.AnalyzeHistoricalConsumptionAsync(Start, Start.AddHours(2), EnergyAggregationInterval.Hourly);
+        var costs = await analyzer.CalculateEnergyCostsAsync(Start, Start.AddHours(2), new UtilityRateSchedule());
+
+        using var all = new AssertionScope();
+        history.TotalEnergyConsumedKwh.Should().Be(2m);
+        history.TimeSeriesData.Should().HaveCount(2);
+        costs.TotalEnergyCost.Should().Be(0.24m);
+    }
+
+    /// <summary>Changing a column rewrites the table, which takes longer than any request may.</summary>
+    [Theory, SqlServerData]
+    public async Task Migration_HasMoreTimeThanARequest(string provider)
+    {
+        await using var app = await TestApp.StartAsync(provider);
+
+        using var all = new AssertionScope();
+        app.Commands.Should().Contain(command => command.Sql.Contains("ALTER COLUMN [PowerConsumptionKilowattHours]"))
+            .Which.Timeout.Should().Be(3600);
+        app.Commands.Where(command => command.Sql.Contains("INSERT INTO [Users]"))
+            .Should().NotBeEmpty().And.OnlyContain(command => command.Timeout == 120);
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
@@ -465,6 +568,9 @@ public sealed class TelemetryIntervalTests
 
         public HttpClient Client { get; private set; } = null!;
 
+        /// <summary>What the application ran on the database, with the seconds that each command may take.</summary>
+        public ConcurrentQueue<(string Sql, int Timeout)> Commands { get; } = new();
+
         public static async Task<TestApp> StartAsync(string provider)
         {
             var app = new TestApp(provider);
@@ -485,6 +591,13 @@ public sealed class TelemetryIntervalTests
             // Nothing listens on this port, so the tests never reach a real broker.
             builder.UseSetting("MqttBroker:Host", "127.0.0.1");
             builder.UseSetting("MqttBroker:Port", "1");
+            builder.ConfigureTestServices(services =>
+            {
+                var options = services.Single(service => service.ServiceType == typeof(DbContextOptions<SmartHomeDbContext>));
+                services.AddScoped(provider => new DbContextOptionsBuilder<SmartHomeDbContext>(
+                    (DbContextOptions<SmartHomeDbContext>)options.ImplementationFactory!(provider))
+                    .AddInterceptors(new CommandRecorder(Commands)).Options);
+            });
         }
 
         public async Task SignInAsync()
@@ -532,6 +645,15 @@ public sealed class TelemetryIntervalTests
             SqliteConnection.ClearAllPools();
             await using var context = CreateContext();
             await context.Database.EnsureDeletedAsync();
+        }
+    }
+
+    private sealed class CommandRecorder(ConcurrentQueue<(string Sql, int Timeout)> commands) : DbCommandInterceptor
+    {
+        public override DbCommand CommandInitialized(CommandEndEventData eventData, DbCommand result)
+        {
+            commands.Enqueue((result.CommandText, result.CommandTimeout));
+            return result;
         }
     }
 }

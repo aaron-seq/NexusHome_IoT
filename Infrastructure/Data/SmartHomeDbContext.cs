@@ -31,6 +31,9 @@ namespace NexusHome.IoT.Infrastructure.Data
         public DbSet<IntelligentAutomationRule> AutomationRules => Set<IntelligentAutomationRule>();
         public DbSet<EnergyOptimizationRule> EnergyOptimizationRules => Set<EnergyOptimizationRule>();
 
+        protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+            configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
@@ -89,6 +92,14 @@ namespace NexusHome.IoT.Infrastructure.Data
 
             ConfigureSqliteDecimalSupport(modelBuilder);
         }
+
+        /// <summary>
+        /// Every stored time is UTC, but the databases return it without a kind. JSON would
+        /// then leave out the Z, and clients would read it as local time.
+        /// </summary>
+        private sealed class UtcDateTimeConverter() : ValueConverter<DateTime, DateTime>(
+            value => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : value,
+            value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
         /// <summary>
         /// SQLite has no native decimal type and refuses to translate aggregate
