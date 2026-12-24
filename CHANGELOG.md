@@ -85,6 +85,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `averageConsumption` and `peakConsumption` are kWh per measured hour, and missing without measured intervals
 - The forecast averages the energy of well-measured devices by UTC hour. It says `hasSufficientData: false` when there is too little history, and `confidenceLevel`, `lowerBound` and `upperBound` are gone ([#47](https://github.com/aaron-seq/NexusHome_IoT/issues/47))
 - The API adds a random part to `MqttBroker__ClientId`, unless `MqttBroker__CleanSession` is `false`. The `MqttBroker__Topics` settings are gone
+- The forecast leaves out electricity meters, solar panels, inverters and batteries. `GET /api/Energy/consumption` marks them with `countsAsUse: false`
 - User names ignore case when signing in
 - The API does not start if `JwtAuthentication__ExpirationMinutes` is below 1 or `RefreshTokenExpirationDays` is not 1 to 365. It checks the settings before it upgrades the database
 - The log writes text values in quotes
