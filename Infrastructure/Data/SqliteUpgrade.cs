@@ -25,7 +25,12 @@ public static class SqliteUpgrade
         }
 
         // Closing a connection that can write moves the changes of an unclean stop into the file.
-        var options = new SqliteConnectionStringBuilder(context.Database.GetConnectionString()) { Pooling = false };
+        // In a shared cache, the connection that upgrades would be read-only too.
+        var options = new SqliteConnectionStringBuilder(context.Database.GetConnectionString())
+        {
+            Pooling = false,
+            Cache = SqliteCacheMode.Private
+        };
         if (options.Mode != SqliteOpenMode.Memory)
         {
             options.Mode = SqliteOpenMode.ReadOnly;
@@ -51,9 +56,15 @@ public static class SqliteUpgrade
             return;
         }
 
-        applied = await FindMigrationsAsync(schema) ?? throw new InvalidOperationException(
-            $"{file.DataSource} has tables that no version known to this one has made, so it was left as it is. "
-            + "Open it with the version that made it, or set ConnectionStrings__DefaultConnection to a new file name to start without its data.");
+        (applied, var differences) = await FindMigrationsAsync(schema);
+        if (differences.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"{file.DataSource} was left as it is, because its schema is not one that this version can upgrade. "
+                + $"It differs from the closest one in: {string.Join(", ", differences)}. "
+                + "Undo these differences, then restart the API.");
+        }
+
         await CopyAsync(file, logger);
 
         var history = context.GetService<IHistoryRepository>();
@@ -67,53 +78,53 @@ public static class SqliteUpgrade
     private static SqliteSmartHomeDbContext Use(SqliteConnection connection) =>
         new(new DbContextOptionsBuilder<SqliteSmartHomeDbContext>().UseSqlite(connection).Options);
 
-    /// <summary>The first migrations that together make this schema, or null.</summary>
-    private static async Task<List<string>?> FindMigrationsAsync(List<string> schema)
+    /// <summary>The first migrations that together come closest to this schema, and what still differs.</summary>
+    private static async Task<(List<string> Migrations, List<string> Differences)> FindMigrationsAsync(
+        HashSet<(string Name, string Definition)> schema)
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
         await using var context = Use(connection);
         var migrations = context.Database.GetMigrations().ToList();
+        var candidates = new List<(List<string> Migrations, List<string> Differences)>();
         for (var count = 1; count <= migrations.Count; count++)
         {
             await context.GetService<IMigrator>().MigrateAsync(migrations[count - 1]);
-            if (schema.SequenceEqual(await ReadSchemaAsync(connection)))
-            {
-                return migrations[..count];
-            }
+            var differences = await ReadSchemaAsync(connection);
+            differences.SymmetricExceptWith(schema);
+            candidates.Add((migrations[..count], differences.Select(part => part.Name).Distinct().Order().ToList()));
         }
 
-        return null;
+        return candidates.MinBy(candidate => candidate.Differences.Count);
     }
 
     /// <summary>
-    /// Every column, foreign key, index, view and trigger, without what differs
-    /// between equal schemas: quotes, spaces, the order of columns, and the
-    /// precision of a type, which SQLite ignores.
+    /// Every column, foreign key, index, view and trigger with the name of its
+    /// table or its own, without what differs between equal schemas: quotes,
+    /// spaces, the order of columns, and the precision of a type, which SQLite ignores.
     /// </summary>
-    private static async Task<List<string>> ReadSchemaAsync(SqliteConnection connection)
+    private static async Task<HashSet<(string Name, string Definition)>> ReadSchemaAsync(SqliteConnection connection)
     {
         await using var command = connection.CreateCommand();
         command.CommandText =
             """
-            SELECT t.name || '.' || c.name || ' ' || c.type || ' ' || c."notnull" || ' ' || c.pk || ' ' || ifnull(c.dflt_value, '')
+            SELECT 'table ' || t.name, c.name || ' ' || c.type || ' ' || c."notnull" || ' ' || c.pk || ' ' || ifnull(c.dflt_value, '')
             FROM sqlite_master AS t, pragma_table_info(t.name) AS c
             WHERE t.type = 'table' AND t.name NOT GLOB 'sqlite_*' AND t.name NOT GLOB '__EF*'
             UNION ALL
-            SELECT t.name || '.' || k."from" || ' ' || k."table" || '.' || ifnull(k."to", '') || ' ' || k.on_delete
+            SELECT 'table ' || t.name, k."from" || ' ' || k."table" || '.' || ifnull(k."to", '') || ' ' || k.on_delete
             FROM sqlite_master AS t, pragma_foreign_key_list(t.name) AS k
             WHERE t.type = 'table'
             UNION ALL
-            SELECT sql FROM sqlite_master WHERE type <> 'table' AND sql IS NOT NULL
+            SELECT type || ' ' || name, sql FROM sqlite_master WHERE type <> 'table' AND sql IS NOT NULL
             """;
-        var schema = new List<string>();
+        var schema = new HashSet<(string, string)>();
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
-            schema.Add(Regex.Replace(reader.GetString(0), @"[\s""\[\]]|\(\d+,\d+\)", ""));
+            schema.Add((reader.GetString(0), Regex.Replace(reader.GetString(1), @"[\s""\[\]]|\(\d+,\d+\)", "")));
         }
 
-        schema.Sort(StringComparer.Ordinal);
         return schema;
     }
 

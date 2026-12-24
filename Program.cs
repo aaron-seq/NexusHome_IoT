@@ -364,7 +364,10 @@ builder.Services.AddSingleton(_ => PartitionedRateLimiter.Create<string, string>
 // ---------------------------------------------------------------------------
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<SmartHomeDbContext>("database", customTestQuery: async (context, cancellationToken) =>
-        !context.Database.IsRelational() || !(await context.Database.GetPendingMigrationsAsync(cancellationToken)).Any());
+        !context.Database.IsRelational()
+        // Another process can finish an upgrade that failed here, but this one still cannot write.
+        || (!(context.Database.IsSqlite() && sqlite.Mode == SqliteOpenMode.ReadOnly)
+            && !(await context.Database.GetPendingMigrationsAsync(cancellationToken)).Any()));
 
 // ---------------------------------------------------------------------------
 // Application services

@@ -68,11 +68,14 @@ public sealed class SqliteUpgradeTests : IDisposable
         Files().Should().ContainSingle("there was nothing to copy");
     }
 
-    [Theory, InlineData(false), InlineData(true)]
-    public async Task FileFromAnEarlierVersion_KeepsItsRowsAndWorks(bool hasIntervals)
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, "")]
+    [InlineData(false, ";Cache=Shared")]
+    public async Task FileFromAnEarlierVersion_KeepsItsRowsAndWorks(bool hasIntervals, string option)
     {
         CreateFile(hasIntervals ? IntervalPatch : "");
-        await using var app = Start(WithoutBackgroundServices);
+        await using var app = Start(WithoutBackgroundServices, connection: $"Data Source={_file}{option}");
         using var client = app.CreateClient();
 
         (await StatusAsync(app, "/health/ready")).Should().Be(HttpStatusCode.OK);
@@ -128,9 +131,11 @@ public sealed class SqliteUpgradeTests : IDisposable
 
     // With one table more, every query still works, so a write would succeed.
     [Theory]
-    [InlineData("CREATE TABLE Notes (Id INTEGER PRIMARY KEY); INSERT INTO Notes VALUES (1);")]
-    [InlineData("DROP TABLE WeatherData;")]
-    public async Task FileWithAnotherSchema_IsLeftAlone(string change)
+    [InlineData("CREATE TABLE Notes (Id INTEGER PRIMARY KEY); INSERT INTO Notes VALUES (1);", "table Notes")]
+    [InlineData("DROP TABLE WeatherData;", "table WeatherData")]
+    [InlineData("CREATE INDEX MyIndex ON Users (Role);", "index MyIndex")]
+    [InlineData("CREATE VIEW MyReport AS SELECT Id FROM Users;", "view MyReport")]
+    public async Task FileWithAnotherSchema_IsLeftAlone(string change, string difference)
     {
         CreateFile(change);
         var before = Files();
@@ -145,7 +150,8 @@ public sealed class SqliteUpgradeTests : IDisposable
         }
 
         Files().Should().Equal(before);
-        _log.Lines.Should().Contain(line => line.Contains(_file) && line.Contains("ConnectionStrings__DefaultConnection"));
+        _log.Lines.Should().ContainSingle(line => line.Contains(_file) && line.Contains(difference))
+            .Which.Should().NotContain("SmartDevices", "only the differences help to find the cause");
     }
 
     [Fact]
@@ -165,6 +171,23 @@ public sealed class SqliteUpgradeTests : IDisposable
         (await StatusAsync(next, "/health/ready")).Should().Be(HttpStatusCode.OK);
         ReadRows(_file).Should().Equal(_rows);
         ReadSchema(_file).Should().BeEquivalentTo(ReadModelSchema());
+    }
+
+    [Fact]
+    public async Task FailedStart_StaysNotReadyWhenAnotherProcessUpgradesTheFile()
+    {
+        CreateFile();
+        await using var failed = Start(services =>
+        {
+            WithoutBackgroundServices(services);
+            services.AddInterceptor(new FailingCommand("CREATE TABLE \"UserSessions\""));
+        });
+        (await StatusAsync(failed, "/health/ready")).Should().Be(HttpStatusCode.ServiceUnavailable);
+
+        await using var other = Start(WithoutBackgroundServices);
+        (await StatusAsync(other, "/health/ready")).Should().Be(HttpStatusCode.OK);
+
+        (await StatusAsync(failed, "/health/ready")).Should().Be(HttpStatusCode.ServiceUnavailable, "it still cannot write");
     }
 
     [Theory, SqlServerData]
