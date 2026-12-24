@@ -46,7 +46,7 @@ Outside Development no account and no demo data are created for you. On the firs
 
 | Variable | Default |
 | --- | --- |
-| `InitialAdmin__Password` | None. Without it the API logs a warning and nobody can sign in. |
+| `InitialAdmin__Password` | None. Without it the API logs a warning and nobody can sign in. At least 12 characters and at most 72 bytes; otherwise the API logs an error and creates no account. |
 | `InitialAdmin__Username` | `admin` |
 | `InitialAdmin__Email` | `admin@nexushome.local` |
 
@@ -64,12 +64,13 @@ Administrators manage accounts at `/api/v1/Accounts`:
 | `POST` | `{"username": "anna", "temporaryPassword": "...", "role": "User"}` | Adds an account. Without `role` it is a `User` |
 | `PATCH /{id}` | `{"isActive": false}`, `{"role": "Administrator"}` or both | Disables or enables an account, or changes its role |
 
-- A user name has 1 to 50 letters (a to z), digits or `.` `_` `-`. Names that differ only in case count as the same.
+- A user name has 1 to 50 letters (a to z), digits or `.` `_` `-`. Names that differ only in case count as the same, also when signing in.
 - Whoever signs in with the temporary password, which follows the same rules as any other, gets `"mustChangePassword": true`. Until they choose their own with `change-password`, every other request gets 403.
-- A `User` sees everything, switches devices with `toggle` and may send telemetry. Adding, editing and deleting devices, sending other commands, changing rules and managing accounts need an `Administrator`.
+- A `User` sees everything, switches devices with `toggle`, acknowledges alerts and may send telemetry. Adding, editing and deleting devices, sending other commands, changing rules and managing accounts need an `Administrator`.
 - Disabling an account ends its sign-ins and live connections at once. A new role counts from the next request.
 - The last active administrator cannot be disabled or become a `User`. An administrator who still has a temporary password does not count.
 - Accounts cannot be deleted, and nobody can reset a password. Someone who forgets theirs needs a new account.
+- If you go back to a version without household accounts, disabled accounts can sign in again, and accounts that still have a temporary password cannot sign in.
 
 ## Database provisioning
 
@@ -79,9 +80,13 @@ If this fails, the reason is in the log, `/health/ready` answers 503 while migra
 
 ### Existing SQLite files
 
-A new version upgrades your SQLite file when it starts. Before it changes anything it writes a copy next to the file, such as `nexushome.before-20261224093000123.db`, and logs where. The copy needs as much free space as the file, holds the same password hashes, and is yours to delete. To go back, stop the API and put the name of the copy in `ConnectionStrings__DefaultConnection`.
+A new version upgrades your SQLite file when it starts. Before it changes anything it writes a copy next to the file, such as `nexushome.before-20261224093000123.db`, and logs where. The copy needs as much free space as the file, holds the same password hashes, and is yours to delete.
 
-A file from before these migrations whose tables match no version, for example because you added one, is not changed or written to, and the API stays not ready. Open it with the version that made it, or set `ConnectionStrings__DefaultConnection` to a new file name to start without its data. Do not delete `.db` files as routine cleanup.
+To go back, stop the API and start the earlier version with `ConnectionStrings__DefaultConnection` set to `Data Source=<path of the copy>`; this version would upgrade the copy again. The copy does not have what changed after the upgrade.
+
+If an upgrade fails, your rows stay in the file and nothing more is written to it. Fix the cause in the log and restart the API: it does not try again by itself. Each failed start can leave a copy behind.
+
+A file from before these migrations whose schema matches no version is not changed or copied, and the API stays not ready. One table, index, view or trigger of your own is enough for that; the log names what differs. Stop the API, copy the file, undo the difference, for example with the `sqlite3` tool, and start again. You can add your own index or view back after the upgrade. Do not delete `.db` files as routine cleanup.
 
 ### Changing the schema
 

@@ -110,14 +110,16 @@ public class AccountsController(
                     "Nobody else could manage the accounts. Another administrator must have signed in and chosen a password first.");
             }
 
+            var staysActive = user.IsActive && isActive;
             user.IsActive = isActive;
             user.Role = role;
             user.UpdatedAt = clock.GetUtcNow().UtcDateTime;
             await context.SaveChangesAsync();
 
-            if (!isActive)
+            if (!staysActive)
             {
-                // Otherwise enabling the account again would bring its old sign-ins back.
+                // Otherwise enabling the account again would bring its old sign-ins back. When enabling, too, because
+                // a sign-in that was checked just before the account was disabled may have been stored just after.
                 var sessions = context.UserSessions.Where(s => s.UserId == id);
                 if (context.Database.IsRelational())
                 {

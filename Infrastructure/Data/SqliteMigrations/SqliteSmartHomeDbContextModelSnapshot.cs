@@ -557,6 +557,7 @@ namespace NexusHome.IoT.Infrastructure.Data.SqliteMigrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PasswordHash")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasColumnType("TEXT");
 
