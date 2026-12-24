@@ -330,6 +330,7 @@ public sealed class WebClientSessionTests(WebClientFixture fixture) : WebClientT
         await SignInAsync("/devices", OwnPassword, name);
 
         await SwitchLampAsync();
+        await SwitchLampAsync();
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Add a device" })).ToHaveCountAsync(0);
         await GoToAsync("Rules");
         // Both demo rules, one after the other.
