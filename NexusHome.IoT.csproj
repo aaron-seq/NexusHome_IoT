@@ -75,4 +75,9 @@
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.16" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Only its static files are used: they become this app's wwwroot. -->
+    <ProjectReference Include="NexusHome.Web\NexusHome.Web.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
 </Project>

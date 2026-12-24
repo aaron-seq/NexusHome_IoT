@@ -1,0 +1,129 @@
+@page "/alerts"
+@inject ApiClient Api
+@inject LiveUpdates Live
+@inject IJSRuntime JS
+
+<PageTitle>Alerts | NexusHome</PageTitle>
+<h1 tabindex="-1">Alerts</h1>
+<p>NexusHome raises an alert when a device that used to report goes quiet.</p>
+<p class="done" role="status">@_done</p>
+<div class="filters">
+    <div>
+        <label for="show">Show</label>
+        <select id="show" @onchange="@(change => (_seen, _size, _done, _failed) = ((string?)change.Value == "seen", PageSize, null, null))">
+            <option value="open">Open</option>
+            <option value="seen">Seen</option>
+        </select>
+    </div>
+</div>
+
+<Remote @key="_seen" @ref="_list" T="Inbox" Load="LoadAsync" KeepFresh What="your alerts" Context="inbox">
+    @if (inbox.Alerts.Items.Count == 0)
+    {
+        <section class="panel empty">
+            <h2>@(_seen ? "No seen alerts" : "No open alerts")</h2>
+            <p>@(_seen ? "Alerts that you mark as seen are kept here." : "New ones appear here on their own.")</p>
+        </section>
+        return;
+    }
+
+    <ul class="panel rows entries">
+        @foreach (var alert in inbox.Alerts.Items)
+        {
+            <li @key="alert.Id">
+                <div>
+                    <h2>
+                        @if (inbox.Pages.TryGetValue(alert.DeviceId, out var number))
+                        {
+                            <a href="devices/@number">@alert.DeviceName</a>
+                        }
+                        else
+                        {
+                            @alert.DeviceName
+                        }
+                    </h2>
+                    <p>@alert.Message</p>
+                    <p class="note">@alert.Severity, raised @Show.Ago(alert.CreatedAt)@(alert.AcknowledgedAt is { } seen ? $", marked as seen {Show.Ago(seen)}" : "")</p>
+                </div>
+                @if (!alert.IsAcknowledged)
+                {
+                    <div class="actions">
+                        <button type="button" aria-label="Mark as seen: @alert.DeviceName" aria-disabled="@(_saving == alert.Id ? "true" : null)"
+                                @onclick="() => MarkAsSeenAsync(alert)">@(_saving == alert.Id ? "Saving…" : "Mark as seen")</button>
+                    </div>
+                }
+                @if (_failed == alert.Id)
+                {
+                    <p class="problem" role="alert">The alert about @alert.DeviceName was not marked as seen. @_error</p>
+                }
+            </li>
+        }
+    </ul>
+    @if (inbox.Alerts.TotalCount > inbox.Alerts.Items.Count)
+    {
+        <p class="note">These are the newest @inbox.Alerts.Items.Count of @inbox.Alerts.TotalCount alerts.</p>
+        @if (_size < MostAtOnce)
+        {
+            <button type="button" @onclick="() => { _size += PageSize; return _list!.ReloadAsync(); }">Show more</button>
+        }
+    }
+</Remote>
+
+@code {
+    private const int PageSize = 20;
+
+    // The API sends no more than this in one answer.
+    private const int MostAtOnce = 100;
+
+    private Remote<Inbox>? _list;
+    private bool _seen;
+    private int _size = PageSize;
+    private int? _saving;
+    private int? _failed;
+    private string? _error;
+    private string? _done;
+    private bool _focus;
+
+    // The pressed button is gone when the alert is, so the focus moves to the heading.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus)
+        {
+            _focus = false;
+            await JS.InvokeVoidAsync("nexusHome.focusHeading");
+        }
+    }
+
+    private async Task<Inbox> LoadAsync()
+    {
+        var alerts = Api.GetAlertsAsync(_seen, _size);
+        var devices = Api.GetDevicesAsync();
+        await Task.WhenAll(alerts, devices);
+        return new Inbox(alerts.Result, devices.Result.ToDictionary(device => device.DeviceId, device => device.Id));
+    }
+
+    private async Task MarkAsSeenAsync(Alert alert)
+    {
+        if (_saving is not null)
+        {
+            return;
+        }
+
+        (_saving, _failed, _done) = (alert.Id, null, null);
+        try
+        {
+            await Api.MarkAlertAsSeenAsync(alert.Id);
+            (_done, _focus) = ($"The alert about {alert.DeviceName} is marked as seen.", true);
+            Live.TellChanged();
+        }
+        catch (ApiException exception)
+        {
+            (_failed, _error) = (alert.Id, exception.Message);
+        }
+
+        _saving = null;
+    }
+
+    /// <param name="Pages">The number in the address of each device's page, by device ID.</param>
+    private sealed record Inbox(AlertPage Alerts, Dictionary<string, int> Pages);
+}

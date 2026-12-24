@@ -1,6 +1,6 @@
 # Setup and configuration
 
-Use the [README quickstart](README.md#quickstart) to restore, build, and start the API. The solution includes the API, its tests and [NexusHome.Web](NexusHome.Web/NexusHome.Web.csproj), a separate Blazor client. Development defaults to local SQLite and demo data; Docker, SQL Server, Redis, and MQTT are optional for inspecting the API.
+Use the [README quickstart](README.md#quickstart) to restore, build, and start the API. The solution includes the API, its tests and [NexusHome.Web](NexusHome.Web/NexusHome.Web.csproj), the Blazor web client that the API serves. Development defaults to local SQLite and demo data; Docker, SQL Server, Redis, and MQTT are optional for inspecting the API.
 
 ## Configuration
 
@@ -153,7 +153,7 @@ docker compose up -d --no-build
 ```
 
 
-[Dockerfile](Dockerfile) builds only the API, includes `curl` for its `/health/live` probe, and runs as a non-root user on port 8080 with writable paths under `/app`. The separate Blazor client is not hosted by this image. To build the image alone:
+[Dockerfile](Dockerfile) builds the API with the [web client](#web-client), includes `curl` for its `/health/live` probe, and runs as a non-root user on port 8080 with writable paths under `/app`. To build the image alone:
 
 ```sh
 docker build -t nexushome-iot:dev -f Dockerfile .
@@ -174,15 +174,27 @@ To remove one, use `mosquitto_passwd -D` with the same file and name, then resta
 
 The [production overlay](docker-compose.prod.yml) publishes no broker port, so only containers on the Compose network can connect. Before you publish one for real devices, add a TLS listener to [mosquitto.conf](Configuration/mosquitto.conf).
 
-## Blazor client
+## Web client
+
+The API serves the web client, so there is nothing else to run or deploy: open the API's own address, such as [localhost:5000](http://localhost:5000), and sign in. `dotnet run` in Development, `dotnet publish` and the Docker image all include it. A `GET` address without a file extension opens a page of the client, unless it starts with `/api`, `/hubs`, `/health` or `/swagger`.
+
+Reach it over HTTPS from other devices, through the reverse proxy that you need for the API anyway. It must pass every path to the API, including WebSockets on `/hubs`, and keep its address at the root of a host name. Over plain HTTP, browsers other than on localhost cannot coordinate tabs, so opening several at once can sign you out.
+
+The access token stays in memory. A reload signs in again with the `nexushome-refresh` cookie, which works only when the API serves the client.
+
+To work on the client with live reload, start the API on port 5000 and then the client's own server on [localhost:5179](http://localhost:5179):
 
 ```sh
-dotnet run --project NexusHome.Web/NexusHome.Web.csproj --no-launch-profile -- --urls http://localhost:5179
+dotnet watch --project NexusHome.Web/NexusHome.Web.csproj
 ```
 
-The API's default CORS allowlist permits `http://localhost:5179`. Both [ApiService](NexusHome.Web/Services/ApiService.cs) and [SignalRService](NexusHome.Web/Services/SignalRService.cs) read `ApiBaseUrl`, defaulting to `https://localhost:7000`. Configure a browser-delivered `ApiBaseUrl` for your API address; it is public client configuration, never a place for secrets.
+It reads the API's address from [appsettings.DevServer.json](NexusHome.Web/wwwroot/appsettings.DevServer.json), and the API's default `Cors__AllowedOrigins` permits port 5179. There, a reload asks you to sign in again. `ApiBaseUrl` is public: never put a secret in the client's settings.
 
-The client calls `/api/devices`, while the legacy controller uses `/api/Device`, and lacks a complete login/token flow. Some pages display sample data on failure. Running the UI is a preview, not evidence of live connectivity. Follow [#42](https://github.com/aaron-seq/NexusHome_IoT/issues/42) for integration work.
+The [browser tests](Tests/Browser/WebClientTests.cs) need Google Chrome. They start the built API themselves, with demo data in a temporary SQLite file, and CI keeps their screenshots with the test results:
+
+```sh
+dotnet test --filter Category=Browser
+```
 
 ## Containers and hosting
 

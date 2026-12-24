@@ -6,9 +6,10 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
-# Restore first against the project file alone so the layer is reused whenever
-# only source files change.
+# Restore first against the project files alone so the layer is reused whenever
+# only source files change. Publishing the API also publishes the web client.
 COPY ["NexusHome.IoT.csproj", "./"]
+COPY ["NexusHome.Web/NexusHome.Web.csproj", "NexusHome.Web/"]
 RUN dotnet restore "NexusHome.IoT.csproj"
 
 COPY . .
