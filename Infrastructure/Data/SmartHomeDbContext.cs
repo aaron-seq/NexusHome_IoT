@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using NexusHome.IoT.Core.Domain;
 
@@ -13,11 +14,17 @@ namespace NexusHome.IoT.Infrastructure.Data
         {
         }
 
+        /// <summary>For <see cref="SqliteSmartHomeDbContext"/>, whose options have its own type.</summary>
+        protected SmartHomeDbContext(DbContextOptions options) : base(options)
+        {
+        }
+
         public DbSet<SmartHomeDevice> SmartDevices => Set<SmartHomeDevice>();
         public DbSet<DeviceEnergyConsumption> EnergyConsumptions => Set<DeviceEnergyConsumption>();
         public DbSet<DeviceMaintenanceRecord> MaintenanceRecords => Set<DeviceMaintenanceRecord>();
         public DbSet<DeviceAlert> DeviceAlerts => Set<DeviceAlert>();
         public DbSet<User> Users => Set<User>();
+        public DbSet<UserSession> UserSessions => Set<UserSession>();
         public DbSet<WeatherData> WeatherData => Set<WeatherData>();
         public DbSet<SolarGeneration> SolarGenerations => Set<SolarGeneration>();
         public DbSet<BatteryStatus> BatteryStatuses => Set<BatteryStatus>();
@@ -126,6 +133,17 @@ namespace NexusHome.IoT.Infrastructure.Data
                         property.SetValueConverter(new ValueConverter<decimal?, double?>(
                             value => value.HasValue ? (double)value.Value : null,
                             value => value.HasValue ? (decimal)value.Value : null));
+                    }
+                    else
+                    {
+                        continue;
+                    }
+
+                    // SQLite ignores the precision of a column type. Without one here, a
+                    // change of precision for SQL Server is no change on SQLite.
+                    if (property.FindAnnotation(RelationalAnnotationNames.ColumnType) != null)
+                    {
+                        property.SetColumnType("decimal");
                     }
                 }
             }

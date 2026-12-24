@@ -14,7 +14,7 @@ Use [SETUP.md](../SETUP.md) for configuration and dependency commands. Capture s
 
 For connection/login failures, check `docker compose ps` and the affected service logs. Use `localhost` from a host process and service DNS names inside Compose. Ensure SQL credentials, Redis authentication, ports, and connection strings match. `TrustServerCertificate=true` is a local SQL development option, not a production TLS policy.
 
-For missing tables/users, inspect startup initialization logs and [database provisioning](../SETUP.md#database-provisioning). SQL Server migrations are applied automatically; SQLite/InMemory create schema from the model and do not upgrade existing SQLite databases. Demo users are seeded only in Development. Back up existing data before a reviewed schema change; do not reset databases or delete volumes to diagnose a connection failure.
+For missing tables/users, inspect startup initialization logs and [database provisioning](../SETUP.md#database-provisioning). A start applies the migrations; if `/health/ready` answers 503, the log says why. Demo users are seeded only in Development. Back up existing data before a reviewed schema change; do not reset databases or delete volumes to diagnose a connection failure.
 
 For MQTT, verify broker reachability, credentials/TLS, and topics from [MqttBrokerSettings.cs](../Infrastructure/Configuration/MqttBrokerSettings.cs). Subscribe to `nexushome/#` in an isolated development environment to inspect telemetry/commands. "Not authorised" means the client has no [broker login](../SETUP.md#mqtt-logins), or the wrong one. If the broker keeps restarting, `docker compose logs mqtt-broker` says which setting is missing.
 

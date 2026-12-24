@@ -131,8 +131,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Proves the published entry point starts and serves liveness, which is
-      # what the container health check depends on.
+      # Proves the published entry point starts and can create its database.
       - name: Smoke test the image
         run: |
           docker run -d --name nexushome-ci -p 8080:8080 \
@@ -141,17 +140,34 @@ jobs:
             -e ConnectionStrings__DefaultConnection="Data Source=/app/data/ci.db" \
             ${{ env.DOCKER_IMAGE }}:ci
           for i in $(seq 1 30); do
-            if curl -fsS http://localhost:8080/health/live > /dev/null 2>&1; then
-              echo "Application is live"
+            if curl -fsS http://localhost:8080/health/ready > /dev/null 2>&1; then
+              echo "Application is ready"
               docker rm -f nexushome-ci
               exit 0
             fi
             sleep 2
           done
-          echo "::error::Application did not become healthy"
+          echo "::error::Application did not become ready"
           docker logs nexushome-ci
           docker rm -f nexushome-ci
           exit 1
+
+      # A sign-out needs no database, and its cookie is Secure only if the API believes the header.
+      - name: Check that the API trusts a proxy on this computer but not a container
+        env:
+          MqttBroker__Host: mqtt-broker
+          MqttBroker__Port: 1883
+        run: |
+          docker tag ${{ env.DOCKER_IMAGE }}:ci nexushome-iot:latest
+          docker compose up -d --no-build --no-deps nexushome-app
+          sign_out="curl -fsS -o /dev/null -D - -X POST -H X-Forwarded-Proto:https"
+          host=$($sign_out --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:5000/api/v1/Auth/logout) \
+            || { docker compose logs nexushome-app; exit 1; }
+          container=$(docker compose exec -T nexushome-app $sign_out http://nexushome-app:8080/api/v1/Auth/logout)
+          docker compose down
+          grep -i '^set-cookie: nexushome-refresh=.*; secure' <<< "$host"
+          cookie=$(grep -i '^set-cookie: nexushome-refresh=' <<< "$container")
+          if grep -i '; secure' <<< "$cookie"; then exit 1; fi
 
       - name: Check that the MQTT broker needs a login and stays private in production
         env:

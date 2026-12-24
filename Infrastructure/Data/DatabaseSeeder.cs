@@ -1,4 +1,5 @@
 using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.DTOs;
 using Microsoft.Extensions.Hosting;
 using BCrypt.Net;
 
@@ -218,8 +219,6 @@ public static class DatabaseSeeder
     private static void AddInitialAdministrator(
         SmartHomeDbContext context, IConfiguration configuration, IHostEnvironment environment, ILogger logger)
     {
-        const int minimumPasswordLength = 12;
-
         var settings = configuration.GetSection("InitialAdmin");
         var password = settings["Password"];
 
@@ -236,10 +235,10 @@ public static class DatabaseSeeder
             password = "Admin123!";
             logger.LogWarning("Creating the public demo administrator. Never expose this environment to a network");
         }
-        else if (password.Length < minimumPasswordLength)
+        else if (password.Length < ChangePasswordRequestDto.MinimumPasswordLength)
         {
             logger.LogError("InitialAdmin__Password must have at least {MinimumLength} characters. No account was created",
-                minimumPasswordLength);
+                ChangePasswordRequestDto.MinimumPasswordLength);
             return;
         }
 

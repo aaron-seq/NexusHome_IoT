@@ -614,6 +614,36 @@ namespace NexusHome.IoT.Infrastructure.Data.Migrations
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("NexusHome.IoT.Core.Domain.UserSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PasswordStamp")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("RefreshTokenHash")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("UserSessions");
+                });
+
             modelBuilder.Entity("NexusHome.IoT.Core.Domain.WeatherData", b =>
                 {
                     b.Property<int>("Id")
@@ -730,6 +760,17 @@ namespace NexusHome.IoT.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("SmartHomeDevice");
+                });
+
+            modelBuilder.Entity("NexusHome.IoT.Core.Domain.UserSession", b =>
+                {
+                    b.HasOne("NexusHome.IoT.Core.Domain.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("NexusHome.IoT.Core.Domain.SmartHomeDevice", b =>
