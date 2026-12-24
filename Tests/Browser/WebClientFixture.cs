@@ -48,6 +48,27 @@ public sealed class WebClientFixture : IAsyncLifetime
         await StartApiAsync();
         _playwright = await Playwright.CreateAsync();
         Browser = await _playwright.Chromium.LaunchAsync(new() { Channel = "chrome" });
+        await OpenFirstPageAsync();
+    }
+
+    /// <summary>
+    /// The API and the browser are slow at first, and other classes start at the same time. Without this, the
+    /// first test pays for that. A request that hangs still fails here, because the client gives up after 20 seconds
+    /// and then shows an error in place of the sign-in.
+    /// </summary>
+    private async Task OpenFirstPageAsync()
+    {
+        var page = await Browser.NewPageAsync();
+        await page.GotoAsync(Address);
+        await Assertions.Expect(page.GetByLabel("User name")).ToBeVisibleAsync(new() { Timeout = 30_000 });
+        Console.WriteLine("First page: " + await page.EvaluateAsync<string>(
+            """
+            () => {
+                const [session] = performance.getEntriesByType('resource').filter(entry => entry.name.endsWith('/Auth/refresh'));
+                return `sign-in after ${Math.round(performance.now())} ms, session request sent at ${Math.round(session.startTime)} ms and answered in ${Math.round(session.duration)} ms`;
+            }
+            """));
+        await page.CloseAsync();
     }
 
     public async Task DisposeAsync()
