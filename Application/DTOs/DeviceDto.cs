@@ -57,12 +57,17 @@ public class DeviceTelemetryRequest
     /// </summary>
     public TelemetryInterval? Interval { get; set; }
     
+    // What the database columns can hold.
+    [Range(-999_999.9999, 999_999.9999)]
     public decimal? Voltage { get; set; }
     
+    [Range(-999_999.9999, 999_999.9999)]
     public decimal? Current { get; set; }
     
+    [Range(-999_999.99, 999_999.99)]
     public decimal? Frequency { get; set; }
     
+    [Range(-9_999.9999, 9_999.9999)]
     public decimal? PowerFactor { get; set; }
     
     public Dictionary<string, object>? AdditionalData { get; set; }

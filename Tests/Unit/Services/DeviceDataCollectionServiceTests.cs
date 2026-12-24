@@ -43,6 +43,45 @@ public sealed class DeviceDataCollectionServiceTests
         reading.CostEstimate.Should().Be(reading.PowerConsumptionKilowattHours * 0.12m);
     }
 
+    [Fact]
+    public async Task DeviceOfAUser_IsNotSimulated()
+    {
+        var databaseName = $"DataCollection_{Guid.NewGuid()}";
+        await using var provider = new ServiceCollection()
+            .AddLogging()
+            .AddDbContext<SmartHomeDbContext>(options => options.UseInMemoryDatabase(databaseName))
+            .BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
+        var lastReport = DateTime.UtcNow.AddHours(-1);
+        SmartHomeDevice Device(string id, string? owner) => new()
+        {
+            UniqueDeviceIdentifier = id,
+            DeviceFriendlyName = id,
+            ManufacturerName = "Acme",
+            CreatedByUserId = owner,
+            IsCurrentlyOnline = true,
+            LastCommunicationTime = lastReport
+        };
+        var real = Device("real-meter", owner: "1");
+        var demo = Device("demo-meter", owner: null);
+        // The service goes through the devices in this order.
+        context.SmartDevices.Add(real);
+        await context.SaveChangesAsync();
+        context.SmartDevices.Add(demo);
+        await context.SaveChangesAsync();
+        using var service = ActivatorUtilities.CreateInstance<DeviceDataCollectionService>(provider);
+
+        await service.StartAsync(CancellationToken.None);
+        await FirstReadingAsync(context);
+        await service.StopAsync(CancellationToken.None);
+
+        (await context.EnergyConsumptions.AsNoTracking().Select(reading => reading.SmartHomeDeviceId).ToListAsync())
+            .Should().Equal(demo.Id);
+        (await context.SmartDevices.AsNoTracking().SingleAsync(device => device.Id == real.Id))
+            .LastCommunicationTime.Should().Be(lastReport, "nothing came from the device itself");
+    }
+
     private static async Task<DeviceEnergyConsumption> FirstReadingAsync(SmartHomeDbContext context)
     {
         var deadline = DateTime.UtcNow.AddSeconds(20);

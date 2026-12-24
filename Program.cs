@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -103,19 +104,23 @@ builder.Services.AddSingleton(services => new DeviceConnectivity(
 var databaseProvider = builder.Configuration.GetValue("Database:Provider", "SqlServer")!;
 var defaultConnection = builder.Configuration.GetConnectionString("DefaultConnection");
 
-builder.Services.AddDbContext<SmartHomeDbContext>(options =>
+// Read for each new context, so the start can still make it read-only.
+var sqlite = new SqliteConnectionStringBuilder();
+
+switch (databaseProvider.ToLowerInvariant())
 {
-    switch (databaseProvider.ToLowerInvariant())
-    {
-        case "inmemory":
-            options.UseInMemoryDatabase("NexusHomeIoT");
-            break;
+    case "inmemory":
+        builder.Services.AddDbContext<SmartHomeDbContext>(options => options.UseInMemoryDatabase("NexusHomeIoT"));
+        break;
 
-        case "sqlite":
-            options.UseSqlite(defaultConnection ?? "Data Source=nexushome.db");
-            break;
+    case "sqlite":
+        sqlite.ConnectionString = defaultConnection ?? "Data Source=nexushome.db";
+        builder.Services.AddDbContext<SmartHomeDbContext, SqliteSmartHomeDbContext>(options =>
+            options.UseSqlite(sqlite.ConnectionString));
+        break;
 
-        default:
+    default:
+        builder.Services.AddDbContext<SmartHomeDbContext>(options =>
             options.UseSqlServer(defaultConnection, sqlOptions =>
             {
                 // Transient faults are expected when the database container is
@@ -125,10 +130,9 @@ builder.Services.AddDbContext<SmartHomeDbContext>(options =>
                     maxRetryDelay: TimeSpan.FromSeconds(30),
                     errorNumbersToAdd: null);
                 sqlOptions.CommandTimeout(120);
-            });
-            break;
-    }
-});
+            }));
+        break;
+}
 
 // ---------------------------------------------------------------------------
 // Authentication & authorization
@@ -361,7 +365,8 @@ builder.Services.AddSingleton(_ => PartitionedRateLimiter.Create<string, string>
 // Health checks
 // ---------------------------------------------------------------------------
 builder.Services.AddHealthChecks()
-    .AddDbContextCheck<SmartHomeDbContext>("database");
+    .AddDbContextCheck<SmartHomeDbContext>("database", customTestQuery: async (context, cancellationToken) =>
+        !context.Database.IsRelational() || !(await context.Database.GetPendingMigrationsAsync(cancellationToken)).Any());
 
 // ---------------------------------------------------------------------------
 // Application services
@@ -506,7 +511,11 @@ app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthC
 }).AllowAnonymous();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 
-await InitializeDatabaseAsync(app);
+if (!await InitializeDatabaseAsync(app))
+{
+    // Requests and background services must not write to a SQLite file that is not upgraded.
+    sqlite.Mode = SqliteOpenMode.ReadOnly;
+}
 
 await app.RunAsync();
 
@@ -521,38 +530,41 @@ static string ClientNetwork(IPAddress? address)
     return address?.MapToIPv4().ToString() ?? "unknown";
 }
 
-static async Task InitializeDatabaseAsync(WebApplication app)
+// Tells whether the database has the schema of this version.
+static async Task<bool> InitializeDatabaseAsync(WebApplication app)
 {
     using var scope = app.Services.CreateScope();
     var services = scope.ServiceProvider;
     var logger = services.GetRequiredService<ILogger<Program>>();
+    var hasSchema = false;
 
     try
     {
         var context = services.GetRequiredService<SmartHomeDbContext>();
 
-        // Migrations are authored against SQL Server, so the generated SQL is
-        // provider-specific. The SQLite and InMemory development providers
-        // create their schema from the model instead.
-        var isSqlServer = context.Database.ProviderName == "Microsoft.EntityFrameworkCore.SqlServer";
-
-        if (isSqlServer && context.Database.GetMigrations().Any())
+        if (context.Database.IsRelational())
         {
+            var requestTimeout = context.Database.GetCommandTimeout();
+            if (context.Database.IsSqlite())
+            {
+                await SqliteUpgrade.PrepareAsync(context, logger);
+            }
+            else
+            {
+                // Changing a column rewrites its table, which can take longer than a request may.
+                context.Database.SetCommandTimeout(TimeSpan.FromHours(1));
+            }
+
             await context.Database.MigrateAsync();
-            logger.LogInformation("Applied database migrations");
+            context.Database.SetCommandTimeout(requestTimeout);
+            logger.LogInformation("Applied database migrations ({Provider})", context.Database.ProviderName);
         }
         else
         {
             await context.Database.EnsureCreatedAsync();
-            logger.LogInformation("Created database schema from the model ({Provider})",
-                context.Database.ProviderName);
-
-            if (context.Database.IsSqlite())
-            {
-                await AddMissingEnergySchemaAsync(context);
-            }
         }
 
+        hasSchema = true;
         await DatabaseSeeder.SeedAsync(context, services, logger, app.Environment);
         logger.LogInformation("Database initialization completed");
     }
@@ -560,30 +572,10 @@ static async Task InitializeDatabaseAsync(WebApplication app)
     {
         // A database that is not reachable yet should not prevent the API from
         // serving liveness probes while the orchestrator retries dependencies.
-        logger.LogError(exception, "Database initialization failed");
-    }
-}
-
-// EnsureCreated leaves an existing SQLite file as it is, so the energy reports would
-// fail on one from an earlier version. The new column is empty in old rows.
-// ponytail: one table by hand, until SQLite has migrations too (#40).
-static async Task AddMissingEnergySchemaAsync(SmartHomeDbContext context)
-{
-    var hasIntervalEnd = await context.Database
-        .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM pragma_table_info('EnergyConsumptions') WHERE name = 'IntervalEnd'")
-        .SingleAsync() > 0;
-    if (!hasIntervalEnd)
-    {
-        await context.Database.ExecuteSqlAsync($"ALTER TABLE EnergyConsumptions ADD COLUMN IntervalEnd TEXT NULL");
+        logger.LogError(exception, "Database initialization failed: {Reason}", exception.Message);
     }
 
-    await context.Database.ExecuteSqlAsync(
-        $"""
-        CREATE UNIQUE INDEX IF NOT EXISTS IX_EnergyConsumptions_MeasuredInterval
-            ON EnergyConsumptions (SmartHomeDeviceId, MeasurementTimestamp) WHERE IntervalEnd IS NOT NULL;
-        CREATE INDEX IF NOT EXISTS IX_EnergyConsumptions_MeasurementTimestamp
-            ON EnergyConsumptions (MeasurementTimestamp);
-        """);
+    return hasSchema;
 }
 
 /// <summary>

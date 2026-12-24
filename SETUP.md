@@ -17,7 +17,7 @@ The API reads [appsettings.json](appsettings.json), environment-specific overrid
 | `ForwardedHeaders__TrustedProxies` | Comma-separated IP addresses or networks (`10.0.0.0/24`) of the reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` headers the API believes. Empty means only a proxy on the same machine; Compose also trusts its [network gateway](#dependency-services-and-containers). List only proxies, because whoever is listed can claim any client address. |
 | `InitialAdmin__Password`, `Username`, `Email` | Prefix each key with `InitialAdmin__`. Creates the [first administrator](#first-administrator) while no user accounts exist. |
 | `MqttBroker__Host`, `Port`, `Username`, `Password`, `UseTls` | Prefix each key with `MqttBroker__`; match the broker's authentication and transport. With `UseTls`, the computer or container that runs the API must trust the broker's certificate, which is not checked for revocation; TLS brokers usually listen on 8883. |
-| `DeviceConfiguration__MaxOfflineTimeMinutes` | Whole minutes, at least 1 (default 5). A device is online while its last report is at most this old, including one stamped slightly in the future; until its first report it is offline. Use at least twice the interval at which your devices report. Read at startup, and then applies to existing devices too. In Development, simulated readings count as reports, so a device that has reported once stays online. |
+| `DeviceConfiguration__MaxOfflineTimeMinutes` | Whole minutes, at least 1 (default 5). A device is online while its last report is at most this old, including one stamped slightly in the future; until its first report it is offline. Use at least twice the interval at which your devices report. Read at startup, and then applies to existing devices too. In Development, simulated readings keep the demo devices online; a device that you register follows its own reports. |
 | `Cors__AllowedOrigins` | Allowed browser origins; comma-separated values or indexed configuration entries. See [CorsOrigins](Infrastructure/Configuration/CorsOrigins.cs). |
 | `WeatherApi__ApiKey`, `BaseUrl`, `Location`, `Units` | Prefix each key with `WeatherApi__`. The current [weather provider](Infrastructure/Services/OpenWeatherMapProvider.cs) returns fixed sample data. |
 | `EnergyOptimization__EnableAutomaticOptimization`, `OptimizationIntervalMinutes` | Prefix each key with `EnergyOptimization__`. `false` stops the scheduled optimization worker, including its database queries. The interval is 1 to 1440 minutes, 5 by default; the API does not start with another value. `EnergyManagement__OptimizationIntervalMinutes`, which earlier versions read, is no longer used. The strategies are placeholders, so the worker changes nothing yet. |
@@ -73,18 +73,27 @@ Administrators manage accounts at `/api/v1/Accounts`:
 
 ## Database provisioning
 
-[Program.cs](Program.cs) initializes the database before starting the listener: SQL Server applies the checked-in [migrations](Infrastructure/Data/Migrations), while SQLite and InMemory call `EnsureCreated`. [DatabaseSeeder](Infrastructure/Data/DatabaseSeeder.cs) inserts demo entities and the demo administrator only in Development. Initialization errors are logged; check readiness as well as liveness.
+[Program.cs](Program.cs) brings the database up to date before starting the listener: SQL Server applies [these migrations](Infrastructure/Data/Migrations) and SQLite [its own](Infrastructure/Data/SqliteMigrations) ([why](docs/adr/ADR-003-sqlite-migrations.md)). InMemory starts empty each time. [DatabaseSeeder](Infrastructure/Data/DatabaseSeeder.cs) inserts demo entities and the demo administrator only in Development.
 
-`EnsureCreated` does not upgrade an existing SQLite schema. The one exception is the energy table: startup adds its newer column and indexes to an older file and leaves every stored value alone, and earlier versions can still use that file. For anything else, review a provider-specific upgrade/backup plan before changing persisted models ([#40](https://github.com/aaron-seq/NexusHome_IoT/issues/40)). Do not reset databases or delete `.db` files as routine cleanup. A SQLite file from before refresh tokens has no `UserSessions` table, so signing in fails; start with a new file name in `ConnectionStrings__DefaultConnection` and keep the old file.
+If this fails, the reason is in the log, `/health/ready` answers 503 while migrations are missing, and `/health/live` stays healthy.
 
-For deliberate SQL Server schema work, install a `dotnet-ef` tool version matching the project's EF version and specify the target project:
+### Existing SQLite files
+
+A new version upgrades your SQLite file when it starts. Before it changes anything it writes a copy next to the file, such as `nexushome.before-20261224093000123.db`, and logs where. The copy needs as much free space as the file, holds the same password hashes, and is yours to delete. To go back, stop the API and put the name of the copy in `ConnectionStrings__DefaultConnection`.
+
+A file from before these migrations whose tables match no version, for example because you added one, is not changed or written to, and the API stays not ready. Open it with the version that made it, or set `ConnectionStrings__DefaultConnection` to a new file name to start without its data. Do not delete `.db` files as routine cleanup.
+
+### Changing the schema
+
+A changed entity needs a migration for each provider. Install a `dotnet-ef` tool version that matches the project's EF version, then:
 
 ```sh
-dotnet ef migrations add MigrationName --project NexusHome.IoT.csproj --output-dir Infrastructure/Data/Migrations
-dotnet ef migrations script --idempotent --project NexusHome.IoT.csproj --output schema.sql
+dotnet ef migrations add MigrationName --project NexusHome.IoT.csproj --context SmartHomeDbContext
+dotnet ef migrations add MigrationName --project NexusHome.IoT.csproj --context SqliteSmartHomeDbContext
+dotnet ef migrations script --idempotent --project NexusHome.IoT.csproj --context SmartHomeDbContext --output schema.sql
 ```
 
-Review generated SQL, back up existing data, and test migrations/rollback on a disposable database before deployment. Runtime startup currently applies SQL Server migrations automatically; account for that when coordinating production changes.
+Review what they generate. SQLite cannot alter or drop a column or a foreign key, so EF Core copies the whole table instead, and not in one transaction. Avoid that where you can. Back up existing data and test migrations and rollback on a disposable database before deployment: a start applies them automatically, also in production.
 
 ## Energy readings
 
@@ -100,13 +109,16 @@ Energy and cost are recorded from measured intervals, not from the number of rep
 
 - `powerConsumption` is the power in watts right now. It is optional, updates the device, and records no energy.
 - `interval` is optional and records `averageWatts` / 1000 × hours, here 0.25 kWh, at a flat 0.12 per kWh.
-- Power is 0 to 100,000 W. An interval is at most 24 hours long, ends at most 5 minutes in the future, and its times end in `Z` or a UTC offset. Anything else gets `400`.
+- Power is 0 to 100,000 W. `voltage`, `current`, `frequency` and `powerFactor` are optional and limited to what their columns hold. An interval is at most 24 hours long, ends at most 5 minutes in the future, and its times end in `Z` or a UTC offset. Anything else gets `400`.
 - Sending the same interval again gets `202` and counts once. An interval that overlaps a different one of the same device gets `409` and changes nothing. Gaps and late intervals are fine.
-- Reports count an interval on the day (UTC) when it starts. The forecast spreads it over the hours it covers.
+- Reports count an interval on the day (UTC) when it starts, and leave out one that starts exactly at `to`. The forecast spreads it over the hours it covers.
+- `averageConsumption` and `peakConsumption` are kWh per measured hour of a device, whatever the length of its intervals. They are missing when the period has no intervals.
 
-Readings stored before this contract have no interval and are called legacy. Each was counted as a full hour, so a device that reported every minute shows about 60 times its real use. Their values are kept and never recalculated, because their real length is unknown. Reports still include them and show their share as `legacyConsumption` and `legacyCost`, device history marks them `isLegacy`, and the forecast leaves them out.
+Readings stored before this contract have no interval and are called legacy. Each was counted as a full hour, so a device that reported every minute shows about 60 times its real use. Their values are kept and never recalculated, because their real length is unknown. Reports still include them and show their share as `legacyConsumption` and `legacyCost`, device history marks them `isLegacy`, and the average, the peak and the forecast leave them out.
 
-In Development, simulated readings cover every minute of each device that has reported, so your own intervals for the same minutes get `409`.
+Going back to a migration before `AddEnergyIntervals` removes the end of every interval and rounds energy and cost to fewer digits. Measured readings then look like legacy ones, and migrating forward again does not undo this, so make a backup first.
+
+In Development, the demo devices get a simulated reading every minute, so your own intervals for them can get `409`. Devices that you register are not simulated.
 
 ## Dependency services and containers
 

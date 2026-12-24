@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using NexusHome.IoT.Core.Domain;
 
@@ -13,6 +14,11 @@ namespace NexusHome.IoT.Infrastructure.Data
         {
         }
 
+        /// <summary>For <see cref="SqliteSmartHomeDbContext"/>, whose options have its own type.</summary>
+        protected SmartHomeDbContext(DbContextOptions options) : base(options)
+        {
+        }
+
         public DbSet<SmartHomeDevice> SmartDevices => Set<SmartHomeDevice>();
         public DbSet<DeviceEnergyConsumption> EnergyConsumptions => Set<DeviceEnergyConsumption>();
         public DbSet<DeviceMaintenanceRecord> MaintenanceRecords => Set<DeviceMaintenanceRecord>();
@@ -24,6 +30,9 @@ namespace NexusHome.IoT.Infrastructure.Data
         public DbSet<BatteryStatus> BatteryStatuses => Set<BatteryStatus>();
         public DbSet<IntelligentAutomationRule> AutomationRules => Set<IntelligentAutomationRule>();
         public DbSet<EnergyOptimizationRule> EnergyOptimizationRules => Set<EnergyOptimizationRule>();
+
+        protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+            configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -89,6 +98,14 @@ namespace NexusHome.IoT.Infrastructure.Data
         }
 
         /// <summary>
+        /// Every stored time is UTC, but the databases return it without a kind. JSON would
+        /// then leave out the Z, and clients would read it as local time.
+        /// </summary>
+        private sealed class UtcDateTimeConverter() : ValueConverter<DateTime, DateTime>(
+            value => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : value,
+            value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+        /// <summary>
         /// SQLite has no native decimal type and refuses to translate aggregate
         /// operators such as Sum over decimal columns. Storing them as double
         /// keeps the local development provider usable while SQL Server keeps
@@ -116,6 +133,17 @@ namespace NexusHome.IoT.Infrastructure.Data
                         property.SetValueConverter(new ValueConverter<decimal?, double?>(
                             value => value.HasValue ? (double)value.Value : null,
                             value => value.HasValue ? (decimal)value.Value : null));
+                    }
+                    else
+                    {
+                        continue;
+                    }
+
+                    // SQLite ignores the precision of a column type. Without one here, a
+                    // change of precision for SQL Server is no change on SQLite.
+                    if (property.FindAnnotation(RelationalAnnotationNames.ColumnType) != null)
+                    {
+                        property.SetColumnType("decimal");
                     }
                 }
             }
