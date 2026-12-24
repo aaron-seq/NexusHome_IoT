@@ -13,11 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Devices that send only their current power stop adding energy to reports until they send measured intervals. See [energy readings](SETUP.md#energy-readings)
 - Devices that were switched off through `/api/Device` in earlier versions look deleted, because both used one field. Register them again to get them back with their history
 - `GET /api/v1/SmartDevices` returns an object with `items`, not an array. Both `toggle` routes send `on` or `off` instead of `toggle`
+- Devices receive commands on `nexushome/devices/{id}/cmd` instead of `nexushome/commands/{id}`. With the Compose broker, each device needs a login named like its identifier. See [MQTT topics](docs/ARCHITECTURE.md#mqtt-topics)
+- Rules saved as text by earlier versions are kept but never run. Give them a `trigger`, or delete them
 - An older Compose network may need one `docker compose down` before the start. The volumes stay
 
 ### Added
 - The API serves a new web client with sign-in, devices, energy, rules, alerts and an account page. It shows only stored data, on phones and computers, in light and dark ([#42](https://github.com/aaron-seq/NexusHome_IoT/issues/42))
 - An alert when a device stops reporting, at `/api/v1/Alerts` and live on `/hubs/notifications` ([#94](https://github.com/aaron-seq/NexusHome_IoT/issues/94))
+- Devices report telemetry and their on/off state over MQTT, and clients hear about it live on `/hubs/deviceStatus` ([#60](https://github.com/aaron-seq/NexusHome_IoT/issues/60))
+- Power rules create an alert, for example when the washing machine stays below 5 watts for 3 minutes ([#95](https://github.com/aaron-seq/NexusHome_IoT/issues/95))
 - Administrators can add, disable and enable household accounts and change their role, at `/api/v1/Accounts` ([#96](https://github.com/aaron-seq/NexusHome_IoT/issues/96))
 - Refresh tokens, sign-out, and limits on sign-in attempts for each address and account ([#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37))
 - `POST /api/v1/Auth/change-password` ([#69](https://github.com/aaron-seq/NexusHome_IoT/issues/69))
@@ -52,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Signing out, a new password, a new role or disabling an account counts from the next request ([#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37), [#96](https://github.com/aaron-seq/NexusHome_IoT/issues/96))
+- With the Compose broker, a device's login can use only the topics of that device. Any login could read and publish every topic ([#60](https://github.com/aaron-seq/NexusHome_IoT/issues/60))
 - Access tokens last 15 minutes outside Development. They lasted a day
 - Request limits count for each client address. `ForwardedHeaders__TrustedProxies` names the proxies whose headers are used
 - Outside Development, the web server no longer logs a line for every request
@@ -74,6 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 - The ML.NET package and a second prediction service that nothing used ([#36](https://github.com/aaron-seq/NexusHome_IoT/issues/36))
+- Weather and price providers with fixed values, the `WeatherApi` settings, and two background workers that did nothing
 - Email, SMS and push methods that reported success and sent nothing ([#94](https://github.com/aaron-seq/NexusHome_IoT/issues/94))
 - Log file settings that did nothing. The API logs to the console ([#97](https://github.com/aaron-seq/NexusHome_IoT/issues/97))
 - `NexusHome.WebApp`, `NexusHome.DeviceSimulator`, the Render, Railway and Vercel templates, and other code that nothing used ([#38](https://github.com/aaron-seq/NexusHome_IoT/issues/38), [#39](https://github.com/aaron-seq/NexusHome_IoT/issues/39), [#43](https://github.com/aaron-seq/NexusHome_IoT/issues/43))
