@@ -23,8 +23,12 @@ public interface IMqttClientService
     Task DisconnectAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Publishes a message to the specified MQTT topic with quality of service options
+    /// Publishes a message to the specified MQTT topic and waits a few seconds for the broker to acknowledge it
     /// </summary>
+    /// <remarks>
+    /// Throws without a connection or an acknowledgement. Nothing is queued to be sent later, but a
+    /// message that was not acknowledged may still have arrived.
+    /// </remarks>
     /// <param name="topicName">MQTT topic path for message routing</param>
     /// <param name="messagePayload">JSON or plain text message content</param>
     /// <param name="qualityOfService">Message delivery guarantee level (0=At most once, 1=At least once, 2=Exactly once)</param>

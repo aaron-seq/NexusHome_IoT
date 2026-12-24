@@ -72,6 +72,9 @@ public class SmartDeviceManager : ISmartDeviceManager
     // Overload for string identifier if needed, or stick to Int ID for internal, String for external
     // Interface defines Int currently.
 
+    public Task<bool> IsDeletedAsync(string deviceId) =>
+        _context.SmartDevices.AnyAsync(d => d.UniqueDeviceIdentifier == deviceId && !d.IsActive);
+
     public async Task<SmartHomeDevice> AddDeviceAsync(SmartHomeDevice device)
     {
         device.CreatedAt = DateTime.UtcNow;
@@ -89,6 +92,10 @@ public class SmartDeviceManager : ISmartDeviceManager
         else
         {
             device.Id = deleted.Id;
+            // SQL Server finds it in any case, but MQTT topics need the spelling that the device knows.
+            device.UniqueDeviceIdentifier = deleted.UniqueDeviceIdentifier;
+            device.DeviceConfigurationJson ??= deleted.DeviceConfigurationJson;
+            device.AdditionalMetadataJson ??= deleted.AdditionalMetadataJson;
             _context.Entry(deleted).CurrentValues.SetValues(device);
             device = deleted;
         }
@@ -100,26 +107,26 @@ public class SmartDeviceManager : ISmartDeviceManager
         return device;
     }
 
-    public async Task<SmartHomeDevice> UpdateDeviceAsync(SmartHomeDevice device)
+    public async Task<SmartHomeDevice> UpdateDeviceAsync(int deviceId, DeviceUpdateRequestDto update, decimal maximumPowerRating)
     {
         var existingDevice = await _context.SmartDevices
-            .FirstOrDefaultAsync(d => d.Id == device.Id && d.IsActive);
+            .FirstOrDefaultAsync(d => d.Id == deviceId && d.IsActive);
         
         if (existingDevice == null)
-            throw new KeyNotFoundException($"Device {device.Id} not found");
+            throw new KeyNotFoundException($"Device {deviceId} not found");
         
-        existingDevice.DeviceFriendlyName = device.DeviceFriendlyName;
-        existingDevice.DeviceDescription = device.DeviceDescription;
-        existingDevice.MaximumPowerRating = device.MaximumPowerRating;
-        existingDevice.PhysicalLocation = device.PhysicalLocation;
-        existingDevice.RoomAssignment = device.RoomAssignment;
-        existingDevice.DeviceConfigurationJson = device.DeviceConfigurationJson;
-        existingDevice.AdditionalMetadataJson = device.AdditionalMetadataJson;
+        existingDevice.DeviceFriendlyName = update.DeviceFriendlyName;
+        existingDevice.DeviceDescription = update.DeviceDescription;
+        existingDevice.MaximumPowerRating = maximumPowerRating;
+        existingDevice.PhysicalLocation = update.PhysicalLocation;
+        existingDevice.RoomAssignment = update.RoomAssignment;
+        existingDevice.DeviceConfigurationJson = update.DeviceConfigurationJson;
+        existingDevice.AdditionalMetadataJson = update.AdditionalMetadataJson;
         existingDevice.UpdatedAt = DateTime.UtcNow;
         
         await _context.SaveChangesAsync();
         
-        _logger.LogInformation("Device {DeviceId} updated successfully", device.UniqueDeviceIdentifier);
+        _logger.LogInformation("Device {DeviceId} updated successfully", existingDevice.UniqueDeviceIdentifier);
         
         ShowCurrentStatus(existingDevice);
         return existingDevice;
@@ -190,7 +197,7 @@ public class SmartDeviceManager : ISmartDeviceManager
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "The command to device {DeviceId} was not sent", deviceId);
+            _logger.LogWarning(ex, "The command to device {DeviceId} was not confirmed", deviceId);
             return false;
         }
     }

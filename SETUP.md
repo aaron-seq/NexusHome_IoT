@@ -14,7 +14,7 @@ The API reads [appsettings.json](appsettings.json), environment-specific overrid
 | `JwtAuthentication__SecretKey`, `Issuer`, `Audience`, `ExpirationMinutes` | Prefix each key with `JwtAuthentication__`. Supply a private signing key of at least 32 characters outside Development; examples from this repository are refused. Without one, Development uses a random key, so sign in again after a restart. |
 | `InitialAdmin__Password`, `Username`, `Email` | Prefix each key with `InitialAdmin__`. Creates the [first administrator](#first-administrator) while no user accounts exist. |
 | `MqttBroker__Host`, `Port`, `Username`, `Password`, `UseTls` | Prefix each key with `MqttBroker__`; match the broker's authentication and transport. With `UseTls`, the computer or container that runs the API must trust the broker's certificate, which is not checked for revocation; TLS brokers usually listen on 8883. |
-| `DeviceConfiguration__MaxOfflineTimeMinutes` | Whole minutes, at least 1 (default 5). A device is online while its last report is at most this old, including one stamped slightly in the future; until its first report it is offline. Use at least twice the interval at which your devices report. Read at startup, and then applies to existing devices too. In Development, simulated readings count as reports, so a device that has reported once stays online. |
+| `DeviceConfiguration__MaxOfflineTimeMinutes` | Whole minutes, at least 1 (default 5). A device is online while its last report is at most this old, including one stamped slightly in the future; until its first report it is offline. Use at least twice the interval at which your devices report. Read at startup, and then applies to existing devices too. In Development, simulated readings keep the demo devices online; a device that you register follows its own reports. |
 | `Cors__AllowedOrigins` | Allowed browser origins; comma-separated values or indexed configuration entries. See [CorsOrigins](Infrastructure/Configuration/CorsOrigins.cs). |
 | `WeatherApi__ApiKey`, `BaseUrl`, `Location`, `Units` | Prefix each key with `WeatherApi__`. The current [weather provider](Infrastructure/Services/OpenWeatherMapProvider.cs) returns fixed sample data. |
 | `EnergyOptimization__EnableAutomaticOptimization`, `OptimizationIntervalMinutes` | Prefix each key with `EnergyOptimization__`. `false` stops the scheduled optimization worker, including its database queries. The interval is 1 to 1440 minutes, 5 by default; the API does not start with another value. `EnergyManagement__OptimizationIntervalMinutes`, which earlier versions read, is no longer used. The strategies are placeholders, so the worker changes nothing yet. |
@@ -76,13 +76,16 @@ Energy and cost are recorded from measured intervals, not from the number of rep
 
 - `powerConsumption` is the power in watts right now. It is optional, updates the device, and records no energy.
 - `interval` is optional and records `averageWatts` / 1000 × hours, here 0.25 kWh, at a flat 0.12 per kWh.
-- Power is 0 to 100,000 W. An interval is at most 24 hours long, ends at most 5 minutes in the future, and its times end in `Z` or a UTC offset. Anything else gets `400`.
+- Power is 0 to 100,000 W. `voltage`, `current`, `frequency` and `powerFactor` are optional and limited to what their columns hold. An interval is at most 24 hours long, ends at most 5 minutes in the future, and its times end in `Z` or a UTC offset. Anything else gets `400`.
 - Sending the same interval again gets `202` and counts once. An interval that overlaps a different one of the same device gets `409` and changes nothing. Gaps and late intervals are fine.
-- Reports count an interval on the day (UTC) when it starts. The forecast spreads it over the hours it covers.
+- Reports count an interval on the day (UTC) when it starts, and leave out one that starts exactly at `to`. The forecast spreads it over the hours it covers.
+- `averageConsumption` and `peakConsumption` are kWh per measured hour of a device, whatever the length of its intervals. They are missing when the period has no intervals.
 
-Readings stored before this contract have no interval and are called legacy. Each was counted as a full hour, so a device that reported every minute shows about 60 times its real use. Their values are kept and never recalculated, because their real length is unknown. Reports still include them and show their share as `legacyConsumption` and `legacyCost`, device history marks them `isLegacy`, and the forecast leaves them out.
+Readings stored before this contract have no interval and are called legacy. Each was counted as a full hour, so a device that reported every minute shows about 60 times its real use. Their values are kept and never recalculated, because their real length is unknown. Reports still include them and show their share as `legacyConsumption` and `legacyCost`, device history marks them `isLegacy`, and the average, the peak and the forecast leave them out.
 
-In Development, simulated readings cover every minute of each device that has reported, so your own intervals for the same minutes get `409`.
+Going back to a migration before `AddEnergyIntervals` removes the end of every interval and rounds energy and cost to fewer digits. Measured readings then look like legacy ones, and migrating forward again does not undo this, so make a backup first.
+
+In Development, the demo devices get a simulated reading every minute, so your own intervals for them can get `409`. Devices that you register are not simulated.
 
 ## Dependency services and containers
 

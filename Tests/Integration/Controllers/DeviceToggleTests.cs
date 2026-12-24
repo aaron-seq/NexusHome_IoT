@@ -70,6 +70,60 @@ public sealed class DeviceToggleTests : IDisposable
     [Theory]
     [InlineData(OldRoute)]
     [InlineData(V1Route)]
+    public async Task Toggle_WhenTheDeviceIsDeletedMeanwhile_ReturnsConflict(string route)
+    {
+        await RegisterAsync();
+        _factory.Broker
+            .Setup(broker => broker.PublishAsync($"nexushome/devices/{DeviceId}/cmd",
+                It.IsAny<string>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Returns(() => _client.DeleteAsync($"{V1Route}/{DeviceId}"));
+
+        var response = await ToggleAsync(route);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ReadStoredDeviceAsync()).IsActive.Should().BeFalse();
+    }
+
+    // Earlier versions took any identifier, and their toggle deleted the device.
+    [Theory]
+    [InlineData("kitchen lamp")]
+    [InlineData("l1")]
+    public async Task Register_OldIdentifierOfADeletedDevice_BringsItBackWithTheConfigurationThatIsNotSent(string identifier)
+    {
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
+            context.SmartDevices.Add(new SmartHomeDevice
+            {
+                UniqueDeviceIdentifier = identifier,
+                DeviceFriendlyName = "Old name",
+                ManufacturerName = "Acme",
+                DeviceConfigurationJson = "old configuration",
+                AdditionalMetadataJson = "old metadata",
+                IsActive = false
+            });
+            await context.SaveChangesAsync();
+        }
+
+        var response = await _client.PostAsJsonAsync(V1Route, new
+        {
+            uniqueDeviceIdentifier = identifier,
+            deviceFriendlyName = "New name",
+            manufacturerName = "Acme",
+            additionalMetadataJson = "new metadata"
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var device = await _client.GetFromJsonAsync<JsonElement>(response.Headers.Location);
+        device.GetProperty("uniqueDeviceIdentifier").GetString().Should().Be(identifier);
+        device.GetProperty("deviceFriendlyName").GetString().Should().Be("New name");
+        device.GetProperty("deviceConfigurationJson").GetString().Should().Be("old configuration");
+        device.GetProperty("additionalMetadataJson").GetString().Should().Be("new metadata");
+    }
+
+    [Theory]
+    [InlineData(OldRoute)]
+    [InlineData(V1Route)]
     public async Task DeletedDevice_IsInNoListAndCannotBeToggledBack(string route)
     {
         await RegisterAsync();

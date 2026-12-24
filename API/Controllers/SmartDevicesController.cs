@@ -48,21 +48,23 @@ public class SmartDevicesController : ControllerBase
     /// <summary>
     /// Register a device. The identifier of a deleted device brings it back with its history and the new details
     /// </summary>
+    /// <remarks>Configuration and metadata of a deleted device are kept unless new ones are sent.</remarks>
     [HttpPost]
     public async Task<ActionResult<SmartHomeDevice>> RegisterDeviceAsync([FromBody] SmartHomeDevice device)
     {
-        // Not a rule of the entity: devices registered before it must stay editable.
-        if (!Regex.IsMatch(device.UniqueDeviceIdentifier, @"\A[A-Za-z0-9][A-Za-z0-9._:-]{1,98}[A-Za-z0-9]\z"))
-        {
-            ModelState.AddModelError(nameof(device.UniqueDeviceIdentifier),
-                "The identifier must have 3 to 100 letters, digits or - _ . : and start and end with a letter or digit.");
-            return ValidationProblem(ModelState);
-        }
-
         var existing = await _deviceManager.GetDeviceByIdAsync(device.UniqueDeviceIdentifier);
         if (existing != null)
         {
             return Conflict(new { error = DuplicateDeviceMessage(device.UniqueDeviceIdentifier) });
+        }
+
+        // Only for new identifiers. Earlier versions took any, and those devices can be brought back.
+        if (!Regex.IsMatch(device.UniqueDeviceIdentifier, @"\A[A-Za-z0-9][A-Za-z0-9._:-]{1,98}[A-Za-z0-9]\z")
+            && !await _deviceManager.IsDeletedAsync(device.UniqueDeviceIdentifier))
+        {
+            ModelState.AddModelError(nameof(device.UniqueDeviceIdentifier),
+                "The identifier must have 3 to 100 letters, digits or - _ . : and start and end with a letter or digit.");
+            return ValidationProblem(ModelState);
         }
 
         // The server sets these, whatever the request says. Linked records are not
@@ -103,16 +105,29 @@ public class SmartDevicesController : ControllerBase
     /// <summary>
     /// Replace the name, description, location, room, maximum power, configuration and metadata of a device
     /// </summary>
-    /// <remarks>Fields that are left out are cleared. If both names of the maximum power are sent, the last one counts.</remarks>
+    /// <remarks>Fields that are left out are cleared.</remarks>
     [HttpPut("{deviceId}")]
-    public async Task<ActionResult<SmartHomeDevice>> UpdateDeviceAsync(string deviceId, [FromBody] SmartHomeDevice device)
+    public async Task<ActionResult<SmartHomeDevice>> UpdateDeviceAsync(string deviceId, [FromBody] DeviceUpdateRequestDto update)
     {
-        if (device.UniqueDeviceIdentifier != deviceId) return BadRequest("ID mismatch");
+        if (update.UniqueDeviceIdentifier != deviceId) return BadRequest("ID mismatch");
         var existing = await _deviceManager.GetDeviceByIdAsync(deviceId);
         if (existing == null) return DeviceNotFound(deviceId);
 
-        device.Id = existing.Id;
-        return Ok(await _deviceManager.UpdateDeviceAsync(device));
+        // A client that sends back what it read sends both names, but changes only one.
+        var power = new[] { update.MaximumPowerRating, update.MaximumPowerRatingWatts }
+            .OfType<decimal>()
+            .OrderBy(sent => sent == existing.MaximumPowerRating)
+            .FirstOrDefault();
+        // Devices from before the range keep their value until somebody changes it.
+        var errors = new List<ValidationResult>();
+        if (power != existing.MaximumPowerRating && !Validator.TryValidateProperty(power,
+                new ValidationContext(existing) { MemberName = nameof(existing.MaximumPowerRating) }, errors))
+        {
+            ModelState.AddModelError(nameof(existing.MaximumPowerRating), errors[0].ErrorMessage!);
+            return ValidationProblem(ModelState);
+        }
+
+        return Ok(await _deviceManager.UpdateDeviceAsync(existing.Id, update, power));
     }
 
     /// <summary>
@@ -142,7 +157,7 @@ public class SmartDevicesController : ControllerBase
 
         if (await _deviceManager.ToggleDeviceAsync(existing.Id) == null)
         {
-            return CommandNotSent("The MQTT broker is not reachable. The device was not toggled; try again once it is.");
+            return CommandNotAccepted("The MQTT broker did not confirm the command, so the stored state was not changed. Check the broker, then try again.");
         }
 
         return Accepted();
@@ -152,8 +167,8 @@ public class SmartDevicesController : ControllerBase
     /// Send a command to an online device
     /// </summary>
     /// <remarks>
-    /// Accepted means that the command went to the MQTT broker, not that the device obeyed. The on/off
-    /// state that the API shows follows the toggle endpoints only.
+    /// Accepted means that the MQTT broker has the command, not that the device obeyed. The on/off
+    /// state that the API shows follows the toggle endpoints and what the device publishes over MQTT.
     /// </remarks>
     [HttpPost("{deviceId}/commands")]
     public async Task<IActionResult> SendCommandAsync(string deviceId, [FromBody] DeviceCommandRequestDto command)
@@ -164,13 +179,13 @@ public class SmartDevicesController : ControllerBase
         if (device == null) return DeviceNotFound(deviceId);
         if (!device.IsCurrentlyOnline)
         {
-            return CommandNotSent($"Device is offline or unreachable: {deviceId}");
+            return CommandNotAccepted($"Device is offline or unreachable: {deviceId}");
         }
 
         var executionId = Guid.NewGuid();
-        if (!await _deviceManager.SendCommandAsync(deviceId, executionId, command))
+        if (!await _deviceManager.SendCommandAsync(device.UniqueDeviceIdentifier, executionId, command))
         {
-            return CommandNotSent("The MQTT broker is not reachable. Try again once it is.");
+            return CommandNotAccepted("The MQTT broker did not confirm the command. Check the broker, then try again.");
         }
 
         return Accepted(new { executionId, deviceId, commandType = command.CommandType, status = "queued" });
@@ -199,6 +214,6 @@ public class SmartDevicesController : ControllerBase
     private ObjectResult DeviceNotFound(string deviceId) =>
         Problem(statusCode: StatusCodes.Status404NotFound, title: "Device not found", detail: $"No device has the identifier {deviceId}.");
 
-    private ObjectResult CommandNotSent(string reason) =>
-        Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Command not sent", detail: reason);
+    private ObjectResult CommandNotAccepted(string reason) =>
+        Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Command not accepted", detail: reason);
 }

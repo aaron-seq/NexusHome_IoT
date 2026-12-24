@@ -69,7 +69,7 @@ public class SmartHomeDevice : AuditableEntity
     [StringLength(100)]
     public string? RoomAssignment { get; set; }
     
-    [Range(0, 100_000)]
+    [Range(0d, 100_000d)] // Integer bounds would round the value first.
     [Column(TypeName = "decimal(10,2)")]
     public decimal MaximumPowerRating { get; set; }
     
