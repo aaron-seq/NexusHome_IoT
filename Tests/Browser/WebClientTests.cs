@@ -332,6 +332,7 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("The rule was not saved. smart-light-01 is a demo device");
         await _page.GetByLabel("Device", new() { Exact = true }).SelectOptionAsync(deviceId);
         await save.ClickAsync();
+        await Expect(_page.GetByText($"Rule \"{name}\" is saved.")).ToBeVisibleAsync();
 
         var rule = _page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = name });
         await Expect(rule).ToContainTextAsync("Alerts you when Washing machine uses less than 5 W for 10 minutes");
@@ -364,6 +365,7 @@ public sealed class WebClientTests(WebClientFixture fixture) : WebClientTestBase
         await Expect(rule.GetByRole(AriaRole.Button, new() { Name = "Delete" })).ToBeFocusedAsync();
         await rule.GetByRole(AriaRole.Button, new() { Name = "Delete" }).ClickAsync();
         await rule.GetByRole(AriaRole.Button, new() { Name = "Delete rule" }).ClickAsync();
+        await Expect(_page.GetByText($"Rule \"{name}\" is deleted.")).ToBeVisibleAsync();
         await Expect(rule).ToHaveCountAsync(0);
         (await RuleAsync(name)).Should().BeNull();
     }

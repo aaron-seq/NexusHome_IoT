@@ -81,7 +81,7 @@
                     {
                         <p>
                             Alerts you when @NameOf(trigger.DeviceId) uses @(trigger.Comparison == "below" ? "less" : "more") than
-                            @($"{trigger.Watts:0.####}") W for @(trigger.Minutes == 1 ? "1 minute" : $"{trigger.Minutes} minutes")
+                            @($"{trigger.Watts:0.####}")&nbsp;W for @(trigger.Minutes == 1 ? "1 minute" : $"{trigger.Minutes} minutes")
                         </p>
                     }
                     else
@@ -90,7 +90,7 @@
                     }
                     @if (!rule.IsRunnable)
                     {
-                        <p class="trouble">Does not run. @(rule.Trigger is null ? "It is a text from an earlier version." : rule.NotRunnableReason)</p>
+                        <p class="trouble">Does not run. @(rule.Trigger is null ? "It was written for an earlier version of NexusHome." : rule.NotRunnableReason)</p>
                     }
                     else if (rule.LastExecuted is { } last)
                     {
@@ -181,7 +181,7 @@
         {
             var trigger = new PowerTrigger(draft.DeviceId, draft.Comparison, draft.Watts, draft.Minutes);
             await (draft.Id is { } id ? Api.ChangeRuleAsync(id, draft.Name.Trim(), trigger) : Api.AddRuleAsync(draft.Name.Trim(), trigger));
-            (_draft, _done) = (null, $"{draft.Name.Trim()} saved.");
+            (_draft, _done) = (null, $"Rule \"{draft.Name.Trim()}\" is saved.");
             await _rules!.ReloadAsync();
         }
         catch (ApiException exception)
@@ -203,7 +203,7 @@
         try
         {
             await Api.DeleteRuleAsync(rule.Id);
-            _done = $"{rule.Name} deleted.";
+            _done = $"Rule \"{rule.Name}\" is deleted.";
             await _rules!.ReloadAsync();
         }
         catch (ApiException exception)

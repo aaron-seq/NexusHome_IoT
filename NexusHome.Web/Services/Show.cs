@@ -75,7 +75,7 @@ public static class Show
     }
 
     public static string Energy(decimal kilowattHours) =>
-        kilowattHours is > 0 and < 0.1m ? $"{kilowattHours * 1000:0.##} Wh" : $"{kilowattHours:N2} kWh";
+        kilowattHours < 0.1m ? $"{kilowattHours * 1000:0.##} Wh" : $"{kilowattHours:N2} kWh";
 
     public static string Power(decimal watts) => watts >= 1000 ? $"{watts / 1000:N2} kW" : $"{watts:0.#} W";
 
