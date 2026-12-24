@@ -565,9 +565,21 @@ static async Task<bool> InitializeDatabaseAsync(WebApplication app)
                 context.Database.SetCommandTimeout(TimeSpan.FromHours(1));
             }
 
-            await context.Database.MigrateAsync();
+            // MigrateAsync writes to the database even when there is nothing to migrate.
+            if ((await context.Database.GetPendingMigrationsAsync()).Any())
+            {
+                if (context.Database.IsSqlite() && await context.Database.CanConnectAsync())
+                {
+                    // A start that was killed while migrating leaves this lock, and EF Core would wait for it forever.
+                    // Two starts at once then do not wait for each other: one can fail and must be restarted.
+                    await context.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS \"__EFMigrationsLock\"");
+                }
+
+                await context.Database.MigrateAsync();
+                logger.LogInformation("Applied database migrations ({Provider})", context.Database.ProviderName);
+            }
+
             context.Database.SetCommandTimeout(requestTimeout);
-            logger.LogInformation("Applied database migrations ({Provider})", context.Database.ProviderName);
         }
         else
         {
