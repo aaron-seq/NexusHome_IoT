@@ -84,6 +84,8 @@ builder.Services.Configure<JwtAuthenticationSettings>(builder.Configuration.GetS
 builder.Services.Configure<MqttBrokerSettings>(builder.Configuration.GetSection("MqttBroker"));
 builder.Services.AddOptions<EnergyRetentionSettings>().BindConfiguration("EnergyRetention")
     .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<EnergyPriceSettings>().BindConfiguration("EnergyPrice")
+    .ValidateDataAnnotations().ValidateOnStart();
 
 const string MaxOfflineTimePath = "DeviceConfiguration:MaxOfflineTimeMinutes";
 var maxOfflineMinutes = builder.Configuration.GetValue(MaxOfflineTimePath, 5);

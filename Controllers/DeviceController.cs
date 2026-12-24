@@ -159,7 +159,7 @@ public class DeviceController : ControllerBase
     /// Submit device telemetry data
     /// </summary>
     /// <remarks>
-    /// <c>powerConsumption</c> only updates the current power. Energy and cost are recorded from
+    /// <c>powerConsumption</c> only updates the current power. Energy is recorded from
     /// <c>interval</c>: average watts from a start to an end. Sending the same interval again is safe,
     /// and intervals may arrive late or leave gaps.
     /// </remarks>
@@ -250,8 +250,7 @@ public class DeviceController : ControllerBase
                     Voltage = e.VoltageReading,
                     Current = e.CurrentReading,
                     Frequency = e.FrequencyReading,
-                    PowerFactor = e.PowerFactorReading,
-                    CostEstimate = e.CostEstimate
+                    PowerFactor = e.PowerFactorReading
                 })
                 .ToListAsync();
 

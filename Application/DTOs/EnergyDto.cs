@@ -58,50 +58,57 @@ public class DeviceConsumptionBreakdown
 }
 
 /// <summary>
-/// Detailed cost analysis for energy consumption
+/// Costs over a period. Without a price, the currency, the price and all costs are missing.
 /// </summary>
 public class EnergyCostAnalysisDto
 {
-    public decimal TotalCost { get; set; }
+    /// <summary>
+    /// ISO 4217 code of the currency of all costs, such as EUR
+    /// </summary>
+    public string? Currency { get; set; }
+    
+    /// <summary>
+    /// The price that is set now. It counts for the whole period.
+    /// </summary>
+    public decimal? PricePerKwh { get; set; }
+    
+    public decimal? TotalCost { get; set; }
     
     /// <summary>
     /// The part of the total from legacy readings, which have no measured period. It is
     /// usually too high, because each was counted as an hour.
     /// </summary>
-    public decimal LegacyCost { get; set; }
+    public decimal? LegacyCost { get; set; }
     
-    public decimal AverageCostPerKwh { get; set; }
-    
+    /// <summary>
+    /// A row for each day with readings, the oldest first
+    /// </summary>
     public List<DailyCostBreakdown> DailyCosts { get; set; } = new();
     
     public DatePeriod Period { get; set; } = new();
-    
-    public List<CostOptimizationSuggestion> Suggestions { get; set; } = new();
 }
 
 /// <summary>
-/// Daily cost breakdown
+/// Energy and cost of one day
 /// </summary>
 public class DailyCostBreakdown
 {
-    public DateTime Date { get; set; }
+    /// <summary>
+    /// The day in the requested time zone
+    /// </summary>
+    public DateOnly Date { get; set; }
+    
+    /// <summary>
+    /// Energy in kWh
+    /// </summary>
     public decimal Consumption { get; set; }
-    public decimal Cost { get; set; }
+    
+    public decimal? Cost { get; set; }
 
     /// <summary>
     /// The part of the cost from legacy readings, which have no measured period
     /// </summary>
-    public decimal LegacyCost { get; set; }
-}
-
-/// <summary>
-/// Cost optimization suggestion
-/// </summary>
-public class CostOptimizationSuggestion
-{
-    public string Title { get; set; } = string.Empty;
-    public string Description { get; set; } = string.Empty;
-    public decimal EstimatedSavings { get; set; }
+    public decimal? LegacyCost { get; set; }
 }
 
 /// <summary>

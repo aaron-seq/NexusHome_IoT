@@ -7,12 +7,10 @@ namespace NexusHome.IoT.Infrastructure.Services;
 
 /// <summary>
 /// Saves what devices report. The API, the device manager and the simulated
-/// readings all use it, so energy and cost are worked out in one place.
+/// readings all use it, so energy is worked out in one place.
 /// </summary>
 public static class TelemetryWriter
 {
-    private const decimal CostPerKwh = 0.12m;
-
     /// <summary>
     /// Saves the current power and, if the telemetry has a measured interval, its
     /// energy. Sending the same interval again does not count it twice.
@@ -42,7 +40,6 @@ public static class TelemetryWriter
             MeasurementTimestamp = start,
             IntervalEnd = end,
             PowerConsumptionKilowattHours = energy,
-            CostEstimate = energy * CostPerKwh,
             VoltageReading = telemetry.Voltage ?? 220m,
             CurrentReading = telemetry.Current ?? 0m,
             FrequencyReading = telemetry.Frequency ?? 50m,

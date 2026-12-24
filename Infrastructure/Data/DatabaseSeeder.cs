@@ -162,8 +162,7 @@ public static class DatabaseSeeder
                     FrequencyReading = 50m,
                     PowerFactorReading = 0.95m,
                     MeasurementTimestamp = timestamp,
-                    IntervalEnd = timestamp.AddHours(1),
-                    CostEstimate = (power / 1000m) * 0.12m
+                    IntervalEnd = timestamp.AddHours(1)
                 });
             }
         }

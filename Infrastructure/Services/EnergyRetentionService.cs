@@ -169,7 +169,7 @@ public sealed class EnergyRetentionService(
             var after = await ReadTotalsAsync(readings, cancellationToken);
             if (before.Count != after.Count || !before.Zip(after).All(pair => Same(pair.First, pair.Second)))
             {
-                throw new InvalidOperationException("The combined readings do not add up to the same energy and cost.");
+                throw new InvalidOperationException("The combined readings do not add up to the same energy.");
             }
 
             await transaction.CommitAsync(cancellationToken);
@@ -220,9 +220,9 @@ public sealed class EnergyRetentionService(
     private static void Combine(List<DeviceEnergyConsumption> run)
     {
         var first = run[0];
-        (first.IntervalEnd, first.PowerConsumptionKilowattHours, first.CalculatedCostAmount, first.CarbonFootprintGrams,
+        (first.IntervalEnd, first.PowerConsumptionKilowattHours, first.CarbonFootprintGrams,
             first.VoltageReading, first.CurrentReading, first.FrequencyReading, first.PowerFactorReading) =
-            (run[^1].IntervalEnd, run.Sum(e => e.PowerConsumptionKilowattHours), run.Sum(e => e.CalculatedCostAmount),
+            (run[^1].IntervalEnd, run.Sum(e => e.PowerConsumptionKilowattHours),
                 run.Sum(e => e.CarbonFootprintGrams), Average(e => e.VoltageReading), Average(e => e.CurrentReading),
                 Average(e => e.FrequencyReading), Average(e => e.PowerFactorReading));
 
@@ -234,28 +234,24 @@ public sealed class EnergyRetentionService(
             reading.IntervalEnd is { } end ? (end - reading.MeasurementTimestamp).Ticks : 1;
     }
 
-    private static async Task<List<(bool IsLegacy, decimal Energy, decimal Cost)>> ReadTotalsAsync(
+    private static async Task<List<(bool IsLegacy, decimal Energy)>> ReadTotalsAsync(
         IQueryable<DeviceEnergyConsumption> readings, CancellationToken cancellationToken) =>
         (await readings
             .GroupBy(e => e.IntervalEnd == null)
             .Select(g => new
             {
                 IsLegacy = g.Key,
-                Energy = g.Sum(e => e.PowerConsumptionKilowattHours),
-                Cost = g.Sum(e => e.CalculatedCostAmount)
+                Energy = g.Sum(e => e.PowerConsumptionKilowattHours)
             })
             .ToListAsync(cancellationToken))
-        .Select(total => (total.IsLegacy, total.Energy, total.Cost))
+        .Select(total => (total.IsLegacy, total.Energy))
         .OrderBy(total => total.IsLegacy)
         .ToList();
 
-    private static bool Same((bool IsLegacy, decimal Energy, decimal Cost) before, (bool IsLegacy, decimal Energy, decimal Cost) after)
-    {
-        return before.IsLegacy == after.IsLegacy && Equal(before.Energy, after.Energy) && Equal(before.Cost, after.Cost);
-
-        // SQL Server adds decimals exactly. SQLite adds floating-point numbers, where the order matters a little.
-        static bool Equal(decimal a, decimal b) => Math.Abs(a - b) <= 0.000000001m * (1 + Math.Abs(a));
-    }
+    // SQL Server adds decimals exactly. SQLite adds floating-point numbers, where the order matters a little.
+    private static bool Same((bool IsLegacy, decimal Energy) before, (bool IsLegacy, decimal Energy) after) =>
+        before.IsLegacy == after.IsLegacy
+        && Math.Abs(before.Energy - after.Energy) <= 0.000000001m * (1 + Math.Abs(before.Energy));
 
     private static DateTime StartOfHour(DateTime time) => time.AddTicks(-(time.Ticks % TimeSpan.TicksPerHour));
 }
