@@ -4,7 +4,7 @@
 
 @code {
     /// <summary>What the switch means, for the pages that show one.</summary>
-    public const string Meaning = "A switch shows the last command sent. It does not show whether the device obeyed.";
+    public const string Meaning = "A switch shows the last state that NexusHome knows. Not every device confirms that it obeyed.";
 
     [Parameter, EditorRequired] public Device Device { get; set; } = null!;
 
