@@ -90,9 +90,9 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
         await using (await database.StartAsync())
         {
             var first = Measured(Evening, 20, 0.1111111111m);
-            (first.VoltageReading, first.CurrentReading, first.CostEstimate) = (230m, 1m, 0.01333333m);
+            (first.VoltageReading, first.CurrentReading) = (230m, 1m);
             var second = Measured(Evening.AddMinutes(20), 40, 0.2222222223m);
-            (second.VoltageReading, second.CurrentReading, second.CostEstimate) = (233m, 4m, 0.02666667m);
+            (second.VoltageReading, second.CurrentReading) = (233m, 4m);
             await database.AddAsync(Meter, [second, first]);
         }
 
@@ -103,7 +103,6 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
         using var all = new AssertionScope();
         Span(reading).Should().Be("22:00-23:00");
         reading.PowerConsumptionKilowattHours.Should().Be(0.3333333334m);
-        reading.CostEstimate.Should().Be(0.04m);
         reading.VoltageReading.Should().Be(232m, "it lasted twice as long at 233 V");
         reading.CurrentReading.Should().Be(3m);
         var history = await app.Client.GetFromJsonAsync<JsonElement>(
@@ -554,8 +553,7 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
     private static DeviceEnergyConsumption Legacy(DateTime timestamp, decimal kwh) => new()
     {
         MeasurementTimestamp = timestamp,
-        PowerConsumptionKilowattHours = kwh,
-        CostEstimate = kwh / 8
+        PowerConsumptionKilowattHours = kwh
     };
 
     /// <summary>A database that outlives the applications started on it, removed at the end of the test.</summary>
@@ -578,6 +576,8 @@ public sealed class EnergyRetentionTests(ITestOutputHelper output)
             settings["Database:Provider"] = provider;
             settings["ConnectionStrings:DefaultConnection"] = Connection;
             settings["InitialAdmin:Password"] = _adminPassword;
+            settings["EnergyPrice:PerKwh"] = "0.125";
+            settings["EnergyPrice:Currency"] = "EUR";
             if (days != null)
             {
                 settings["EnergyRetention:RawReadingDays"] = $"{days}";

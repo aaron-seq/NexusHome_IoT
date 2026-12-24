@@ -1,5 +1,7 @@
 @page "/energy"
 @inject ApiClient Api
+@inject IJSRuntime JS
+@inject Session Session
 
 <PageTitle>Energy | NexusHome</PageTitle>
 <h1 tabindex="-1">Energy</h1>
@@ -22,15 +24,16 @@
         </div>
         <div>
             <label for="to">To</label>
-            <input id="to" type="date" required @bind="_to" />
+            <input id="to" type="date" required @bind="_to"
+                   aria-invalid="@(_error is null ? null : "true")" aria-describedby="@(_error is null ? null : "to-error")" />
+            @if (_error is not null)
+            {
+                <p id="to-error" class="validation-message" role="alert">@_error</p>
+            }
         </div>
         <button type="submit">Show</button>
     }
 </form>
-@if (_error is not null)
-{
-    <p class="problem" role="alert">@_error</p>
-}
 
 <Remote @key="_request" T="Report" Load="LoadAsync" What="your energy use" Context="report">
     @if (report.Cost.DailyCosts.Count == 0)
@@ -57,16 +60,25 @@
             {
                 <Columns Title="Energy per day" When="Day" Points="report.Days" />
             }
-            <p class="note">@Show.UtcDayNote()</p>
         </section>
 
         <div>
             <section class="panel" aria-labelledby="cost">
-                <h2 id="cost">Rough cost</h2>
-                <p class="amount" data-testid="energy-cost">@report.Cost.DailyCosts.Sum(day => day.DeviceCost).ToString("N2")</p>
-                <p class="note">
-                    A rough estimate without a currency. It counts @report.Cost.AverageCostPerKwh.ToString("0.####") for each kWh, a price built into NexusHome. You cannot enter your own yet.
-                </p>
+                <h2 id="cost">Cost</h2>
+                @if (report.Cost is { Currency: { } currency, PricePerKwh: { } price })
+                {
+                    <p class="amount" data-testid="energy-cost">@Show.Money(JS, report.Total * price, currency)</p>
+                    <p class="note">At @Show.Money(JS, price, currency, exact: true) per kWh. This price counts for all days, also for those when you paid another one.</p>
+                }
+                else if (Session.IsAdministrator)
+                {
+                    <p>To see costs, set your price per kWh in <code>EnergyPrice__PerKwh</code>, such as 0.30, and its currency in <code>EnergyPrice__Currency</code>, such as EUR.</p>
+                    <p>Put both with the other settings of NexusHome, for example in <code>.env</code>, and restart it.</p>
+                }
+                else
+                {
+                    <p>No price is set. To see costs, ask the person who runs NexusHome to set one.</p>
+                }
             </section>
 
             <Meters Readings="report.Meters" />
@@ -162,7 +174,7 @@
         var devices = Api.GetDevicesAsync();
         await Task.WhenAll(cost, consumption, devices);
 
-        var byDay = cost.Result.DailyCosts.ToDictionary(day => DateOnly.FromDateTime(day.Date), day => day.DeviceConsumption);
+        var byDay = cost.Result.DailyCosts.ToDictionary(day => day.Date, day => day.DeviceConsumption);
         var days = Enumerable.Range(0, period.Days)
             .Select(period.From.AddDays)
             .Select(day => new Columns.Point(day.ToString("d MMM"), byDay.GetValueOrDefault(day)))

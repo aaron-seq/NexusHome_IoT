@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.JSInterop;
 
 namespace NexusHome.Web.Services;
 
@@ -84,6 +85,11 @@ public static class Show
     public static string Energy(decimal kilowattHours) =>
         kilowattHours < 0.1m ? $"{kilowattHours * 1000:0.##} Wh" : $"{kilowattHours:N2} kWh";
 
+    /// <summary>In the browser's language, because only the browser knows how each currency is written.</summary>
+    /// <param name="exact">With all decimals, for a price.</param>
+    public static string Money(IJSRuntime js, decimal amount, string currency, bool exact = false) =>
+        ((IJSInProcessRuntime)js).Invoke<string>("nexusHome.money", amount, currency, exact);
+
     public static string Power(decimal watts) => watts >= 1000 ? $"{watts / 1000:N2} kW" : $"{watts:0.#} W";
 
     public static string Offline(Device device) =>
@@ -98,13 +104,6 @@ public static class Show
             : age.TotalDays < 2 ? "yesterday"
             : age.TotalDays < 60 ? $"{(int)age.TotalDays} days ago"
             : $"on {utc.ToLocalTime():d MMM yyyy}";
-    }
-
-    /// <summary>When the API's day starts for this browser, or null when it starts at midnight here too.</summary>
-    public static string? UtcDayNote()
-    {
-        var start = DateTime.UtcNow.Date.ToLocalTime();
-        return start.TimeOfDay == TimeSpan.Zero ? null : $"A day runs from {start:HH:mm} to {start:HH:mm} here, not from midnight.";
     }
 
     /// <summary>A condition such as "Time >= 14:00 AND Time &lt;= 18:00" in words.</summary>

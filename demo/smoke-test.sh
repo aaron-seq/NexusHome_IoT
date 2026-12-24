@@ -70,6 +70,10 @@ before=$(readings)
 wait_for 20 "the fridge has more readings than $before" more_readings_than "$before"
 echo "Readings of the fridge: $before, then $(readings)"
 
+echo "== The energy has a cost, on days of a time zone by the name that Chrome gives it"
+api "Energy/cost?timeZone=Asia/Calcutta" | tee "$work/cost" \
+  | jq -e '.currency == "EUR" and .pricePerKwh == 0.3 and .totalCost > 0' > /dev/null || fail "$(cat "$work/cost")"
+
 echo "== A device obeys a command"
 lamp_uses() { api Device/demo-lamp | jq -e ".powerConsumption $1" > /dev/null; }
 api Device/demo-lamp/toggle -X POST | jq -r .message

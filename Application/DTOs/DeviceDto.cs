@@ -56,7 +56,7 @@ public class DeviceTelemetryRequest
     public decimal? PowerConsumption { get; set; }
     
     /// <summary>
-    /// A measured period, which records energy and cost
+    /// A measured period, which records energy
     /// </summary>
     public TelemetryInterval? Interval { get; set; }
     
@@ -152,7 +152,7 @@ public class EnergyConsumptionDto
     
     /// <summary>
     /// Stored before readings had a period, as if the power had lasted an hour. The energy
-    /// and cost are usually too high and have not been corrected.
+    /// is usually too high and has not been corrected.
     /// </summary>
     public bool IsLegacy { get; set; }
     
@@ -165,6 +165,4 @@ public class EnergyConsumptionDto
     public decimal Frequency { get; set; }
     
     public decimal PowerFactor { get; set; }
-    
-    public decimal CostEstimate { get; set; }
 }

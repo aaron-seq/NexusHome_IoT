@@ -204,7 +204,7 @@ public class SmartDevicesController : ControllerBase
     /// Submit telemetry of a device, by the same rules as <c>/api/Device/telemetry</c>
     /// </summary>
     /// <remarks>
-    /// <c>powerConsumption</c> only updates the current power; energy and cost are recorded from
+    /// <c>powerConsumption</c> only updates the current power; energy is recorded from
     /// <c>interval</c>. Processed means stored, now or by an earlier identical request. An interval
     /// that overlaps a different one of this device gets 409, and nothing is changed.
     /// </remarks>

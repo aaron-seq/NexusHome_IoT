@@ -59,6 +59,14 @@ window.nexusHome = (() => {
       } catch { /* the choice lasts until the page is closed */ }
       apply();
     },
+    money: (amount, currency, exact) => {
+      const format = new Intl.NumberFormat(navigator.language, { style: 'currency', currency, ...(exact && { maximumFractionDigits: 20 }) });
+      const text = format.format(amount);
+      // What rounds to nothing still costs something.
+      return amount > 0 && text === format.format(0)
+        ? `less than ${format.format(10 ** -format.resolvedOptions().maximumFractionDigits)}`
+        : text;
+    },
     copy: async element => {
       try {
         await navigator.clipboard.writeText(element.textContent);

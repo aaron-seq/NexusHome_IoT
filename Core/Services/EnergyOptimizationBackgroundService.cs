@@ -53,8 +53,7 @@ public class EnergyOptimizationBackgroundService : BackgroundService
 
                 var result = await optimizationService.OptimizeEnergyUsageAsync(startTime, endTime);
 
-                _logger.LogInformation("Energy optimization completed. Potential savings: {Savings:C}", 
-                    result.EstimatedCostSavings);
+                _logger.LogInformation("Energy optimization completed");
 
                 // Execute high-priority optimization strategies automatically
                 var autoExecuteStrategies = result.Strategies

@@ -56,12 +56,11 @@ public sealed class TelemetryIntervalTests
 
             readings.Should().HaveCount(reportsPerHour);
             readings.Sum(Kwh).Should().BeApproximately(1m, 0.0000001m, $"1 kW for an hour is 1 kWh in {reportsPerHour} reports");
-            readings.Sum(Cost).Should().BeApproximately(0.12m, 0.000001m);
         }
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
-    public async Task SmallReading_KeepsItsCost(string provider)
+    public async Task SmallReading_KeepsItsEnergy(string provider)
     {
         await using var app = await TestApp.StartAsync(provider);
         await app.RegisterAsync(Meter);
@@ -70,7 +69,7 @@ public sealed class TelemetryIntervalTests
         await app.SendAsync(Meter, Start, Start.AddMinutes(1), 10);
 
         var reading = (await app.ReadEnergyAsync(Meter)).Should().ContainSingle().Subject;
-        Cost(reading).Should().BeApproximately(0.00002m, 0.0000001m);
+        Kwh(reading).Should().Be(0.0001666667m);
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
@@ -337,7 +336,7 @@ public sealed class TelemetryIntervalTests
     [Theory, InlineData("Sqlite"), SqlServerData]
     public async Task DatabaseFromBeforeIntervals_KeepsItsReadingsAndStillWorks(string provider)
     {
-        await using var app = new TestApp(provider);
+        await using var app = new TestApp(provider, ("EnergyPrice:PerKwh", "0.5"), ("EnergyPrice:Currency", "EUR"));
         await CreateOldDatabaseAsync(app);
 
         await app.SignInAsync();
@@ -351,9 +350,8 @@ public sealed class TelemetryIntervalTests
             sent.StatusCode.Should().Be(HttpStatusCode.Accepted);
             // The largest values that the old columns could hold.
             readings.Select(Kwh).Should().Equal(99999999.9999m, 99999999.9999m, 1m);
-            readings.Select(Cost).Should().Equal(9999999999.99m, 9999999999.99m, 0.12m);
             readings.Select(reading => Property(reading, "isLegacy")?.GetBoolean()).Should().Equal(true, true, false);
-            Property(cost, "legacyCost")?.GetDecimal().Should().Be(19999999999.98m);
+            Property(cost, "legacyCost")?.GetDecimal().Should().Be(99999999.9999m);
             forecast.GetProperty("hasSufficientData").GetBoolean().Should().BeFalse();
         }
 
@@ -459,21 +457,21 @@ public sealed class TelemetryIntervalTests
 
     private static decimal Kwh(JsonElement reading) => reading.GetProperty("powerConsumptionKwh").GetDecimal();
 
-    private static decimal Cost(JsonElement reading) => reading.GetProperty("costEstimate").GetDecimal();
-
     private static JsonElement? Property(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) ? value : null;
 
     /// <summary>The application on its own database, removed at the end of the test.</summary>
-    private sealed class TestApp : WebApplicationFactory<Program>
+    internal sealed class TestApp : WebApplicationFactory<Program>
     {
         private readonly string _adminPassword = $"test-{Guid.NewGuid():N}";
         private readonly string _file = Path.Combine(Path.GetTempPath(), $"telemetry-{Guid.NewGuid():N}.db");
         private readonly string _connection;
+        private readonly (string Key, string Value)[] _settings;
 
-        public TestApp(string provider)
+        public TestApp(string provider, params (string Key, string Value)[] settings)
         {
             Provider = provider;
+            _settings = settings;
             _connection = provider == "SqlServer"
                 ? new SqlConnectionStringBuilder(SqlServerDataAttribute.Connection)
                 {
@@ -489,9 +487,9 @@ public sealed class TelemetryIntervalTests
         /// <summary>What the application ran on the database, with the seconds that each command may take.</summary>
         public ConcurrentQueue<(string Sql, int Timeout)> Commands { get; } = new();
 
-        public static async Task<TestApp> StartAsync(string provider)
+        public static async Task<TestApp> StartAsync(string provider, params (string Key, string Value)[] settings)
         {
-            var app = new TestApp(provider);
+            var app = new TestApp(provider, settings);
             await app.SignInAsync();
             return app;
         }
@@ -509,6 +507,11 @@ public sealed class TelemetryIntervalTests
             // Nothing listens on this port, so the tests never reach a real broker.
             builder.UseSetting("MqttBroker:Host", "127.0.0.1");
             builder.UseSetting("MqttBroker:Port", "1");
+            foreach (var (key, value) in _settings)
+            {
+                builder.UseSetting(key, value);
+            }
+
             builder.ConfigureTestServices(services =>
             {
                 services.AddInterceptor(new CommandRecorder(Commands));

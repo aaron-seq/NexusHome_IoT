@@ -224,10 +224,12 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border: 2px solid var(
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .actions > p { flex: 1 1 100%; }
 
-.filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin-block: 1rem; }
+.filters { display: flex; flex-wrap: wrap; align-items: start; gap: 0.75rem; margin-block: 1rem; }
 .filters > div { flex: 1 1 8rem; max-width: 18rem; }
 .filters > .wide { flex: 2 1 16rem; max-width: 24rem; }
 .filters label { display: block; font-size: 0.875rem; }
+/* Beside the fields, below the height of their labels */
+.filters > button { margin-block-start: 1.3125rem; }
 
 .form { display: grid; max-width: 32rem; }
 .form > label { margin-block-start: 1.75rem; font-weight: 500; }

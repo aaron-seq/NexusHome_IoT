@@ -1,6 +1,10 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using NexusHome.IoT.Infrastructure.Configuration;
 using NexusHome.IoT.Infrastructure.Data;
 using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Core.Domain;
@@ -21,12 +25,18 @@ public class EnergyController : ControllerBase
     private const long MinimumCoveredTicks = TimeSpan.TicksPerDay;
     private const decimal MinimumCoverage = 0.75m;
 
+    // Room for a leap year in which the clocks change.
+    private static readonly TimeSpan MaxCostPeriod = TimeSpan.FromDays(367);
+
     private readonly SmartHomeDbContext _context;
+    private readonly EnergyPriceSettings _price;
     private readonly ILogger<EnergyController> _logger;
 
-    public EnergyController(SmartHomeDbContext context, ILogger<EnergyController> logger)
+    public EnergyController(
+        SmartHomeDbContext context, IOptions<EnergyPriceSettings> price, ILogger<EnergyController> logger)
     {
         _context = context;
+        _price = price.Value;
         _logger = logger;
     }
 
@@ -129,78 +139,91 @@ public class EnergyController : ControllerBase
     }
 
     /// <summary>
-    /// Get cost analysis for energy consumption
+    /// Get the total cost of a period, and the energy and cost of each day
     /// </summary>
+    /// <remarks>
+    /// Costs are the energy times the price that is set now, whenever the energy was used. Without a price,
+    /// <c>currency</c>, <c>pricePerKwh</c> and all costs are missing. <c>dailyCosts</c> has a row for each day
+    /// with readings, and a reading counts on the day when it starts. A day runs from midnight to midnight in
+    /// <c>timeZone</c>, so it has 23 or 25 hours when the clocks change.
+    /// </remarks>
     /// <param name="from">Start date (optional, defaults to 30 days ago)</param>
-    /// <param name="to">End date, exclusive: a reading that starts then is left out (optional, defaults to now)</param>
-    /// <returns>Cost analysis with breakdown and suggestions</returns>
-    /// <response code="200">Returns cost analysis</response>
+    /// <param name="to">End date, exclusive: a reading that starts then is left out (optional, defaults to now). At most 367 days after the start</param>
+    /// <param name="timeZone">IANA name of the time zone of the days, such as Asia/Kolkata (optional, defaults to UTC)</param>
+    /// <returns>Total cost, and energy and cost of each day</returns>
+    /// <response code="200">Returns the costs</response>
+    /// <response code="400">Unknown time zone, or a period that is too long</response>
     [HttpGet("cost")]
     [ProducesResponseType(typeof(EnergyCostAnalysisDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<EnergyCostAnalysisDto>> GetCostAnalysis(
         [FromQuery] DateTime? from = null,
-        [FromQuery] DateTime? to = null)
+        [FromQuery] DateTime? to = null,
+        [FromQuery] string? timeZone = null)
     {
+        var startDate = from ?? DateTime.UtcNow.AddDays(-30);
+        var endDate = to ?? DateTime.UtcNow;
+        if (endDate - startDate > MaxCostPeriod)
+        {
+            ModelState.AddModelError(nameof(from), $"The period can be at most {MaxCostPeriod.Days} days long.");
+            return ValidationProblem(ModelState);
+        }
+
+        // An empty value arrives as null, like a missing one.
+        if (!TryFindTimeZone(timeZone ?? (Request.Query.ContainsKey(nameof(timeZone)) ? "" : "UTC"), out var zone))
+        {
+            ModelState.AddModelError(nameof(timeZone), "The time zone must be an IANA name such as Asia/Kolkata.");
+            return ValidationProblem(ModelState);
+        }
+
         try
         {
-            var startDate = from ?? DateTime.UtcNow.AddDays(-30);
-            var endDate = to ?? DateTime.UtcNow;
-            var costPerKwh = 0.12m; // Default rate
-
-            // One row per day leaves the database, however many readings there are.
-            // CostEstimate is a [NotMapped] alias of CalculatedCostAmount.
-            var dailyCosts = await _context.EnergyConsumptions
+            // At most 96 rows for each day, meters and legacy readings apart, leave the database, however many
+            // readings there are. Every zone is now a multiple of 15 minutes from UTC, so a quarter of an hour is
+            // never part of two local days. The device type must be in the key: EF would read all readings again
+            // for each group if a sum used it.
+            var quarters = await _context.EnergyConsumptions
                 .Where(e => e.MeasurementTimestamp >= startDate && e.MeasurementTimestamp < endDate)
-                .Select(e => new
+                .GroupBy(e => new
                 {
                     e.MeasurementTimestamp.Date,
-                    e.PowerConsumptionKilowattHours,
-                    e.CalculatedCostAmount,
+                    e.MeasurementTimestamp.Hour,
+                    Quarter = e.MeasurementTimestamp.Minute / 15,
                     IsLegacy = e.IntervalEnd == null,
                     IsMeter = e.SmartHomeDevice.DeviceType == DeviceCategory.ElectricityMeterDevice
                 })
-                .GroupBy(e => e.Date)
-                .OrderBy(g => g.Key)
-                .Select(g => new DailyCostBreakdown
+                .Select(g => new
                 {
-                    Date = DateTime.SpecifyKind(g.Key, DateTimeKind.Utc),
-                    Consumption = g.Sum(e => e.PowerConsumptionKilowattHours),
-                    Cost = g.Sum(e => e.CalculatedCostAmount),
-                    LegacyCost = g.Where(e => e.IsLegacy).Sum(e => e.CalculatedCostAmount),
-                    MeterConsumption = g.Where(e => e.IsMeter).Sum(e => e.PowerConsumptionKilowattHours),
-                    MeterCost = g.Where(e => e.IsMeter).Sum(e => e.CalculatedCostAmount)
+                    g.Key.Date,
+                    g.Key.Hour,
+                    g.Key.Quarter,
+                    g.Key.IsLegacy,
+                    g.Key.IsMeter,
+                    Consumption = g.Sum(e => e.PowerConsumptionKilowattHours)
                 })
                 .ToListAsync(HttpContext.RequestAborted);
 
-            var totalCost = dailyCosts.Sum(d => d.Cost);
-            var totalConsumption = dailyCosts.Sum(d => d.Consumption);
-            var avgCostPerKwh = totalConsumption != 0 ? totalCost / totalConsumption : costPerKwh;
-
-            // Generate optimization suggestions
-            var suggestions = new List<CostOptimizationSuggestion>
-            {
-                new CostOptimizationSuggestion
-                {
-                    Title = "Shift High-Power Usage",
-                    Description = "Move energy-intensive tasks to off-peak hours (11 PM - 6 AM) to reduce costs",
-                    EstimatedSavings = totalCost * 0.15m
-                },
-                new CostOptimizationSuggestion
-                {
-                    Title = "Optimize Thermostat Settings",
-                    Description = "Adjust thermostat by 2°C to reduce heating/cooling costs",
-                    EstimatedSavings = totalCost * 0.10m
-                }
-            };
-
             var analysis = new EnergyCostAnalysisDto
             {
-                TotalCost = totalCost,
-                LegacyCost = dailyCosts.Sum(d => d.LegacyCost),
-                AverageCostPerKwh = avgCostPerKwh,
-                DailyCosts = dailyCosts,
-                Period = new DatePeriod { From = startDate, To = endDate },
-                Suggestions = suggestions
+                Currency = _price.PerKwh == null ? null : _price.Currency!.ToUpperInvariant(),
+                PricePerKwh = _price.PerKwh,
+                TotalCost = quarters.Sum(q => q.Consumption) * _price.PerKwh,
+                LegacyCost = quarters.Where(q => q.IsLegacy).Sum(q => q.Consumption) * _price.PerKwh,
+                DailyCosts = quarters
+                    .GroupBy(q => DateOnly.FromDateTime(
+                        TimeZoneInfo.ConvertTimeFromUtc(q.Date.AddMinutes(q.Hour * 60 + q.Quarter * 15), zone)))
+                    .OrderBy(day => day.Key)
+                    .Select(day => new DailyCostBreakdown
+                    {
+                        Date = day.Key,
+                        Consumption = day.Sum(q => q.Consumption),
+                        Cost = day.Sum(q => q.Consumption) * _price.PerKwh,
+                        LegacyCost = day.Where(q => q.IsLegacy).Sum(q => q.Consumption) * _price.PerKwh,
+                        MeterConsumption = day.Where(q => q.IsMeter).Sum(q => q.Consumption),
+                        MeterCost = day.Where(q => q.IsMeter).Sum(q => q.Consumption) * _price.PerKwh
+                    })
+                    .ToList(),
+                Period = new DatePeriod { From = startDate, To = endDate }
             };
 
             _logger.LogInformation("Retrieved cost analysis for period {From} to {To}", startDate, endDate);
@@ -319,6 +342,29 @@ public class EnergyController : ControllerBase
             _logger.LogError(ex, "Error generating energy forecast");
             return StatusCode(500, new { error = "Failed to generate forecast" });
         }
+    }
+
+    /// <summary>
+    /// Finds a time zone by its IANA name or an alias of it. On Linux .NET reads the file of that name, so
+    /// every name from a request must go through here.
+    /// </summary>
+    private static bool TryFindTimeZone(string name, [NotNullWhen(true)] out TimeZoneInfo? zone)
+    {
+        zone = null;
+        if (name.Length > 64 || !Regex.IsMatch(name, @"\A[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}\z"))
+        {
+            return false;
+        }
+
+        // Chrome still uses old names such as Asia/Calcutta, and Ubuntu keeps those in a package of their own.
+        // Without it, a zone that Windows counts as the same one takes its place.
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(name, out zone) && TimeZoneInfo.TryConvertIanaIdToWindowsId(name, out var windowsId))
+        {
+            zone = TimeZoneInfo.GetSystemTimeZones()
+                .FirstOrDefault(other => TimeZoneInfo.TryConvertIanaIdToWindowsId(other.Id, out var otherId) && otherId == windowsId);
+        }
+
+        return zone != null;
     }
 
     /// <summary>

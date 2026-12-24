@@ -20,6 +20,7 @@ The API reads [appsettings.json](appsettings.json), environment-specific overrid
 | `MqttBroker__Host`, `Port`, `Username`, `Password`, `UseTls` | Prefix each key with `MqttBroker__`; match the broker's authentication and transport. With `UseTls`, the computer or container that runs the API must trust the broker's certificate, which is not checked for revocation; TLS brokers usually listen on 8883. |
 | `DeviceConfiguration__MaxOfflineTimeMinutes` | Whole minutes, at least 1 (default 5). A device is online while its last report is at most this old, including one stamped slightly in the future; until its first report it is offline. Use at least twice the interval at which your devices report. Read at startup, and then applies to existing devices too. In Development, simulated readings keep the demo devices online; a device that you register follows its own reports. |
 | `EnergyRetention__RawReadingDays`, `DryRun` | Prefix each key with `EnergyRetention__`. After how many days, 7 to 3650, readings are [combined into hourly ones](#keeping-the-history-small) and the originals deleted for good. Empty, the default, keeps every reading. `DryRun` is `true` until you set it to `false`: the API then only logs what it would delete. |
+| `EnergyPrice__PerKwh`, `Currency` | Prefix each key with `EnergyPrice__`. What you pay for a kilowatt-hour, 0 to 1000 with a decimal point, such as `0.30`, and its currency as an ISO 4217 code, such as `EUR` or `INR`. Set both or neither; the API does not start with only one or with another value. Without them there are [no costs](#costs-and-days). |
 | `Cors__AllowedOrigins` | Other origins whose pages may call the API from a browser; comma-separated values or indexed configuration entries. In Development the default is `localhost` on ports 5000, 5001 and 5179, otherwise none. The [web client](#web-client) that the API serves needs no entry. See [CorsOrigins](Infrastructure/Configuration/CorsOrigins.cs). |
 | `EnergyOptimization__EnableAutomaticOptimization`, `OptimizationIntervalMinutes` | Prefix each key with `EnergyOptimization__`. `false` stops the scheduled optimization worker, including its database queries. The interval is 1 to 1440 minutes, 5 by default; the API does not start with another value. `EnergyManagement__OptimizationIntervalMinutes`, which earlier versions read, is no longer used. The strategies are placeholders, so the worker changes nothing yet. |
 
@@ -105,7 +106,7 @@ Review what they generate. SQLite cannot alter or drop a column or a foreign key
 
 ## Energy readings
 
-Energy and cost are recorded from measured intervals, not from the number of reports. Send them to `POST /api/Device/telemetry`:
+Energy is recorded from measured intervals, not from the number of reports. Send them to `POST /api/Device/telemetry`:
 
 ```json
 {
@@ -116,10 +117,10 @@ Energy and cost are recorded from measured intervals, not from the number of rep
 ```
 
 - `powerConsumption` is the power in watts right now. It is optional, updates the device, and records no energy.
-- `interval` is optional and records `averageWatts` / 1000 × hours, here 0.25 kWh, at a flat 0.12 per kWh.
+- `interval` is optional and records `averageWatts` / 1000 × hours, here 0.25 kWh.
 - Power is 0 to 100,000 W. `voltage`, `current`, `frequency` and `powerFactor` are optional and limited to what their columns hold. An interval is at most 24 hours long, ends at most 5 minutes in the future, and its times end in `Z` or a UTC offset. Anything else gets `400`.
 - Sending the same interval again gets `202` and counts once. An interval that overlaps a different one of the same device gets `409` and changes nothing. Gaps and late intervals are fine.
-- Reports count an interval on the day (UTC) when it starts, and leave out one that starts exactly at `to`. The forecast spreads it over the hours it covers.
+- Reports count an interval on the day when it starts, and leave out one that starts exactly at `to`. The forecast spreads it over the hours it covers.
 - `averageConsumption` and `peakConsumption` are kWh per measured hour of a device, whatever the length of its intervals. They are missing when the period has no intervals.
 
 Readings stored before this contract have no interval and are called legacy. Each was counted as a full hour, so a device that reported every minute shows about 60 times its real use. Their values are kept and never recalculated, because their real length is unknown. Reports still include them and show their share as `legacyConsumption` and `legacyCost`, device history marks them `isLegacy`, and the average, the peak and the forecast leave them out.
@@ -127,6 +128,16 @@ Readings stored before this contract have no interval and are called legacy. Eac
 Going back to a migration before `AddEnergyIntervals` removes the end of every interval and rounds energy and cost to fewer digits. Measured readings then look like legacy ones, and migrating forward again does not undo this, so make a backup first.
 
 In Development, the demo devices get a simulated reading every minute, so your own intervals for them can get `409`. Devices that you register are not simulated.
+
+### Costs and days
+
+`GET /api/Energy/cost` returns the total cost of a period, and in `dailyCosts` the energy and cost of each day with readings.
+
+- Costs are the stored energy times the price in `EnergyPrice__PerKwh` that is set now, so the first price you set covers the whole history. A new price also changes the costs of earlier periods. Restart the API after a change. Without a price, the report has the energy but no costs.
+- Days run from midnight to midnight in the time zone that you name in `timeZone`, such as `Asia/Kolkata`, or UTC. A day when the clocks change has 23 or 25 hours. An unknown or empty name gets `400`. Old names such as `Asia/Calcutta`, which Chrome still uses, work too.
+- `from` and `to` are moments. For whole local days, give them the offset of that zone, with `+` written as `%2B`: `from=2026-03-01T00:00%2B05:30`. The period can be at most 367 days long.
+
+Earlier versions stored a cost with each reading. It stays in the database but is not used. New readings have none, so if you go back to an earlier version, it shows a cost of 0 for them.
 
 ### Keeping the history small
 
@@ -138,7 +149,7 @@ A meter that reports every minute adds about half a million readings a year. The
 
 What changes for readings older than that many days:
 
-- Measured intervals of a device that follow each other without a gap inside one hour (UTC) become one interval with their total energy and cost. Voltage, current, frequency and power factor become averages. Legacy readings of one hour are added up too, and stay legacy.
+- Measured intervals of a device that follow each other without a gap inside one hour (UTC) become one interval with their total energy. Voltage, current, frequency and power factor become averages. Legacy readings of one hour are added up too, and stay legacy.
 - Intervals that run into the next hour, and gaps, stay as they are. A device that leaves a gap between all its intervals therefore keeps every reading. To avoid that, start each interval at the end of the one before.
 - Totals, cost, averages, peak hours and the forecast stay the same for periods that start and end at a full hour UTC. In another period, a combined reading counts at its start. That includes local days where the time zone is not a whole number of hours from UTC, as in India: up to half an hour of use moves to the day before or after.
 - The use within an hour, and which minute drew the most, are gone.

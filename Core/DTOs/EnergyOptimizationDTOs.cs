@@ -9,7 +9,6 @@ public class OptimizationResult
     public decimal CurrentConsumption { get; set; }
     public List<OptimizationStrategy> Strategies { get; set; } = new();
     public decimal TotalPotentialSavings { get; set; }
-    public decimal EstimatedCostSavings { get; set; }
     public decimal ComfortScore { get; set; }
     public decimal EnvironmentalImpact { get; set; }
     public List<string> RecommendedActions { get; set; } = new();

@@ -88,6 +88,8 @@ services:
       Security__UseHttpsRedirection: "false"
       # The shortest there is, so that nobody has to wait long for the offline alert.
       DeviceConfiguration__MaxOfflineTimeMinutes: 1
+      EnergyPrice__PerKwh: "0.30"
+      EnergyPrice__Currency: EUR
     volumes:
       - secrets:/secrets:ro
       - data:/app/data

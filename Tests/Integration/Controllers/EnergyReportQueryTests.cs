@@ -13,8 +13,10 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NexusHome.IoT.Controllers;
 using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Infrastructure.Configuration;
 using NexusHome.IoT.Infrastructure.Data;
 using Xunit;
 using Xunit.Abstractions;
@@ -37,31 +39,29 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
         await using var database = await TestDatabase.CreateAsync(provider);
         var day = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
         await database.AddAsync(
-            Reading(database.Heater, day.AddDays(2).AddHours(9), 0.5m, 0.06m),
+            Reading(database.Heater, day.AddDays(2).AddHours(9), 0.5m),
             // Midnight belongs to the day that starts.
-            Reading(database.Lamp, day.AddDays(1), 0.2m, 0.02m),
-            Reading(database.Lamp, day.AddDays(1).AddTicks(-1), 0.1m, 0.01m),
-            Reading(database.Heater, day.AddHours(5), 1.2345m, 0.15m),
-            // Stored without a cost, as simulated readings are outside Development.
-            Reading(database.Heater, day.AddHours(6), 1m, 0m),
-            Reading(database.Lamp, day.AddTicks(-1), 50m, 6m),
-            Reading(database.Lamp, day.AddDays(3).AddTicks(1), 50m, 6m));
+            Reading(database.Lamp, day.AddDays(1), 0.2m),
+            Reading(database.Lamp, day.AddDays(1).AddTicks(-1), 0.1m),
+            Reading(database.Heater, day.AddHours(5), 1.2345m),
+            Reading(database.Heater, day.AddHours(6), 1m),
+            Reading(database.Lamp, day.AddTicks(-1), 50m),
+            Reading(database.Lamp, day.AddDays(3).AddTicks(1), 50m));
 
         var report = Json(await database.Controller().GetCostAnalysis(day, day.AddDays(3)));
 
         using var all = new AssertionScope();
         report["dailyCosts"]!.AsArray()
-            .Select(d => ((DateTime)d!["date"]!, (decimal)d["consumption"]!, (decimal)d["cost"]!))
+            .Select(d => (d!["date"]!.GetValue<string>(), (decimal)d["consumption"]!, (decimal)d["cost"]!))
             .Should().Equal(
-                (day, 2.3345m, 0.16m),
-                (day.AddDays(1), 0.2m, 0.02m),
-                (day.AddDays(2), 0.5m, 0.06m));
-        ((decimal)report["totalCost"]!).Should().Be(0.24m);
-        ((decimal)report["averageCostPerKwh"]!).Should().Be(0.24m / 3.0345m);
+                ("2026-03-01", 2.3345m, 0.28014m),
+                ("2026-03-02", 0.2m, 0.024m),
+                ("2026-03-03", 0.5m, 0.06m));
+        ((decimal)report["totalCost"]!).Should().Be(0.36414m);
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
-    public async Task CostReport_WithoutReadings_KeepsTheDefaultRate(string provider)
+    public async Task CostReport_WithoutReadings_CostsNothing(string provider)
     {
         await using var database = await TestDatabase.CreateAsync(provider);
 
@@ -70,17 +70,17 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
         using var all = new AssertionScope();
         report["dailyCosts"]!.AsArray().Should().BeEmpty();
         ((decimal)report["totalCost"]!).Should().Be(0m);
-        ((decimal)report["averageCostPerKwh"]!).Should().Be(0.12m);
+        ((decimal)report["pricePerKwh"]!).Should().Be(0.12m);
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
-    public async Task CostReport_Over100kReadings_ReadsOneRowPerDay(string provider)
+    public async Task CostReport_Over100kReadings_ReadsAtMostOneRowPerQuarterHour(string provider)
     {
         const int days = 30;
         await using var database = await TestDatabase.CreateAsync(provider);
         var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
         await database.AddAsync(Enumerable.Range(0, 1000)
-            .Select(i => Reading(database.Heater, start.AddMinutes(i * 43), 0.5m, 0.06m))
+            .Select(i => Reading(database.Heater, start.AddMinutes(i * 43), 0.5m))
             .ToArray());
         await database.RepeatReadingsAsync(100);
         (await database.Context.EnergyConsumptions.CountAsync()).Should().Be(100_000);
@@ -90,7 +90,7 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
 
         var allocated = GC.GetTotalAllocatedBytes(precise: true);
         var elapsed = Stopwatch.StartNew();
-        var result = await database.Controller().GetCostAnalysis(start, start.AddDays(days));
+        var result = await database.Controller().GetCostAnalysis(start, start.AddDays(days), "Asia/Kolkata");
         elapsed.Stop();
         allocated = GC.GetTotalAllocatedBytes(precise: true) - allocated;
 
@@ -99,9 +99,11 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
             $"{database.Reads.Sum()} row reads, {allocated / 1024:N0} KiB allocated, {elapsed.ElapsedMilliseconds} ms");
         var report = Json(result);
         ((decimal)report["totalCost"]!).Should().BeApproximately(6000m, 0.000001m);
-        report["dailyCosts"]!.AsArray().Should().HaveCount(days);
+        // The first and the last day in India are only part of the period.
+        report["dailyCosts"]!.AsArray().Should().HaveCount(days + 1);
         // The last read finds the end of the result.
-        database.Reads.Sum().Should().BeLessThanOrEqualTo(days + 1);
+        database.Reads.Sum().Should().BeLessThanOrEqualTo(days * 96 + 1);
+        elapsed.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10), "each reading is read once, not once for each group");
     }
 
     [Theory, InlineData("Sqlite"), SqlServerData]
@@ -288,9 +290,9 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
         await using var database = await TestDatabase.CreateAsync(provider);
         var day = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
         await database.AddAsync(
-            Reading(database.Heater, day, 60m, 7.2m),
-            Measured(database.Heater, day.AddHours(1), 60, 1m, 0.12m),
-            Measured(database.Heater, day.AddDays(1), 60, 2m, 0.24m));
+            Reading(database.Heater, day, 60m),
+            Measured(database.Heater, day.AddHours(1), 60, 1m),
+            Measured(database.Heater, day.AddDays(1), 60, 2m));
 
         var cost = Json(await database.Controller().GetCostAnalysis(day, day.AddDays(2)));
         var consumption = Json(await database.Controller().GetConsumption(day, day.AddDays(2)));
@@ -315,8 +317,8 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
         await database.AddAsync(Enumerable.Range(0, 48)
             .SelectMany(hour => new[]
             {
-                Measured(database.Heater, start.AddHours(hour), 60, 1m, 0.12m),
-                Measured(meter.Id, start.AddHours(hour), 60, 5m, 0.6m)
+                Measured(database.Heater, start.AddHours(hour), 60, 1m),
+                Measured(meter.Id, start.AddHours(hour), 60, 5m)
             })
             .ToArray());
 
@@ -345,7 +347,7 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
             var day = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
             // Two days of 1 kW.
             await database.AddAsync(Enumerable.Range(0, 2 * 1440 / minutes)
-                .Select(i => Measured(database.Heater, day.AddMinutes(i * minutes), minutes, minutes / 60m, 0.12m * minutes / 60))
+                .Select(i => Measured(database.Heater, day.AddMinutes(i * minutes), minutes, minutes / 60m))
                 .ToArray());
 
             var consumption = Json(await database.Controller().GetConsumption(day, day.AddDays(1)));
@@ -460,20 +462,19 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
     }
 
     /// <summary>A reading that knows how many minutes it covers.</summary>
-    private static DeviceEnergyConsumption Measured(int deviceId, DateTime start, int minutes, decimal kwh, decimal cost = 0m)
+    private static DeviceEnergyConsumption Measured(int deviceId, DateTime start, int minutes, decimal kwh)
     {
-        var reading = Reading(deviceId, start, kwh, cost);
+        var reading = Reading(deviceId, start, kwh);
         reading.IntervalEnd = start.AddMinutes(minutes);
         return reading;
     }
 
     /// <summary>A reading as stored before readings had a period.</summary>
-    private static DeviceEnergyConsumption Reading(int deviceId, DateTime timestamp, decimal kwh, decimal cost = 0m) => new()
+    private static DeviceEnergyConsumption Reading(int deviceId, DateTime timestamp, decimal kwh) => new()
     {
         SmartHomeDeviceId = deviceId,
         MeasurementTimestamp = timestamp,
-        PowerConsumptionKilowattHours = kwh,
-        CostEstimate = cost
+        PowerConsumptionKilowattHours = kwh
     };
 
     /// <summary>The start of this UTC hour, waiting if the next one is about to begin.</summary>
@@ -585,7 +586,7 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
             int[] devices = [Lamp, Heater, .. others.Select(device => device.Id)];
             // Binary fractions add up to the same total in any order.
             await AddAsync(Enumerable.Range(0, 60)
-                .SelectMany(minute => devices.Select(device => Measured(device, start.AddMinutes(minute), 1, 0.5m, 0.25m)))
+                .SelectMany(minute => devices.Select(device => Measured(device, start.AddMinutes(minute), 1, 0.5m)))
                 .ToArray());
             await CopyFirstHourAsync(firstHour: 1, hours: 300);
         }
@@ -702,7 +703,8 @@ public sealed class EnergyReportQueryTests(ITestOutputHelper output)
         public EnergyController Controller()
         {
             Context.ChangeTracker.Clear();
-            return new EnergyController(Context, NullLogger<EnergyController>.Instance)
+            var price = Options.Create(new EnergyPriceSettings { PerKwh = 0.12m, Currency = "EUR" });
+            return new EnergyController(Context, price, NullLogger<EnergyController>.Instance)
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };

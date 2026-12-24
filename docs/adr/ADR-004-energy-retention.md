@@ -18,7 +18,7 @@ Every measured interval is a row that stays forever. A meter that reports each m
 
 Legacy readings have no measured time. Those of one device and hour are added up apart from the measured ones and stay legacy.
 
-It is off until the owner sets `EnergyRetention__RawReadingDays`, and then only reports until `EnergyRetention__DryRun` is `false`, so that there is a moment to make a backup. One device and day is one transaction, or one hour if that day has more than 5,000 readings to combine. It takes the same lock on the device as a new reading, compares the energy and cost in the database before and after, and commits only if they are equal. A pause after each lets waiting requests through, because SQLite has one writer at a time.
+It is off until the owner sets `EnergyRetention__RawReadingDays`, and then only reports until `EnergyRetention__DryRun` is `false`, so that there is a moment to make a backup. One device and day is one transaction, or one hour if that day has more than 5,000 readings to combine. It takes the same lock on the device as a new reading, compares the energy in the database before and after, and commits only if they are equal. A pause after each lets waiting requests through, because SQLite has one writer at a time.
 
 ## Alternatives
 - **A table of hourly totals**: every report would have to add up two tables, and a repeated or late interval would need a record of what each total contains, or a date before which nothing is accepted.

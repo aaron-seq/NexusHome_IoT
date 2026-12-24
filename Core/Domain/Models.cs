@@ -247,6 +247,10 @@ public class DeviceEnergyConsumption : BaseEntity
     [Column(TypeName = "decimal(8,2)")]
     public decimal FrequencyReading { get; set; }
     
+    /// <summary>
+    /// Only earlier versions used it: reports multiply the energy by the price that is set now.
+    /// The column stays, because removing one copies the whole table on SQLite.
+    /// </summary>
     [Column(TypeName = "decimal(18,8)")]
     public decimal CalculatedCostAmount { get; set; }
     
@@ -275,13 +279,6 @@ public class DeviceEnergyConsumption : BaseEntity
     public virtual SmartHomeDevice SmartHomeDevice { get; set; } = null!;
 
     // Backward-compatible alias properties
-    [NotMapped]
-    public decimal CostEstimate 
-    { 
-        get => CalculatedCostAmount; 
-        set => CalculatedCostAmount = value; 
-    }
-
     [NotMapped]
     public SmartHomeDevice Device 
     { 

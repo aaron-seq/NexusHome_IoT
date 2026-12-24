@@ -13,7 +13,7 @@ namespace NexusHome.IoT.Tests.Unit.Services;
 public sealed class DeviceDataCollectionServiceTests
 {
     [Fact]
-    public async Task SimulatedReading_HasACost()
+    public async Task SimulatedReading_HasTheEnergyOfItsMinute()
     {
         var databaseName = $"DataCollection_{Guid.NewGuid()}";
         await using var provider = new ServiceCollection()
@@ -37,10 +37,8 @@ public sealed class DeviceDataCollectionServiceTests
         var reading = await FirstReadingAsync(context);
         await service.StopAsync(CancellationToken.None);
 
-        reading.PowerConsumptionKilowattHours.Should().BePositive();
         // One minute at 1500 W, give or take the random half watt.
         reading.PowerConsumptionKilowattHours.Should().BeApproximately(1.5m / 60, 0.0001m);
-        reading.CostEstimate.Should().Be(reading.PowerConsumptionKilowattHours * 0.12m);
     }
 
     [Fact]
