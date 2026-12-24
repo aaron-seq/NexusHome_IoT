@@ -9,18 +9,22 @@ public interface ISmartDeviceManager
     Task<PagedResponse<SmartHomeDevice>> GetDevicesAsync(DeviceCategory? category, int pageNumber, int pageSize);
     Task<SmartHomeDevice?> GetDeviceByIdAsync(int deviceId);
     Task<SmartHomeDevice?> GetDeviceByIdAsync(string deviceId);
-    /// <summary>Stores a new device, or brings back the deleted one with this identifier and its history.</summary>
+    Task<bool> IsDeletedAsync(string deviceId);
+    /// <summary>
+    /// Stores a new device, or brings back the deleted one with this identifier, its history and any
+    /// configuration or metadata that <paramref name="device"/> does not have.
+    /// </summary>
     Task<SmartHomeDevice> AddDeviceAsync(SmartHomeDevice device);
-    Task<SmartHomeDevice> UpdateDeviceAsync(SmartHomeDevice device);
+    Task<SmartHomeDevice> UpdateDeviceAsync(int deviceId, DeviceUpdateRequestDto update, decimal maximumPowerRating);
     Task<bool> DeleteDeviceAsync(int deviceId);
     
     // Additional methods based on usage or implementation
     /// <returns>
-    /// Whether the device was told to be on. Null when the device is unknown or the command could
-    /// not be sent; nothing changes then.
+    /// Whether the device was told to be on. Null when the device is unknown or the MQTT broker did
+    /// not confirm the command; nothing is stored then.
     /// </returns>
     Task<bool?> ToggleDeviceAsync(int deviceId);
-    /// <returns>False when the command could not be sent. True says nothing about what the device did.</returns>
+    /// <returns>False when the MQTT broker did not confirm the command. True says nothing about what the device did.</returns>
     Task<bool> SendCommandAsync(string deviceId, Guid executionId, DeviceCommandRequestDto command);
     Task ProcessTelemetryDataAsync(int deviceId, object telemetryData);
     /// <returns>
