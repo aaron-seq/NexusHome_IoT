@@ -4,49 +4,10 @@ using System.Threading.Tasks;
 namespace NexusHome.IoT.Core.Services.Interfaces;
 
 /// <summary>
-/// Provides multi-channel notification dispatch capabilities for system alerts and user communications
-/// Supports email, SMS, push notifications, and real-time web notifications
+/// Sends real-time notifications to connected web clients
 /// </summary>
 public interface INotificationDispatcher
 {
-    /// <summary>
-    /// Sends email notification to specified recipient with template rendering support
-    /// </summary>
-    /// <param name="recipientEmailAddress">Destination email address</param>
-    /// <param name="emailSubjectLine">Email subject line</param>
-    /// <param name="emailBodyContent">HTML or plain text email body</param>
-    /// <param name="notificationPriority">Priority level affecting delivery urgency</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>True if email queued successfully, false otherwise</returns>
-    Task<bool> SendEmailNotificationAsync(string recipientEmailAddress, string emailSubjectLine, 
-                                        string emailBodyContent, NotificationPriority notificationPriority = NotificationPriority.Normal,
-                                        CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Sends SMS text message notification to specified phone number
-    /// </summary>
-    /// <param name="recipientPhoneNumber">Destination phone number in E.164 format</param>
-    /// <param name="messageContent">SMS message text (max 160 characters recommended)</param>
-    /// <param name="notificationPriority">Priority level affecting delivery urgency</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>True if SMS queued successfully, false otherwise</returns>
-    Task<bool> SendSmsNotificationAsync(string recipientPhoneNumber, string messageContent,
-                                       NotificationPriority notificationPriority = NotificationPriority.Normal,
-                                       CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Sends push notification to mobile app or web browser
-    /// </summary>
-    /// <param name="userIdentifier">Target user unique identifier</param>
-    /// <param name="notificationTitle">Push notification title</param>
-    /// <param name="notificationBody">Push notification body text</param>
-    /// <param name="additionalData">Optional key-value pairs for app-specific data</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>True if push notification queued successfully, false otherwise</returns>
-    Task<bool> SendPushNotificationAsync(string userIdentifier, string notificationTitle, string notificationBody,
-                                        Dictionary<string, string>? additionalData = null,
-                                        CancellationToken cancellationToken = default);
-
     /// <summary>
     /// Broadcasts real-time notification to all connected web clients via SignalR
     /// </summary>
@@ -59,28 +20,14 @@ public interface INotificationDispatcher
                                           CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Sends device-specific alert notification using user preferences for delivery channels
-    /// </summary>
-    /// <param name="deviceIdentifier">Device that generated the alert</param>
-    /// <param name="alertType">Classification of device alert</param>
-    /// <param name="alertMessage">Human-readable alert description</param>
-    /// <param name="alertSeverityLevel">Severity level determining notification urgency</param>
-    /// <param name="affectedUserIds">Users to notify about this device alert</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    Task SendDeviceAlertNotificationAsync(string deviceIdentifier, string alertType, string alertMessage,
-                                        AlertSeverity alertSeverityLevel, IEnumerable<int> affectedUserIds,
-                                        CancellationToken cancellationToken = default);
-
-    /// <summary>
     /// Sends energy consumption threshold alert with consumption data
     /// </summary>
     /// <param name="currentPowerUsageWatts">Current power consumption in watts</param>
     /// <param name="thresholdWatts">Configured threshold that was exceeded</param>
     /// <param name="estimatedMonthlyCost">Projected monthly cost based on current usage</param>
-    /// <param name="affectedUserIds">Users to notify about energy usage</param>
     /// <param name="cancellationToken">Cancellation token</param>
     Task SendEnergyThresholdAlertAsync(decimal currentPowerUsageWatts, decimal thresholdWatts,
-                                     decimal estimatedMonthlyCost, IEnumerable<int> affectedUserIds,
+                                     decimal estimatedMonthlyCost,
                                      CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -91,11 +38,10 @@ public interface INotificationDispatcher
     /// <param name="scheduledMaintenanceDate">When maintenance is scheduled</param>
     /// <param name="estimatedDurationHours">Expected maintenance duration</param>
     /// <param name="technicianContactInfo">Contact information for assigned technician</param>
-    /// <param name="affectedUserIds">Users to notify about maintenance</param>
     /// <param name="cancellationToken">Cancellation token</param>
     Task SendMaintenanceReminderAsync(string deviceIdentifier, string maintenanceType,
                                      DateTime scheduledMaintenanceDate, int estimatedDurationHours,
-                                     string? technicianContactInfo, IEnumerable<int> affectedUserIds,
+                                     string? technicianContactInfo,
                                      CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -107,32 +53,6 @@ public interface INotificationDispatcher
     /// <returns>Notification delivery statistics grouped by channel and status</returns>
     Task<NotificationStatistics> GetNotificationStatisticsAsync(DateTime startDateRange, DateTime endDateRange,
                                                                CancellationToken cancellationToken = default);
-}
-
-/// <summary>
-/// Represents notification priority levels affecting delivery urgency and user interruption
-/// </summary>
-public enum NotificationPriority
-{
-    /// <summary>
-    /// Low priority - delivered when convenient, no user interruption
-    /// </summary>
-    Low = 0,
-
-    /// <summary>
-    /// Normal priority - standard delivery timing
-    /// </summary>
-    Normal = 1,
-
-    /// <summary>
-    /// High priority - faster delivery, may interrupt user activities
-    /// </summary>
-    High = 2,
-
-    /// <summary>
-    /// Critical priority - immediate delivery, override user do-not-disturb settings
-    /// </summary>
-    Critical = 3
 }
 
 /// <summary>

@@ -79,6 +79,17 @@ builder.Services.Configure<JwtAuthenticationSettings>(builder.Configuration.GetS
 builder.Services.Configure<MqttBrokerSettings>(builder.Configuration.GetSection("MqttBroker"));
 builder.Services.Configure<WeatherApiSettings>(builder.Configuration.GetSection("WeatherApi"));
 
+const string MaxOfflineTimePath = "DeviceConfiguration:MaxOfflineTimeMinutes";
+var maxOfflineMinutes = builder.Configuration.GetValue(MaxOfflineTimePath, 5);
+if (maxOfflineMinutes < 1)
+{
+    throw new InvalidOperationException($"{MaxOfflineTimePath} must be at least 1 minute.");
+}
+
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(services => new DeviceConnectivity(
+    services.GetRequiredService<TimeProvider>(), TimeSpan.FromMinutes(maxOfflineMinutes)));
+
 // ---------------------------------------------------------------------------
 // Database
 //
@@ -121,7 +132,6 @@ builder.Services.AddDbContext<SmartHomeDbContext>(options =>
 var jwtSettings = builder.Configuration.GetSection("JwtAuthentication").Get<JwtAuthenticationSettings>()
     ?? new JwtAuthenticationSettings();
 
-builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -310,6 +320,7 @@ builder.Services.AddScoped<IPredictiveMaintenanceService, PredictiveMaintenanceS
 builder.Services.AddScoped<IEnergyOptimizationService, EnergyOptimizationService>();
 builder.Services.AddScoped<IMatterService, MatterService>();
 builder.Services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
+builder.Services.AddScoped<DeviceAlerts>();
 
 // The ML-backed anomaly detection stack is a separate contract from
 // Core.Services.IPredictiveMaintenanceService and is resolved by the
@@ -338,6 +349,7 @@ builder.Services.AddScoped<BleSimulationService>();
 
 builder.Services.AddHostedService<DeviceDataCollectionService>();
 builder.Services.AddHostedService<EnergyMonitoringBackgroundService>();
+builder.Services.AddHostedService<OfflineAlertService>();
 builder.Services.AddHostedService<MaintenanceSchedulingService>();
 builder.Services.AddHostedService<AutomationRuleProcessorService>();
 builder.Services.AddHostedService<EnergyOptimizationBackgroundService>();
