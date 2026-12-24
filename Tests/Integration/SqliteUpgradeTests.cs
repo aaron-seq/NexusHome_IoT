@@ -128,7 +128,7 @@ public sealed class SqliteUpgradeTests : IDisposable
 
     // With one table more, every query still works, so a write would succeed.
     [Theory]
-    [InlineData("CREATE TABLE Notes (Id INTEGER PRIMARY KEY);")]
+    [InlineData("CREATE TABLE Notes (Id INTEGER PRIMARY KEY); INSERT INTO Notes VALUES (1);")]
     [InlineData("DROP TABLE WeatherData;")]
     public async Task FileWithAnotherSchema_IsLeftAlone(string change)
     {
