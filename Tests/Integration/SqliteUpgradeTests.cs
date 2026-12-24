@@ -154,6 +154,26 @@ public sealed class SqliteUpgradeTests : IDisposable
             .Which.Should().NotContain("SmartDevices", "only the differences help to find the cause");
     }
 
+    // EF Core writes this row before it migrates and removes it afterwards. A process that is killed
+    // in between leaves it, and EF Core itself would wait for it forever.
+    [Fact]
+    public async Task LockOfAKilledUpgrade_DoesNotStopTheNextStart()
+    {
+        CreateFile("""
+            CREATE TABLE "__EFMigrationsLock" ("Id" INTEGER NOT NULL CONSTRAINT "PK___EFMigrationsLock" PRIMARY KEY, "Timestamp" TEXT NOT NULL);
+            INSERT INTO "__EFMigrationsLock" VALUES (1, '2026-12-24 09:30:00+00:00');
+            """);
+
+        // The start blocks its thread, so only another one can give up on it.
+        var status = await Task.Run(async () =>
+        {
+            await using var app = Start(WithoutBackgroundServices);
+            return await StatusAsync(app, "/health/ready");
+        }).WaitAsync(TimeSpan.FromSeconds(60));
+
+        status.Should().Be(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task FailedUpgrade_LeavesTheFileUsable()
     {
