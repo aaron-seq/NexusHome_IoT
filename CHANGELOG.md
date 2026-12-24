@@ -7,11 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Before you upgrade
+- Back up the database. SQL Server and SQLite databases are upgraded at the first start; a SQLite file is copied first. See [database provisioning](SETUP.md#database-provisioning)
+- Everyone signs in again. Accounts with the role User can no longer add, edit or delete devices, or change rules
+- Devices that send only their current power stop adding energy to reports until they send measured intervals. See [energy readings](SETUP.md#energy-readings)
+- Devices that were switched off through `/api/Device` in earlier versions look deleted, because both used one field. Register them again to get them back with their history
+- `GET /api/v1/SmartDevices` returns an object with `items`, not an array. Both `toggle` routes send `on` or `off` instead of `toggle`
+- An older Compose network may need one `docker compose down` before the start. The volumes stay
+
 ### Added
+- The API serves a new web client with sign-in, devices, energy, rules, alerts and an account page. It shows only stored data, on phones and computers, in light and dark ([#42](https://github.com/aaron-seq/NexusHome_IoT/issues/42))
+- An alert when a device stops reporting, at `/api/v1/Alerts` and live on `/hubs/notifications` ([#94](https://github.com/aaron-seq/NexusHome_IoT/issues/94))
+- Administrators can add, disable and enable household accounts and change their role, at `/api/v1/Accounts` ([#96](https://github.com/aaron-seq/NexusHome_IoT/issues/96))
+- Refresh tokens, sign-out, and limits on sign-in attempts for each address and account ([#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37))
+- `POST /api/v1/Auth/change-password` ([#69](https://github.com/aaron-seq/NexusHome_IoT/issues/69))
+- `/api/v1/SmartDevices` has pages, a category filter, `POST …/commands` and `POST …/telemetry`. Deleting a device that is online needs `forceDelete=true` ([#35](https://github.com/aaron-seq/NexusHome_IoT/issues/35))
+- Telemetry can carry a measured interval, and energy reports read by an index on time ([#44](https://github.com/aaron-seq/NexusHome_IoT/issues/44), [#46](https://github.com/aaron-seq/NexusHome_IoT/issues/46))
+- SQLite databases are upgraded at the start, after a copy is made. `/health/ready` answers `503` while migrations are missing ([#40](https://github.com/aaron-seq/NexusHome_IoT/issues/40))
 - Dev container, and a workflow that runs the README quickstart on Linux and Windows and starts the Compose stack in Production
 - Issue forms, a pull request template and release note categories
 
 ### Fixed
+- Energy and cost come from measured intervals. Each report counted as a full hour, so a device that reported every minute showed 60 times its use ([#44](https://github.com/aaron-seq/NexusHome_IoT/issues/44))
+- Turning a device off no longer hides it, and `/api/Device` no longer lists deleted devices ([#93](https://github.com/aaron-seq/NexusHome_IoT/issues/93))
+- Switching a device answers `503` and stores nothing unless the MQTT broker confirms within 5 seconds ([#35](https://github.com/aaron-seq/NexusHome_IoT/issues/35), [#93](https://github.com/aaron-seq/NexusHome_IoT/issues/93))
+- Devices show as offline when their last report is older than `DeviceConfiguration__MaxOfflineTimeMinutes`, 5 minutes by default. They stayed online forever ([#49](https://github.com/aaron-seq/NexusHome_IoT/issues/49))
+- The energy optimization worker follows `EnergyOptimization__OptimizationIntervalMinutes` and `EnableAutomaticOptimization`; it ignored both ([#48](https://github.com/aaron-seq/NexusHome_IoT/issues/48))
+- Simulated energy readings are written only in Development, and only for the demo devices ([#67](https://github.com/aaron-seq/NexusHome_IoT/issues/67))
+- Energy reports leave out a reading that starts exactly at the end of the period, and small costs are no longer stored as 0 ([#44](https://github.com/aaron-seq/NexusHome_IoT/issues/44))
+- Times in responses end in `Z`. Electrical values too large for their columns get `400`
+- A device that is deleted during a request gives `409` instead of `500`
 - The web client opens its dashboard. It stopped with an error on every page, because two pages used the address `/`
 - Registering a device returns `201` with a working `Location` header instead of `500` after saving the row ([#53](https://github.com/aaron-seq/NexusHome_IoT/issues/53))
 - Without an MQTT broker, `POST /api/v1/SmartDevices` succeeds and its `toggle` route returns `503`; both returned `500` ([#54](https://github.com/aaron-seq/NexusHome_IoT/issues/54))
@@ -26,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An error while saving a new device returns `500` unless the identifier is taken. It was reported as a `409` duplicate
 
 ### Security
+- Signing out, a new password, a new role or disabling an account counts from the next request ([#37](https://github.com/aaron-seq/NexusHome_IoT/issues/37), [#96](https://github.com/aaron-seq/NexusHome_IoT/issues/96))
+- Access tokens last 15 minutes outside Development. They lasted a day
+- Request limits count for each client address. `ForwardedHeaders__TrustedProxies` names the proxies whose headers are used
+- Outside Development, the web server no longer logs a line for every request
 - Every endpoint except login, the health probes and Swagger (Development only) requires a signed-in user. The device and prediction routes under `/api/v1/SmartDevices` and `/api/Prediction`, and the `/hubs/deviceStatus` hub, accepted anonymous requests
 - Development without a signing key uses a random one per start instead of a constant from the source code
 - JWT signing keys that this repository has published as defaults or examples are refused. A deployment that uses one must set a new key; existing tokens stop working
@@ -34,12 +63,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Compose MQTT broker needs a login, and the production overlay no longer publishes its ports. Set `MqttBroker__Username` and a private `MqttBroker__Password` in `.env` before upgrading, or the stack will not start. Existing devices need a login to reconnect; see [MQTT logins](SETUP.md#mqtt-logins)
 
 ### Changed
+- `PUT /api/v1/SmartDevices/{id}` replaces description and maximum power too, so leaving them out clears them. It ignores fields that it does not replace
+- `averageConsumption` and `peakConsumption` are kWh per measured hour, and missing without measured intervals
+- The forecast averages the energy of well-measured devices by UTC hour. It says `hasSufficientData: false` when there is too little history, and `confidenceLevel`, `lowerBound` and `upperBound` are gone ([#47](https://github.com/aaron-seq/NexusHome_IoT/issues/47))
+- `GET /api/Energy/cost` adds up readings in the database ([#45](https://github.com/aaron-seq/NexusHome_IoT/issues/45))
 - The API, tests and web client run on .NET 10 LTS (10.0.16), supported until 14 November 2028. Support for .NET 8 ended on 10 November 2026. Building needs the .NET 10 SDK, which `global.json` selects. Container images are based on Ubuntu instead of Debian. The database schema is unchanged; see [Upgrading and going back](SETUP.md#upgrading-and-going-back) ([#41](https://github.com/aaron-seq/NexusHome_IoT/issues/41))
 - The README states which features are real, simulated or placeholders ([#56](https://github.com/aaron-seq/NexusHome_IoT/issues/56))
 - Prediction responses include `"method": "heuristic"`
 - `SECURITY.md` and `.env.example` list only controls and settings that exist
 
 ### Removed
+- The ML.NET package and a second prediction service that nothing used ([#36](https://github.com/aaron-seq/NexusHome_IoT/issues/36))
+- Email, SMS and push methods that reported success and sent nothing ([#94](https://github.com/aaron-seq/NexusHome_IoT/issues/94))
+- Log file settings that did nothing. The API logs to the console ([#97](https://github.com/aaron-seq/NexusHome_IoT/issues/97))
+- `NexusHome.WebApp`, `NexusHome.DeviceSimulator`, the Render, Railway and Vercel templates, and other code that nothing used ([#38](https://github.com/aaron-seq/NexusHome_IoT/issues/38), [#39](https://github.com/aaron-seq/NexusHome_IoT/issues/39), [#43](https://github.com/aaron-seq/NexusHome_IoT/issues/43))
 - Settings that no code read: `SecuritySettings`, `Notifications`, `HealthChecks`, `Performance`, `Features`, `PredictiveMaintenance` and `ConnectionStrings:InfluxDB`
 
 ### Corrections (2026-12-22)
