@@ -13,6 +13,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Xunit;
 using Xunit.Abstractions;
@@ -281,6 +282,50 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
         databaseDevice!.DeviceFriendlyName.Should().Be(updateRequest.FriendlyName);
 
         _testOutputHelper.WriteLine($"Successfully updated device: {updatedDevice.FriendlyName}");
+    }
+
+    // Clients read a device, change a field and send everything back.
+    [Theory]
+    [InlineData("maximumPowerRating")]
+    [InlineData("maximumPowerRatingWatts")]
+    [Trait("Category", "Integration")]
+    [Trait("Component", "SmartDevicesController")]
+    public async Task UpdateDevice_WithEitherPowerNameChangedInWhatWasRead_StoresTheChange(string field)
+    {
+        var uri = $"/api/v1/smartdevices/{(await SeedSingleTestDevice()).UniqueDeviceIdentifier}";
+        var device = (await _httpClient.GetFromJsonAsync<JsonObject>(uri))!;
+        device[field] = 75;
+
+        var response = await _httpClient.PutAsJsonAsync(uri, device);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var updated = await _httpClient.GetFromJsonAsync<JsonElement>(uri);
+        updated.GetProperty("maximumPowerRating").GetDecimal().Should().Be(75);
+        updated.GetProperty("maximumPowerRatingWatts").GetDecimal().Should().Be(75);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("Component", "SmartDevicesController")]
+    public async Task UpdateDevice_StoredAboveThePowerRange_IsRefusedOnlyIfThePowerChanges()
+    {
+        var stored = await SeedSingleTestDevice();
+        stored.MaximumPowerRating = 250_000;
+        await _databaseContext.SaveChangesAsync();
+        var uri = $"/api/v1/smartdevices/{stored.UniqueDeviceIdentifier}";
+        var device = (await _httpClient.GetFromJsonAsync<JsonObject>(uri))!;
+
+        device["deviceFriendlyName"] = "Renamed";
+        var renamed = await _httpClient.PutAsJsonAsync(uri, device);
+        device["maximumPowerRating"] = 300_000;
+        var stillOutOfRange = await _httpClient.PutAsJsonAsync(uri, device);
+
+        renamed.StatusCode.Should().Be(HttpStatusCode.OK);
+        stillOutOfRange.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await stillOutOfRange.Content.ReadAsStringAsync()).Should().Contain("MaximumPowerRating");
+        var after = await _httpClient.GetFromJsonAsync<JsonElement>(uri);
+        after.GetProperty("deviceFriendlyName").GetString().Should().Be("Renamed");
+        after.GetProperty("maximumPowerRating").GetDecimal().Should().Be(250_000);
     }
 
     [Fact]

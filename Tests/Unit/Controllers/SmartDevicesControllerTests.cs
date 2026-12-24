@@ -39,12 +39,9 @@ public class SmartDevicesControllerTests : IDisposable
         _controller = CreateController(_context);
     }
 
-    private static SmartDevicesController CreateController(SmartHomeDbContext context)
+    private static SmartDevicesController CreateController(SmartHomeDbContext context, Mock<IMqttClientService>? mqtt = null)
     {
-        var mqtt = new Mock<IMqttClientService>();
-        mqtt.Setup(client => client.PublishAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+        mqtt ??= new Mock<IMqttClientService>();
         var manager = new SmartDeviceManager(
             context,
             NullLogger<SmartDeviceManager>.Instance,
@@ -209,6 +206,37 @@ public class SmartDevicesControllerTests : IDisposable
         await register.Should().ThrowAsync<DbUpdateException>();
     }
 
+    // MQTT topics are case-sensitive, so the device only knows the stored spelling.
+    [Fact]
+    public async Task IdentifierInAnotherCase_StillMeansTheStoredSpelling()
+    {
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        using var context = new CaseInsensitiveContext(
+            new DbContextOptionsBuilder<SmartHomeDbContext>().UseSqlite(connection).Options);
+        context.Database.EnsureCreated();
+        var online = Device("Hallway-Lamp", "Online");
+        online.IsCurrentlyOnline = true;
+        var deleted = Device("Kitchen-Lamp", "Deleted");
+        deleted.IsActive = false;
+        context.SmartDevices.AddRange(online, deleted);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+        var mqtt = new Mock<IMqttClientService>();
+        var controller = CreateController(context, mqtt);
+
+        var command = await controller.SendCommandAsync("hallway-lamp", new DeviceCommandRequestDto { CommandType = "power_on" });
+        var restored = await controller.RegisterDeviceAsync(Device("kitchen-lamp", "Restored"));
+
+        command.Should().BeOfType<AcceptedResult>();
+        restored.Result.Should().BeOfType<CreatedAtActionResult>();
+        using var all = new AssertionScope();
+        mqtt.Invocations.Select(call => call.Arguments[0]).Should().Equal(
+            "nexushome/commands/Hallway-Lamp", "nexushome/devices/Kitchen-Lamp/status");
+        (await context.SmartDevices.AsNoTracking().Select(d => d.UniqueDeviceIdentifier).ToListAsync())
+            .Should().BeEquivalentTo("Hallway-Lamp", "Kitchen-Lamp");
+    }
+
     [Fact]
     public async Task UpdateDeviceAsync_DatabaseError_IsLeftToTheErrorHandler()
     {
@@ -266,6 +294,16 @@ public class SmartDevicesControllerTests : IDisposable
         _context.SmartDevices.Add(device);
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
+    }
+
+    // Like SQL Server.
+    private sealed class CaseInsensitiveContext(DbContextOptions<SmartHomeDbContext> options) : SmartHomeDbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+            modelBuilder.Entity<SmartHomeDevice>().Property(d => d.UniqueDeviceIdentifier).UseCollation("NOCASE");
+        }
     }
 
     private sealed class BeforeSaving(Func<Task> action) : SaveChangesInterceptor
