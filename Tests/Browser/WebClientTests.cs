@@ -354,6 +354,7 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         // Both demo rules, one after the other.
         await Expect(_page.GetByText("Evening Lights On")).ToBeVisibleAsync();
         await Expect(_page.GetByText("Motion Detected Security")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Does not run")).Not.ToHaveCountAsync(0);
         await Expect(_page.GetByRole(AriaRole.Main).GetByRole(AriaRole.Button)).ToHaveCountAsync(0);
         await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(0);
         await ScreenshotAsync("rules-user");
@@ -664,18 +665,34 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     [Fact]
     public async Task Rules_CanBeCreatedChangedAndDeleted()
     {
-        var name = $"Bedtime {Guid.NewGuid():N}"[..20];
-        await SignInAsync("/automation");
-        await Expect(_page.GetByText("Rules are saved, but NexusHome does not run them yet")).ToBeVisibleAsync();
+        var name = $"Laundry {Guid.NewGuid():N}"[..20];
+        var deviceId = $"washer-{Guid.NewGuid():N}";
+        await SignInAsync("/devices/new");
+        await FillDeviceAsync("Washing machine", deviceId);
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
+        await Expect(Heading("Washing machine")).ToBeVisibleAsync();
+        await GoToAsync("Rules");
 
         await _page.GetByRole(AriaRole.Button, new() { Name = "Add a rule" }).ClickAsync();
+        var save = _page.GetByRole(AriaRole.Button, new() { Name = "Save rule" });
+        await save.ClickAsync();
+        foreach (var missing in new[] { "Enter a name", "Choose a device.", "Enter how many watts", "Enter how many minutes" })
+        {
+            await Expect(_page.GetByText(missing)).ToBeVisibleAsync();
+        }
+
         await _page.GetByLabel("Name", new() { Exact = true }).FillAsync(name);
-        await _page.GetByLabel("When").FillAsync("Time == 22:30");
-        await _page.GetByLabel("Do this").FillAsync("TurnOff Lights");
-        await _page.GetByRole(AriaRole.Button, new() { Name = "Save rule" }).ClickAsync();
+        await _page.GetByLabel("Device", new() { Exact = true }).SelectOptionAsync(LampId);
+        await _page.GetByLabel("Watts").FillAsync("5");
+        await _page.GetByLabel("For this many minutes").FillAsync("10");
+        await save.ClickAsync();
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("The rule was not saved. smart-light-01 is a demo device");
+        await _page.GetByLabel("Device", new() { Exact = true }).SelectOptionAsync(deviceId);
+        await save.ClickAsync();
 
         var rule = _page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = name });
-        await Expect(rule).ToContainTextAsync("When Time is 22:30, TurnOff Lights");
+        await Expect(rule).ToContainTextAsync("Alerts you when Washing machine uses less than 5 W for 10 minutes");
+        await Expect(rule).Not.ToContainTextAsync("Does not run");
         var ruleSwitch = rule.GetByRole(AriaRole.Switch);
         await Expect(ruleSwitch).ToHaveAttributeAsync("aria-checked", "true");
         await ruleSwitch.ClickAsync();
@@ -686,10 +703,17 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         (await RuleAsync(name))!.Value.GetProperty("isEnabled").GetBoolean().Should().BeTrue();
 
         await rule.GetByRole(AriaRole.Button, new() { Name = "Edit" }).ClickAsync();
-        await _page.GetByLabel("When").FillAsync("Time == 23:00");
-        await _page.GetByRole(AriaRole.Button, new() { Name = "Save rule" }).ClickAsync();
-        await Expect(rule).ToContainTextAsync("When Time is 23:00");
-        (await RuleAsync(name))!.Value.GetProperty("triggerCondition").GetString().Should().Be("Time == 23:00");
+        await Expect(_page.GetByLabel("Device", new() { Exact = true })).ToHaveValueAsync(deviceId);
+        await _page.GetByLabel("Alert me when it uses").SelectOptionAsync(new SelectOptionValue { Label = "more than" });
+        await _page.GetByLabel("Watts").FillAsync("2000.5");
+        await _page.GetByLabel("For this many minutes").FillAsync("1");
+        await save.ClickAsync();
+        await Expect(rule).ToContainTextAsync("Alerts you when Washing machine uses more than 2000.5 W for 1 minute");
+        var trigger = (await RuleAsync(name))!.Value.GetProperty("trigger");
+        trigger.GetProperty("deviceId").GetString().Should().Be(deviceId);
+        trigger.GetProperty("comparison").GetString().Should().Be("above");
+        trigger.GetProperty("watts").GetDecimal().Should().Be(2000.5m);
+        trigger.GetProperty("minutes").GetInt32().Should().Be(1);
         await ScreenshotAsync("rules-desktop-light");
 
         await rule.GetByRole(AriaRole.Button, new() { Name = "Delete" }).ClickAsync();
@@ -697,6 +721,22 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await Expect(rule.GetByRole(AriaRole.Button, new() { Name = "Delete" })).ToBeFocusedAsync();
         await rule.GetByRole(AriaRole.Button, new() { Name = "Delete" }).ClickAsync();
         await rule.GetByRole(AriaRole.Button, new() { Name = "Delete rule" }).ClickAsync();
+        await Expect(rule).ToHaveCountAsync(0);
+        (await RuleAsync(name)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task OldTextRule_DoesNotRunAndCanBeDeleted()
+    {
+        const string name = "Energy Saving Mode";
+        await SignInAsync("/automation");
+
+        var rule = _page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = name });
+        await Expect(rule).ToContainTextAsync("Does not run");
+        await Expect(rule.GetByRole(AriaRole.Switch)).ToHaveCountAsync(0);
+        await rule.GetByRole(AriaRole.Button, new() { Name = "Delete" }).ClickAsync();
+        await rule.GetByRole(AriaRole.Button, new() { Name = "Delete rule" }).ClickAsync();
+
         await Expect(rule).ToHaveCountAsync(0);
         (await RuleAsync(name)).Should().BeNull();
     }
@@ -732,6 +772,19 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await Expect(markAsSeen).ToHaveCountAsync(0);
         await _page.GetByRole(AriaRole.Link, new() { Name = Lamp }).ClickAsync();
         await Expect(Heading(Lamp)).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task AlertOfARule_SaysWhatTheRuleFound()
+    {
+        const string message = "Laundry: Kitchen Smart Light used less than 5 W for 10 minutes.";
+        await _fixture.RemoveAlertsAsync();
+        await _fixture.AddAlertAsync(Lamp, ruleMessage: message);
+
+        await SignInAsync("/alerts");
+
+        await Expect(_page.GetByText(message)).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Stopped reporting")).ToHaveCountAsync(0);
     }
 
     // The connection is the real one. Only the message is sent by the test, in the API's own words:

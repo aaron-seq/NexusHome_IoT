@@ -12,7 +12,7 @@
         <button type="button" class="main" @onclick="() => Edit(new Draft())">Add a rule</button>
     }
 </div>
-<p><strong>Rules are saved, but NexusHome does not run them yet.</strong> Use them to plan what your home should do.</p>
+<p>A rule alerts you when a device uses less or more power than you expect, for example when the washing machine is done.</p>
 <p class="done" role="status">@_done</p>
 
 @if (_draft is { } draft)
@@ -29,15 +29,30 @@
         <InputText id="name" @bind-Value="draft.Name" maxlength="100" aria-describedby="name-error" />
         <div id="name-error"><ValidationMessage For="() => draft.Name" /></div>
 
-        <label for="when">When</label>
-        <InputText id="when" @bind-Value="draft.When" aria-describedby="when-hint when-error" />
-        <p id="when-hint" class="note">For example: Time == 22:30</p>
-        <div id="when-error"><ValidationMessage For="() => draft.When" /></div>
+        <label for="device">Device</label>
+        <InputSelect id="device" @bind-Value="draft.DeviceId" aria-describedby="device-error">
+            <option value="">Choose a device</option>
+            @foreach (var device in _devices)
+            {
+                <option value="@device.DeviceId">@device.Name</option>
+            }
+        </InputSelect>
+        <div id="device-error"><ValidationMessage For="() => draft.DeviceId" /></div>
 
-        <label for="then">Do this</label>
-        <InputText id="then" @bind-Value="draft.Then" aria-describedby="then-hint then-error" />
-        <p id="then-hint" class="note">For example: TurnOff Lights</p>
-        <div id="then-error"><ValidationMessage For="() => draft.Then" /></div>
+        <label for="comparison">Alert me when it uses</label>
+        <InputSelect id="comparison" @bind-Value="draft.Comparison">
+            <option value="below">less than</option>
+            <option value="above">more than</option>
+        </InputSelect>
+
+        <label for="watts">Watts</label>
+        <InputNumber id="watts" @bind-Value="draft.Watts" ParsingErrorMessage="Enter a number." inputmode="decimal" aria-describedby="watts-error" />
+        <div id="watts-error"><ValidationMessage For="() => draft.Watts" /></div>
+
+        <label for="minutes">For this many minutes</label>
+        <InputNumber id="minutes" @bind-Value="draft.Minutes" ParsingErrorMessage="Enter a whole number." inputmode="numeric" aria-describedby="minutes-hint minutes-error" />
+        <p id="minutes-hint" class="note">You get one alert. The next one comes only after the power was back on the other side.</p>
+        <div id="minutes-error"><ValidationMessage For="() => draft.Minutes" /></div>
 
         <div class="actions">
             <button type="submit" class="main" aria-disabled="@(_busy ? "true" : null)">@(_busy ? "Saving…" : "Save rule")</button>
@@ -46,12 +61,12 @@
     </EditForm>
 }
 
-<Remote @ref="_rules" T="List<Rule>" Load="Api.GetRulesAsync" What="your rules" Context="rules">
+<Remote @ref="_rules" T="List<Rule>" Load="LoadAsync" What="your rules" Context="rules">
     @if (rules.Count == 0)
     {
         <section class="panel empty">
             <h2>No rules yet</h2>
-            <p>A rule names a condition and what should happen, such as lights off at 22:30.</p>
+            <p>@(Session.IsAdministrator ? "Choose a device, a number of watts and how long." : "An administrator of your household can add them.")</p>
         </section>
         return;
     }
@@ -62,16 +77,37 @@
             <li @key="rule.Id">
                 <div>
                     <h2>@rule.Name</h2>
-                    <p>When @Show.Condition(rule.TriggerCondition), @rule.ActionCommand</p>
+                    @if (rule.Trigger is { } trigger)
+                    {
+                        <p>
+                            Alerts you when @NameOf(trigger.DeviceId) uses @(trigger.Comparison == "below" ? "less" : "more") than
+                            @($"{trigger.Watts:0.####}") W for @(trigger.Minutes == 1 ? "1 minute" : $"{trigger.Minutes} minutes")
+                        </p>
+                    }
+                    else
+                    {
+                        <p>When @Show.Condition(rule.TriggerCondition), @rule.ActionCommand</p>
+                    }
+                    @if (!rule.IsRunnable)
+                    {
+                        <p class="trouble">Does not run. @(rule.Trigger is null ? "It is a text from an earlier version." : rule.NotRunnableReason)</p>
+                    }
+                    else if (rule.LastExecuted is { } last)
+                    {
+                        <p class="note">Last alert @Show.Ago(last)</p>
+                    }
                 </div>
-                @if (!Session.IsAdministrator)
+                @if (rule.IsRunnable && !Session.IsAdministrator)
                 {
                     <span class="figure">@(rule.IsEnabled ? "On" : "Off")</span>
                 }
-                else
+                else if (rule.IsRunnable)
                 {
                     <Switch Label="@rule.Name" On="rule.IsEnabled" Failure="@($"{rule.Name} was not changed.")"
                             Save="@(async (bool on) => { await Api.EnableRuleAsync(rule.Id, on); rule.IsEnabled = on; })" />
+                }
+                @if (Session.IsAdministrator)
+                {
                     <div class="actions">
                         @if (_deleting == rule.Id)
                         {
@@ -81,7 +117,7 @@
                         else
                         {
                             <button type="button" class="quiet" aria-label="Edit @rule.Name"
-                                    @onclick="() => Edit(new Draft { Id = rule.Id, Name = rule.Name, When = rule.TriggerCondition, Then = rule.ActionCommand })">Edit</button>
+                                    @onclick="() => Edit(Draft.Of(rule, _devices))">Edit</button>
                             <button type="button" class="quiet" id="delete-@rule.Id" aria-label="Delete @rule.Name" @onclick="() => AskToDelete(rule)">Delete</button>
                         }
                     </div>
@@ -97,6 +133,7 @@
 
 @code {
     private Remote<List<Rule>>? _rules;
+    private List<Device> _devices = [];
     private Draft? _draft;
     private int? _deleting;
     private int? _failed;
@@ -115,6 +152,19 @@
         }
     }
 
+    private async Task<List<Rule>> LoadAsync()
+    {
+        var rules = Api.GetRulesAsync();
+        var devices = Api.GetDevicesAsync();
+        await Task.WhenAll(rules, devices);
+        _devices = devices.Result;
+        // The form is not part of what Remote renders.
+        StateHasChanged();
+        return rules.Result;
+    }
+
+    private string? NameOf(string? deviceId) => deviceId is null ? "a deleted device" : _devices.Find(device => device.DeviceId == deviceId)?.Name ?? deviceId;
+
     private void Edit(Draft draft) => (_draft, _error, _done, _failed, _focus) = (draft, null, null, null, "main form input");
 
     private void AskToDelete(Rule rule) => (_deleting, _failed, _done, _focus) = (rule.Id, null, null, "#confirm-delete");
@@ -129,9 +179,8 @@
         (_busy, _error) = (true, null);
         try
         {
-            await (draft.Id is { } id
-                ? Api.ChangeRuleAsync(id, draft.Name.Trim(), draft.When.Trim(), draft.Then.Trim())
-                : Api.AddRuleAsync(draft.Name.Trim(), draft.When.Trim(), draft.Then.Trim()));
+            var trigger = new PowerTrigger(draft.DeviceId, draft.Comparison, draft.Watts, draft.Minutes);
+            await (draft.Id is { } id ? Api.ChangeRuleAsync(id, draft.Name.Trim(), trigger) : Api.AddRuleAsync(draft.Name.Trim(), trigger));
             (_draft, _done) = (null, $"{draft.Name.Trim()} saved.");
             await _rules!.ReloadAsync();
         }
@@ -165,7 +214,7 @@
         (_busy, _deleting) = (false, null);
     }
 
-    // The lengths are those of CreateAutomationRuleRequest in the API.
+    // The limits are those of CreateAutomationRuleRequest and PowerTriggerDto in the API.
     private sealed class Draft
     {
         public int? Id { get; init; }
@@ -173,10 +222,26 @@
         [Required(ErrorMessage = "Enter a name."), MinLength(3, ErrorMessage = "Use at least 3 characters.")]
         public string Name { get; set; } = "";
 
-        [Required(ErrorMessage = "Enter when the rule applies.")]
-        public string When { get; set; } = "";
+        [Required(ErrorMessage = "Choose a device.")]
+        public string DeviceId { get; set; } = "";
 
-        [Required(ErrorMessage = "Enter what should happen.")]
-        public string Then { get; set; } = "";
+        public string Comparison { get; set; } = "below";
+
+        [Required(ErrorMessage = "Enter how many watts."), Range(0d, 100_000d, ErrorMessage = "Enter a number from 0 to 100000.")]
+        public decimal? Watts { get; set; }
+
+        [Required(ErrorMessage = "Enter how many minutes."), Range(1, 1440, ErrorMessage = "Enter a number from 1 to 1440, which is a day.")]
+        public int? Minutes { get; set; }
+
+        public static Draft Of(Rule rule, List<Device> devices) => new()
+        {
+            Id = rule.Id,
+            Name = rule.Name,
+            // Not if it was deleted, so that another one must be chosen.
+            DeviceId = devices.Find(device => device.DeviceId == rule.Trigger?.DeviceId)?.DeviceId ?? "",
+            Comparison = rule.Trigger?.Comparison ?? "below",
+            Watts = rule.Trigger?.Watts,
+            Minutes = rule.Trigger?.Minutes
+        };
     }
 }

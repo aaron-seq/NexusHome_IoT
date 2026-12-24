@@ -36,11 +36,11 @@ public sealed class ApiClient(Session session)
 
     public Task<List<Rule>> GetRulesAsync() => session.SendAsync<List<Rule>>(HttpMethod.Get, "api/Automation/rules");
 
-    public Task AddRuleAsync(string name, string triggerCondition, string actionCommand) =>
-        session.SendWithoutAnswerAsync(HttpMethod.Post, "api/Automation/rules", new { name, triggerCondition, actionCommand });
+    public Task AddRuleAsync(string name, PowerTrigger trigger) =>
+        session.SendWithoutAnswerAsync(HttpMethod.Post, "api/Automation/rules", new { name, trigger });
 
-    public Task ChangeRuleAsync(int id, string name, string triggerCondition, string actionCommand) =>
-        session.SendWithoutAnswerAsync(HttpMethod.Put, $"api/Automation/rules/{id}", new { name, triggerCondition, actionCommand });
+    public Task ChangeRuleAsync(int id, string name, PowerTrigger trigger) =>
+        session.SendWithoutAnswerAsync(HttpMethod.Put, $"api/Automation/rules/{id}", new { name, trigger });
 
     public Task EnableRuleAsync(int id, bool isEnabled) =>
         session.SendWithoutAnswerAsync(HttpMethod.Put, $"api/Automation/rules/{id}", new { isEnabled });
@@ -125,9 +125,22 @@ public sealed class Rule
     public int Id { get; set; }
     public string Name { get; set; } = "";
     public bool IsEnabled { get; set; }
+    public bool IsRunnable { get; set; }
+
+    /// <summary>A sentence, if the rule is not runnable.</summary>
+    public string? NotRunnableReason { get; set; }
+
+    /// <summary>Null for a rule from an earlier version, which was free text.</summary>
+    public PowerTrigger? Trigger { get; set; }
+
     public string TriggerCondition { get; set; } = "";
     public string ActionCommand { get; set; } = "";
+    public DateTime? LastExecuted { get; set; }
 }
+
+/// <param name="DeviceId">Null if the device was deleted.</param>
+/// <param name="Comparison">"below" or "above"</param>
+public sealed record PowerTrigger(string? DeviceId, string Comparison, decimal? Watts, int? Minutes);
 
 public sealed class HouseholdAccount
 {
