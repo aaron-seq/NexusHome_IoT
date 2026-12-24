@@ -25,9 +25,25 @@ It is off until the owner sets `EnergyRetention__RawReadingDays`, and then only 
 - **Daily totals**: they lose the peak hour and the cost of a part of a day, for 24 times fewer rows than hourly ones.
 - **A time-series database**: a second database to run and back up.
 
+## Measurements
+Ten meters, one reading a minute for 30 days, on a GitHub runner. The [test](../../Tests/Integration/EnergyRetentionTests.cs) stops the API in the middle, starts it again, and sends intervals and reads reports until the pass is done. They show what combining does to this history, not how much the application can hold.
+
+| | SQLite | SQL Server |
+| --- | --- | --- |
+| Readings | 432,000 to 7,200 | 432,000 to 7,200 |
+| Whole pass, of which 200 ms pause for each device and day | 84 s | 102 s |
+| Slowest interval sent meanwhile | 179 ms | 245 ms |
+| Slowest one-day cost report meanwhile | 53 ms | 79 ms |
+| Consumption and cost report over the month | 2,643 to 59 ms | 457 to 41 ms |
+| Space used by the readings, after `VACUUM` or a rebuild | 98 to 2 MB | 112 to 2 MB |
+| Backup right after that | 93 to 2 MB | 119 to 117 MB |
+
+With a pause of 100 ms an interval once waited 3 s on SQLite: it looked again every 150 ms, each time while the next day was being combined. We did not find out when a SQL Server backup gets smaller.
+
 ## Consequences
 - Totals for periods between full UTC hours stay the same. In another period a combined interval counts at its start, as every interval does.
 - The shape of the use within an hour is gone. `PeakPowerConsumptionWatts` of the analyzer, which no endpoint returns, becomes the highest average of a combined interval instead of a single one.
+- Within an hour, reports measure time in whole seconds. If intervals start at fractions of a second, the measured time of an hour can change by less than one second.
 - SQL Server adds decimals exactly. SQLite stores floating-point numbers, so its totals can differ after the ninth digit.
 - Intervals across an hour stay as they are, at most one an hour. So does every interval of a device that leaves gaps between all of them. Combining those needs a column for the measured time, and would refuse late intervals.
 - Reports that run during a pass see each day either before or after. On SQL Server that needs `READ_COMMITTED_SNAPSHOT`, which EF Core turns on when it creates the database.
