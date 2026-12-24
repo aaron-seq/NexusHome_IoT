@@ -61,8 +61,6 @@
                 </section>
             }
 
-            <Apart Production="home.PowerOf(Show.MakesPower)" Batteries="home.PowerOf(Show.IsBattery)" Meters="home.PowerOf(Show.IsMeter)" />
-
             <section class="panel" aria-labelledby="today">
                 <h2 id="today">Energy today</h2>
                 @if (home.Today.DailyCosts.FirstOrDefault()?.DeviceConsumption is { } energy)
@@ -78,6 +76,8 @@
                     <p>No readings yet today.</p>
                 }
             </section>
+
+            <Apart Production="home.PowerOf(Show.MakesPower)" Batteries="home.PowerOf(Show.IsBattery)" Meters="home.PowerOf(Show.IsMeter)" />
         </div>
 
         @if (home.Rooms.Count > 0)
