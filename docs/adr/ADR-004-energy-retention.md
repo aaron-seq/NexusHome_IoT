@@ -31,7 +31,7 @@ Ten meters, one reading a minute for 30 days, on a GitHub runner. The [test](../
 | | SQLite | SQL Server |
 | --- | --- | --- |
 | Readings | 432,000 to 7,200 | 432,000 to 7,200 |
-| Whole pass, of which 200 ms pause for each device and day | 84 s | 102 s |
+| Pass after the restart, for the remaining 98%, with 200 ms pause for each device and day | 84 s | 102 s |
 | Slowest interval sent meanwhile | 179 ms | 245 ms |
 | Slowest one-day cost report meanwhile | 53 ms | 79 ms |
 | Consumption and cost report over the month | 2,643 to 59 ms | 457 to 41 ms |
