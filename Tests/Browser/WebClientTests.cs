@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -16,6 +17,9 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
 {
     private const string Lamp = "Kitchen Smart Light";
     private const string LampId = "smart-light-01";
+    private const string Meter = "Main Power Monitor";
+    private const string MeterId = "energy-monitor-01";
+    private const string SensorId = "motion-sensor-01";
     private readonly WebClientFixture _fixture;
     private readonly ConcurrentQueue<string> _blocked = new();
     private IBrowserContext _context = null!;
@@ -80,7 +84,7 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     {
         await SignInAsync("/devices");
         await Expect(Heading("Devices")).ToBeVisibleAsync();
-        await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(await DeviceCountAsync());
+        await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(await SwitchCountAsync());
 
         await _page.ReloadAsync();
 
@@ -287,17 +291,23 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
             var devices = await client.GetFromJsonAsync<JsonElement[]>("/api/Device");
             var today = DateTime.UtcNow.Date;
             var cost = await client.GetFromJsonAsync<JsonElement>($"/api/Energy/cost?from={today:yyyy-MM-dd}T00:00:00Z");
-            var online = devices!.Where(d => d.GetProperty("isOnline").GetBoolean()).ToList();
-            var watts = online.Sum(d => d.GetProperty("powerConsumption").GetDecimal());
+            var online = devices!.Where(d => d.GetProperty("isOnline").GetBoolean()).ToLookup(d => d.GetProperty("deviceId").GetString() == MeterId);
+            var watts = online[false].Sum(d => d.GetProperty("powerConsumption").GetDecimal());
+            var meterWatts = online[true].Single().GetProperty("powerConsumption").GetDecimal();
 
             await Expect(_page.GetByTestId("power-now")).ToHaveTextAsync($"{watts / 1000m:0.00} kW", new() { Timeout = 3000 });
-            var energy = cost.GetProperty("dailyCosts")[0].GetProperty("consumption").GetDecimal();
+            await Expect(_page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = Meter }))
+                .ToContainTextAsync(meterWatts >= 1000 ? $"{meterWatts / 1000:0.00} kW" : $"{meterWatts:0.#} W", new() { Timeout = 3000 });
+            var costToday = cost.GetProperty("dailyCosts")[0];
+            var energy = costToday.GetProperty("consumption").GetDecimal() - costToday.GetProperty("meterConsumption").GetDecimal();
             await Expect(_page.GetByTestId("energy-today"))
                 .ToHaveTextAsync(energy < 0.1m ? $"{energy * 1000:0.##} Wh" : $"{energy:0.00} kWh", new() { Timeout = 3000 });
         });
 
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Kitchen" })).ToBeVisibleAsync();
-        await Expect(_page.GetByText("Totals include Main Power Monitor")).ToBeVisibleAsync();
+        await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Electrical Panel" })).ToHaveCountAsync(0);
+        await Expect(_page.GetByText("switches are on. Your devices use")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Costs roughly")).ToBeVisibleAsync();
         await ScreenshotAsync("home-desktop-light");
     }
 
@@ -305,6 +315,13 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     public async Task Devices_CanBeFoundSwitchedAndOpened()
     {
         await SignInAsync("/devices");
+
+        var meter = _page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = Meter });
+        await Expect(meter).ToContainTextAsync("W");
+        await Expect(meter.GetByRole(AriaRole.Switch)).ToHaveCountAsync(0);
+        await _page.GetByLabel("State", new() { Exact = true }).SelectOptionAsync("On");
+        await Expect(meter).ToHaveCountAsync(0);
+        await _page.GetByLabel("State", new() { Exact = true }).SelectOptionAsync("");
 
         await _page.GetByLabel("Search").FillAsync("kitchen");
         await Expect(_page.GetByRole(AriaRole.Switch)).ToHaveCountAsync(1);
@@ -349,7 +366,8 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         try
         {
             await PressAsync(lampSwitch, expected: true);
-            await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync($"The command for {Lamp} could not be sent.");
+            await Expect(_page.GetByRole(AriaRole.Alert)).ToHaveTextAsync(
+                $"The command for {Lamp} could not be sent. NexusHome has no working connection to your devices right now. Try again in a minute.");
         }
         finally
         {
@@ -415,9 +433,9 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await lampSwitch.PressAsync("Space");
         await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "false");
         await Expect(lampSwitch).ToBeDisabledAsync();
-        answer.SetResult(new() { Status = 503, ContentType = "application/json", Body = """{ "error": "No MQTT broker is connected" }""" });
+        answer.SetResult(new() { Status = 503, ContentType = "application/json", Body = """{ "error": "The connection is down" }""" });
 
-        await Expect(_page.GetByRole(AriaRole.Alert)).ToHaveTextAsync($"The command for {Lamp} could not be sent. No MQTT broker is connected.");
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToHaveTextAsync($"The command for {Lamp} could not be sent. The connection is down.");
         await Expect(lampSwitch).ToHaveAttributeAsync("aria-checked", "true");
         await Expect(lampSwitch).ToBeEnabledAsync();
         await Expect(lampSwitch).ToBeFocusedAsync();
@@ -447,7 +465,7 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
 
         await Expect(Heading("Hall lamp")).ToBeVisibleAsync();
         await Expect(_page.GetByText("Has not reported yet")).ToBeVisibleAsync();
-        await Expect(_page.GetByText("No readings in the last 24 hours")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Waiting for the first report")).ToBeVisibleAsync();
 
         await GoToAsync("Home");
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Hall lamp" }).First).ToBeVisibleAsync();
@@ -464,6 +482,43 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     }
 
     [Fact]
+    public async Task NewDevice_IsConnectedWithTheExampleOnItsPage()
+    {
+        var id = $"attic-lamp-{Guid.NewGuid():N}";
+        await _context.GrantPermissionsAsync(["clipboard-read", "clipboard-write"]);
+        var connecting = ConnectionToAsync("deviceStatus");
+        await SignInAsync("/devices/new");
+        await FillDeviceAsync("Attic lamp", id);
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
+
+        await Expect(_page.GetByText("Waiting for the first report")).ToBeVisibleAsync();
+        await Expect(_page.GetByText($"{_fixture.Address}/api/Device/telemetry", new() { Exact = true })).ToBeVisibleAsync();
+        (await CopyAsync("the topic")).Should().Be($"nexushome/devices/{id}/telemetry");
+        (await CopyAsync("the message")).Should().Be("""{"powerConsumption": 40}""");
+        await ScreenshotAsync("device-waiting-desktop-light");
+
+        using var client = await _fixture.SignedInHttpClientAsync();
+        var example = (await CopyAsync("the example")).Replace("TOKEN", client.DefaultRequestHeaders.Authorization!.Parameter);
+        using (var shell = Process.Start("bash", ["-c", $"{example} --silent --fail"]))
+        {
+            await shell.WaitForExitAsync();
+            shell.ExitCode.Should().Be(0, "the example must work as it is, with a token");
+        }
+
+        (await connecting).Send($$"""{"type":1,"target":"ReceiveStatusUpdate","arguments":["{{id}}","online"]}""" + "\u001e");
+        await Expect(_page.GetByText("40 W", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Waiting for the first report")).ToHaveCountAsync(0);
+
+        async Task<string> CopyAsync(string what)
+        {
+            var button = _page.GetByRole(AriaRole.Button, new() { Name = $"Copy {what}", Exact = true });
+            await button.ClickAsync();
+            await Expect(_page.Locator(".copy").Filter(new() { Has = button }).GetByRole(AriaRole.Status)).ToHaveTextAsync("Copied");
+            return await _page.EvaluateAsync<string>("() => navigator.clipboard.readText()");
+        }
+    }
+
+    [Fact]
     public async Task Energy_ShowsTotalsForTheChosenDays()
     {
         await SignInAsync("/energy");
@@ -473,13 +528,15 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByLabel("To", new() { Exact = true }).FillAsync("2024-12-31");
         await _page.GetByRole(AriaRole.Button, new() { Name = "Show", Exact = true }).ClickAsync();
 
-        // Seven demo days: 24 h * (150 + 12 + 50 + 1200 W) + 4 devices * 138 Wh = 34.44 kWh a day.
-        await Expect(_page.GetByTestId("energy-total")).ToHaveTextAsync("241.08 kWh");
-        await Expect(_page.GetByTestId("energy-cost")).ToHaveTextAsync("28.93");
+        // Seven demo days: 24 h * (150 + 12 + 50 W) + 3 devices * 138 Wh = 5.502 kWh a day, and the meter 24 h * 1200 W + 138 Wh.
+        await Expect(_page.GetByTestId("energy-total")).ToHaveTextAsync("38.51 kWh");
+        await Expect(_page.GetByTestId("energy-cost")).ToHaveTextAsync("4.62");
+        await Expect(_page.GetByText("A rough estimate without a currency")).ToBeVisibleAsync();
         await Expect(_page.GetByRole(AriaRole.Img, new() { Name = "Energy per day" })).ToBeVisibleAsync();
         await _page.GetByText("Show as a table").ClickAsync();
         await Expect(_page.GetByRole(AriaRole.Table).GetByRole(AriaRole.Row)).ToHaveCountAsync(8);
-        await Expect(_page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = "Main Power Monitor" })).ToContainTextAsync("84%");
+        await Expect(_page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = "Living Room Thermostat" })).ToContainTextAsync("68%");
+        await Expect(_page.GetByRole(AriaRole.Listitem).Filter(new() { HasText = Meter })).ToHaveTextAsync($"{Meter}202.57 kWh");
         await ScreenshotAsync("energy-desktop-light");
 
         await _page.RouteAsync("**/api/Energy/forecast*", route => route.FulfillAsync(new()
@@ -541,12 +598,14 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     public async Task Alerts_CanBeReadAndMarkedAsSeen()
     {
         await _fixture.RemoveAlertsAsync();
-        await _fixture.AddAlertAsync(Lamp, "The lamp went quiet.");
+        var raised = DateTime.UtcNow;
+        var text = StoppedReporting(raised);
+        await _fixture.AddAlertAsync(Lamp, raised);
         await SignInAsync("/");
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Alerts 1 open", Exact = true })).ToBeVisibleAsync();
 
         await GoToAsync("Alerts");
-        await Expect(_page.GetByText("The lamp went quiet.")).ToBeVisibleAsync();
+        await Expect(_page.GetByText(text)).ToBeVisibleAsync();
         await Expect(_page.GetByText("Warning, raised just now")).ToBeVisibleAsync();
         await ScreenshotAsync("alerts-desktop-light");
         var markAsSeen = _page.GetByRole(AriaRole.Button, new() { Name = $"Mark as seen: {Lamp}" });
@@ -554,7 +613,7 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.RouteAsync("**/acknowledge", route => route.FulfillAsync(new() { Status = 500 }), new() { Times = 1 });
         await markAsSeen.ClickAsync();
         await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("was not marked as seen");
-        await Expect(_page.GetByText("The lamp went quiet.")).ToBeVisibleAsync();
+        await Expect(_page.GetByText(text)).ToBeVisibleAsync();
 
         await markAsSeen.ClickAsync();
         await Expect(_page.GetByText("No open alerts")).ToBeVisibleAsync();
@@ -579,16 +638,17 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await Expect(_page.GetByText("No open alerts")).ToBeVisibleAsync();
         var connection = await connecting;
 
-        await _fixture.AddAlertAsync(Lamp, "The lamp went quiet.");
+        var raised = DateTime.UtcNow;
+        await _fixture.AddAlertAsync(Lamp, raised);
         using var client = await _fixture.SignedInHttpClientAsync();
         var alerts = await client.GetFromJsonAsync<JsonElement>("/api/v1/Alerts?acknowledged=false");
         connection.Send($$"""{"type":1,"target":"ReceiveDeviceAlert","arguments":{{alerts.GetProperty("items").GetRawText()}}}""" + "\u001e");
 
-        await Expect(_page.GetByText("New alert: The lamp went quiet.")).ToHaveAttributeAsync("role", "status");
+        await Expect(_page.GetByText(new Regex($"^New alert about {Lamp}: {StoppedReporting(raised)}"))).ToHaveAttributeAsync("role", "status");
         await Expect(_page.GetByRole(AriaRole.Button, new() { Name = "Mark as seen" })).ToHaveCountAsync(1);
         await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Alerts 1 open", Exact = true })).ToBeVisibleAsync();
 
-        await _fixture.AddAlertAsync(Lamp, "The lamp went quiet again.");
+        await _fixture.AddAlertAsync(Lamp);
         await connection.CloseAsync();
 
         await Expect(_page.GetByRole(AriaRole.Button, new() { Name = "Mark as seen" })).ToHaveCountAsync(2);
@@ -660,11 +720,13 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     [Theory]
     [InlineData(320, ColorScheme.Light)]
     [InlineData(375, ColorScheme.Dark)]
+    // A screen of 1280 px at 200% zoom.
+    [InlineData(640, ColorScheme.Light)]
     [InlineData(1280, ColorScheme.Dark)]
     public async Task EveryPage_FitsTheScreenAndIsAccessible(int width, ColorScheme colors)
     {
         await _fixture.RemoveAlertsAsync();
-        await _fixture.AddAlertAsync(Lamp, "The lamp went quiet.");
+        await _fixture.AddAlertAsync(Lamp, new DateTime(2026, 1, 3, 5, 43, 0, DateTimeKind.Utc));
         await _context.DisposeAsync();
         await OpenBrowserAsync(width, 800, colors);
         var name = $"{width}-{colors}".ToLowerInvariant();
@@ -678,14 +740,14 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
             ("Home", _page.GetByTestId("power-now")),
             ("Devices", _page.GetByRole(AriaRole.Switch, new() { Name = Lamp })),
             ("Energy", _page.GetByTestId("energy-total")),
-            ("Alerts", _page.GetByText("The lamp went quiet.")),
+            ("Alerts", _page.GetByText("Stopped reporting on 3 Jan 2026 at 11:13")),
             ("Rules", _page.GetByText("Evening Lights On"))
         })
         {
             await GoToAsync(link);
             await Expect(ready).ToBeVisibleAsync();
-            await CheckPageAsync(link);
             await ScreenshotAsync($"{link}-{name}".ToLowerInvariant());
+            await CheckPageAsync(link);
         }
 
         await _page.GetByRole(AriaRole.Button, new() { Name = "Add a rule" }).ClickAsync();
@@ -694,9 +756,15 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
         await _page.GetByRole(AriaRole.Link, new() { Name = "Add a device" }).ClickAsync();
         await Expect(Heading("Add a device")).ToBeVisibleAsync();
         await CheckPageAsync("add a device");
+        await FillDeviceAsync("Cellar lamp", $"cellar-lamp-{Guid.NewGuid():N}");
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Add device" }).ClickAsync();
+        await Expect(_page.GetByText("Waiting for the first report")).ToBeVisibleAsync();
+        await ScreenshotAsync($"device-waiting-{name}");
+        await CheckPageAsync("new device");
         await GoToAsync("Devices");
         await _page.GetByRole(AriaRole.Link, new() { Name = Lamp }).ClickAsync();
         await Expect(_page.GetByText("Energy in the last 24 hours")).ToBeVisibleAsync();
+        await ScreenshotAsync($"device-{name}");
         await CheckPageAsync("device");
         await _page.GetByRole(AriaRole.Link, new() { Name = "Account" }).ClickAsync();
         await Expect(Heading("Account")).ToBeVisibleAsync();
@@ -704,7 +772,8 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     }
 
     // A check of our own instead of the axe-core package. It covers what the design can break
-    // unnoticed: contrast in both themes, names, touch targets, headings, landmarks and overflow.
+    // unnoticed: contrast in both themes, names, touch targets, headings, landmarks, overflow,
+    // broken words, words that only an administrator of servers knows, and use with a keyboard.
     private async Task CheckPageAsync(string page)
     {
         var problems = await _page.EvaluateAsync<string[]>(
@@ -741,6 +810,14 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
               for (let node; node = texts.nextNode();) {
                 const element = node.parentElement;
                 if (!node.data.trim() || !shown(element) || element.closest('[aria-hidden=true], option, title, :disabled')) continue;
+                if (/\bUTC\b|broker/i.test(node.data)) problems.push(`jargon on ${label(element)}`);
+                for (const word of element.closest('dd, code') ? [] : node.data.matchAll(/[^\s-]+/g)) {
+                  const range = document.createRange();
+                  range.setStart(node, word.index);
+                  range.setEnd(node, word.index + word[0].length);
+                  const lines = new Set([...range.getClientRects()].map(box => Math.round(box.top)));
+                  if (lines.size > 1) problems.push(`"${word[0]}" is broken on ${label(element)}`);
+                }
                 const style = getComputedStyle(element);
                 const size = parseFloat(style.fontSize);
                 const needed = size >= 24 || (size >= 18.66 && style.fontWeight >= 700) ? 3 : 4.5;
@@ -767,6 +844,33 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
             }
             """);
         problems.Should().BeEmpty("the {0} page must be usable by everyone", page);
+
+        var stops = await _page.EvaluateAsync<int>(
+            """
+            () => {
+              window.stops = [...document.querySelectorAll('a[href], button, input, select, summary, [tabindex="0"]')]
+                .filter(e => e.checkVisibility({ checkVisibilityCSS: true }));
+              stops[0].focus();
+              return stops.length;
+            }
+            """);
+        for (var stop = 1; stop < stops; stop++)
+        {
+            await _page.Keyboard.PressAsync("Tab");
+            (await _page.EvaluateAsync<string>(
+                """
+                expected => {
+                  const e = document.activeElement;
+                  const box = e.getBoundingClientRect();
+                  const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+                  const style = getComputedStyle(e);
+                  const name = e.getAttribute('aria-label') ?? e.innerText ?? e.id;
+                  return e !== stops[expected] ? `goes to "${name}" instead of "${stops[expected].innerText || stops[expected].id}"`
+                    : style.outlineStyle === 'none' || parseFloat(style.outlineWidth) < 2 ? `does not show on "${name}"`
+                    : !e.contains(top) ? `is covered on "${name}"` : '';
+                }
+                """, stop)).Should().BeEmpty("the keyboard focus must be easy to follow on the {0} page", page);
+        }
     }
 
     private async Task OpenBrowserAsync(int width, int height, ColorScheme colors)
@@ -882,10 +986,15 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
 
     private Task<string> ThemeAsync() => _page.EvaluateAsync<string>("() => document.documentElement.dataset.theme");
 
-    private async Task<int> DeviceCountAsync()
+    // The browser runs in India. Not on the same day there, the text has a date too.
+    private static Regex StoppedReporting(DateTime utc) => new($"Stopped reporting .*at {utc.AddHours(5.5):HH:mm}");
+
+    /// <summary>Of all devices except those that only measure.</summary>
+    private async Task<int> SwitchCountAsync()
     {
         using var client = await _fixture.SignedInHttpClientAsync();
-        return (await client.GetFromJsonAsync<JsonElement[]>("/api/Device"))!.Length;
+        var devices = await client.GetFromJsonAsync<JsonElement[]>("/api/Device");
+        return devices!.Count(device => device.GetProperty("deviceId").GetString() is not (MeterId or SensorId));
     }
 
     private async Task<bool> LampIsActiveAsync()

@@ -75,7 +75,7 @@
 
     private void Announce(Alert alert)
     {
-        _announcement = $"New alert: {alert.Message}";
+        _announcement = $"New alert about {alert.DeviceName}: {Show.Reason(alert)}";
         StateHasChanged();
     }
 

@@ -41,7 +41,7 @@
                             @alert.DeviceName
                         }
                     </h2>
-                    <p>@alert.Message</p>
+                    <p>@Show.Reason(alert)</p>
                     <p class="note">@alert.Severity, raised @Show.Ago(alert.CreatedAt)@(alert.AcknowledgedAt is { } seen ? $", marked as seen {Show.Ago(seen)}" : "")</p>
                 </div>
                 @if (!alert.IsAcknowledged)

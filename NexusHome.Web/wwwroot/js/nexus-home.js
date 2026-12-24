@@ -59,6 +59,15 @@ window.nexusHome = (() => {
       } catch { /* the choice lasts until the page is closed */ }
       apply();
     },
+    copy: async element => {
+      try {
+        await navigator.clipboard.writeText(element.textContent);
+        return true;
+      } catch {
+        getSelection().selectAllChildren(element);
+        return false;
+      }
+    },
     // After the current update of the page, because the target may only just be appearing.
     focus: selector => { setTimeout(() => document.querySelector(selector)?.focus()); }
   };

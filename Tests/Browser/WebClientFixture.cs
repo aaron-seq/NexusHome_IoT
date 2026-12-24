@@ -188,18 +188,19 @@ public sealed class WebClientFixture : IAsyncLifetime
     /// Stores an open alert about a device. The API raises one only after minutes of silence, and
     /// the simulated readings of Development keep every demo device from being silent.
     /// </summary>
-    public async Task AddAlertAsync(string deviceName, string message)
+    public async Task AddAlertAsync(string deviceName, DateTime? createdAt = null)
     {
         await using var context = OpenDatabase();
         var device = await context.SmartDevices.SingleAsync(d => d.DeviceFriendlyName == deviceName);
+        var time = createdAt ?? DateTime.UtcNow;
         context.DeviceAlerts.Add(new DeviceAlert
         {
             SmartHomeDeviceId = device.Id,
             AlertType = "DeviceOffline",
             Severity = "Warning",
-            Message = message,
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow
+            Message = $"{deviceName} has not reported since {time:yyyy-MM-dd HH:mm} UTC.",
+            CreatedAt = time,
+            UpdatedAt = time
         });
         await context.SaveChangesAsync();
     }

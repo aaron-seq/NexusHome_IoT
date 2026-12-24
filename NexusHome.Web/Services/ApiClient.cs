@@ -83,24 +83,31 @@ public sealed class Device
     public DateTime? LastSeen { get; set; }
 
     public string Room => string.IsNullOrWhiteSpace(Location) ? "No room" : Location;
-    public string State => !IsOnline ? "Offline" : IsActive ? "On" : "Off";
 }
 
 public sealed record Alert(
-    int Id, string DeviceId, string DeviceName, string Severity, string Message, DateTime CreatedAt, bool IsAcknowledged, DateTime? AcknowledgedAt);
+    int Id, string DeviceId, string DeviceName, string Type, string Severity, string Message, DateTime CreatedAt, bool IsAcknowledged, DateTime? AcknowledgedAt);
 
 /// <param name="TotalCount">Of all matching alerts, not only of the ones sent.</param>
 public sealed record AlertPage(List<Alert> Items, int TotalCount);
 
 public sealed record Reading(DateTime Timestamp, decimal PowerConsumptionKwh);
 
-public sealed record CostReport(decimal TotalCost, decimal AverageCostPerKwh, List<DailyCost> DailyCosts);
+public sealed record CostReport(decimal AverageCostPerKwh, List<DailyCost> DailyCosts);
 
-public sealed record DailyCost(DateTime Date, decimal Consumption, decimal Cost);
+/// <param name="MeterConsumption">The part that electricity meters measured, which is what the devices use a second time.</param>
+public sealed record DailyCost(DateTime Date, decimal Consumption, decimal Cost, decimal MeterConsumption, decimal MeterCost)
+{
+    /// <summary>Null if only a meter has readings.</summary>
+    public decimal? DeviceConsumption =>
+        Consumption == MeterConsumption && MeterConsumption > 0 ? null : Consumption - MeterConsumption;
 
-public sealed record ConsumptionReport(decimal TotalConsumption, List<DeviceShare> DeviceBreakdown);
+    public decimal DeviceCost => Cost - MeterCost;
+}
 
-public sealed record DeviceShare(string DeviceId, string DeviceName, decimal Consumption, decimal Percentage);
+public sealed record ConsumptionReport(List<DeviceShare> DeviceBreakdown);
+
+public sealed record DeviceShare(string DeviceId, string DeviceName, bool IsMeter, decimal Consumption);
 
 /// <summary>An API without the first value invents the prediction (#47), so it must not be shown then.</summary>
 public sealed record Forecast(bool? HasSufficientData, decimal? PredictedConsumption);

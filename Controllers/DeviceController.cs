@@ -139,7 +139,7 @@ public class DeviceController : ControllerBase
             if (isOn == null)
             {
                 return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                    new { error = "The MQTT broker did not confirm the command, so the stored state was not changed. Check the broker, then try again." });
+                    new { error = "NexusHome has no working connection to your devices right now. Try again in a minute" });
             }
 
             return Ok(new 

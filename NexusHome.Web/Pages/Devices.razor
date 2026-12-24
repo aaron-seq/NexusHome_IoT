@@ -77,14 +77,20 @@
                             {
                                 <span class="figure">@Show.Power(device.PowerConsumption)</span>
                             }
-                            <DeviceSwitch Device="device" />
+                            @if (Show.CanSwitch(device))
+                            {
+                                <DeviceSwitch Device="device" />
+                            }
                         </li>
                     }
                 </ul>
             </section>
         }
     </div>
-    <p class="note">@DeviceSwitch.Meaning</p>
+    @if (found.Exists(Show.CanSwitch))
+    {
+        <p class="note">@DeviceSwitch.Meaning</p>
+    }
 </Remote>
 
 @code {
@@ -94,7 +100,7 @@
 
     private bool Matches(Device device) =>
         (string.IsNullOrEmpty(Room) || device.Room == Room)
-        && (string.IsNullOrEmpty(State) || device.State == State)
+        && (string.IsNullOrEmpty(State) || Show.State(device) == State)
         && (string.IsNullOrWhiteSpace(Search)
             || $"{device.Name} {device.Room} {Show.Kind(device)} {device.Manufacturer}".Contains(Search.Trim(), StringComparison.CurrentCultureIgnoreCase));
 }

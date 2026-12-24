@@ -17,13 +17,16 @@
 
     @if (home.Online.Count == 0)
     {
-        <p class="lead">No device is reporting right now.</p>
+        <p class="lead">@(home.Devices.Exists(device => device.IsOnline) ? "Only your electricity meter is reporting." : "No device is reporting right now.")</p>
     }
     else
     {
         <p class="lead">
-            @home.Online.Count(device => device.IsActive) of @home.Devices.Count devices are on,
-            using <strong data-testid="power-now">@($"{home.Watts / 1000:N2} kW")</strong>
+            @if (home.Devices.Exists(Show.CanSwitch))
+            {
+                @($"{home.Online.Count(device => Show.State(device) == "On")} of {home.Devices.Count(Show.CanSwitch)} switches are on. ")
+            }
+            Your devices use <strong data-testid="power-now">@($"{home.Watts / 1000:N2} kW")</strong>
         </p>
     }
 
@@ -49,12 +52,14 @@
                 </section>
             }
 
+            <Meters Readings="home.Meters" />
+
             <section class="panel" aria-labelledby="today">
                 <h2 id="today">Energy today</h2>
-                @if (home.Today is { } today)
+                @if (home.Today is { DeviceConsumption: { } energy } today)
                 {
-                    <p class="amount" data-testid="energy-today">@Show.Energy(today.Consumption)</p>
-                    <p>Estimated cost @today.Cost.ToString("N2")</p>
+                    <p class="amount" data-testid="energy-today">@Show.Energy(energy)</p>
+                    <p>Costs roughly @today.DeviceCost.ToString("N2"), without a currency</p>
                 }
                 else
                 {
@@ -64,23 +69,26 @@
             </section>
         </div>
 
-        <section class="panel" aria-labelledby="rooms">
-            <h2 id="rooms">Power by room</h2>
-            <ul class="rows bars">
-                @foreach (var room in home.Rooms)
+        @if (home.Rooms.Count > 0)
+        {
+            <section class="panel" aria-labelledby="rooms">
+                <h2 id="rooms">Power by room</h2>
+                <ul class="rows bars">
+                    @foreach (var room in home.Rooms)
+                    {
+                        <li>
+                            <a href="devices?room=@Uri.EscapeDataString(room.Name)">@room.Name</a>
+                            <span class="figure">@(room.Watts is { } watts ? Show.Power(watts) : "Offline")</span>
+                            <span class="bar" aria-hidden="true"><span style="--at:@Show.Css(home.MostWatts == 0 ? 0 : (room.Watts ?? 0) / home.MostWatts)"></span></span>
+                        </li>
+                    }
+                </ul>
+                @if (Show.MonitorNote(home.Online) is { } note)
                 {
-                    <li>
-                        <a href="devices?room=@Uri.EscapeDataString(room.Name)">@room.Name</a>
-                        <span class="figure">@(room.Watts is { } watts ? Show.Power(watts) : "Offline")</span>
-                        <span class="bar" aria-hidden="true"><span style="--at:@Show.Css(home.MostWatts == 0 ? 0 : (room.Watts ?? 0) / home.MostWatts)"></span></span>
-                    </li>
+                    <p class="note">@note</p>
                 }
-            </ul>
-            @if (Show.MeterNote(home.Online) is { } note)
-            {
-                <p class="note">@note</p>
-            }
-        </section>
+            </section>
+        }
     </div>
 </Remote>
 
@@ -96,12 +104,20 @@
     private sealed class Overview(List<Device> devices, DailyCost? today)
     {
         public List<Device> Devices { get; } = devices;
-        public List<Device> Online { get; } = devices.Where(device => device.IsOnline).ToList();
+
+        /// <summary>Without meters.</summary>
+        public List<Device> Online { get; } = devices.Where(device => device.IsOnline && !Show.IsMeter(device)).ToList();
+
         public List<Device> Offline { get; } = devices.Where(device => !device.IsOnline).OrderByDescending(device => device.LastSeen).ToList();
         public DailyCost? Today { get; } = today;
 
+        public List<(string, string)> Meters { get; } = devices.Where(Show.IsMeter)
+            .Select(meter => (meter.Name, meter.IsOnline ? Show.Power(meter.PowerConsumption) : "Offline"))
+            .ToList();
+
         // An offline device's last value says nothing about now, so a room of those has no value.
         public List<(string Name, decimal? Watts)> Rooms { get; } = devices
+            .Where(device => !Show.IsMeter(device))
             .GroupBy(device => device.Room)
             .Select(room => (Name: room.Key, Watts: room.Any(device => device.IsOnline)
                 ? room.Where(device => device.IsOnline).Sum(device => device.PowerConsumption)

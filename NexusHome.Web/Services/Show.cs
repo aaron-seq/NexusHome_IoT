@@ -41,13 +41,37 @@ public static class Show
 
     public static string Kind(Device device) => Kinds.FirstOrDefault(kind => kind.Names?.Contains(device.Type) == true).Label ?? device.Type;
 
-    /// <summary>A meter can measure the same power as the devices behind it.</summary>
-    public static string? MeterNote(IEnumerable<Device> devices)
+    // What only measures or makes power, and locks, which nobody should open by guessing what "off" does.
+    private static readonly string[] WithoutSwitch =
+    [
+        "Motion sensor", "Door sensor", "Window sensor", "Lock", "Electricity meter", "Energy monitor",
+        "Solar panels", "Solar inverter", "Home battery", "Weather station"
+    ];
+
+    public static bool CanSwitch(Device device) => !WithoutSwitch.Contains(Kind(device));
+
+    public static string State(Device device) =>
+        !device.IsOnline ? "Offline" : !CanSwitch(device) ? "" : device.IsActive ? "On" : "Off";
+
+    /// <summary>A meter measures what the other devices use a second time, so no total includes it.</summary>
+    public static bool IsMeter(Device device) => Kind(device) == "Electricity meter";
+
+    public static string? MonitorNote(IEnumerable<Device> devices)
     {
-        var meters = devices.Where(device => Kind(device) is "Electricity meter" or "Energy monitor").Select(device => device.Name).ToList();
-        return meters.Count == 0
+        var monitors = devices.Where(device => Kind(device) == "Energy monitor").Select(device => device.Name).ToList();
+        return monitors.Count == 0
             ? null
-            : $"Totals include {string.Join(" and ", meters)}. A meter that measures the whole home counts the other devices a second time.";
+            : $"Totals include {string.Join(" and ", monitors)}. What it measures for other devices here counts twice.";
+    }
+
+    /// <summary>What an alert is about, in local time.</summary>
+    public static string Reason(Alert alert) =>
+        alert.Type == "DeviceOffline" ? $"Stopped reporting {Moment(alert.CreatedAt)}" : alert.Message;
+
+    private static string Moment(DateTime utc)
+    {
+        var here = utc.ToLocalTime();
+        return here.Date == DateTime.Today ? $"at {here:HH:mm}" : $"on {here:d MMM yyyy} at {here:HH:mm}";
     }
 
     public static string Energy(decimal kilowattHours) =>
@@ -73,7 +97,7 @@ public static class Show
     public static string? UtcDayNote()
     {
         var start = DateTime.UtcNow.Date.ToLocalTime();
-        return start.TimeOfDay == TimeSpan.Zero ? null : $"Days run from {start:HH:mm} to {start:HH:mm} your time, which is midnight UTC.";
+        return start.TimeOfDay == TimeSpan.Zero ? null : $"A day runs from {start:HH:mm} to {start:HH:mm} here, not from midnight.";
     }
 
     /// <summary>A condition such as "Time >= 14:00 AND Time &lt;= 18:00" in words.</summary>
