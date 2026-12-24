@@ -152,7 +152,7 @@ public sealed class SqliteUpgradeTests : IDisposable
     public async Task FailedUpgrade_LeavesTheFileUsable()
     {
         CreateFile();
-        await using (var app = Start(services => FailOn(services, "CREATE TABLE \"UserSessions\"")))
+        await using (var app = Start(services => services.AddInterceptor(new FailingCommand("CREATE TABLE \"UserSessions\""))))
         {
             (await StatusAsync(app, "/health/ready")).Should().Be(HttpStatusCode.ServiceUnavailable);
             (await StatusAsync(app, "/health/live")).Should().Be(HttpStatusCode.OK);
@@ -323,16 +323,6 @@ public sealed class SqliteUpgradeTests : IDisposable
         {
             services.Remove(service);
         }
-    }
-
-    private static void FailOn(IServiceCollection services, string sql)
-    {
-        var options = services.Single(service => service.ServiceType.IsGenericType
-            && service.ServiceType.GetGenericTypeDefinition() == typeof(DbContextOptions<>));
-        services.Replace(new ServiceDescriptor(options.ServiceType,
-            provider => new DbContextOptionsBuilder((DbContextOptions)options.ImplementationFactory!(provider))
-                .AddInterceptors(new FailingCommand(sql)).Options,
-            options.Lifetime));
     }
 
     private App Start(Action<IServiceCollection>? configure = null, string provider = "Sqlite", string? connection = null) =>
