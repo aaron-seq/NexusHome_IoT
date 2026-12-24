@@ -147,6 +147,8 @@ jobs:
               echo "Application is ready"
               curl -fsS http://localhost:8080/devices | grep blazor.webassembly.js
               curl -fsS -o /dev/null http://localhost:8080/_framework/blazor.webassembly.js
+              curl -sS -o /dev/null http://localhost:8080/api/v1/Auth/login -H 'Content-Type: application/json' -d '{"username":"two\nlines","password":"x"}'
+              docker logs nexushome-ci | grep -F '"two\nlines"'
               docker rm -f nexushome-ci
               exit 0
             fi

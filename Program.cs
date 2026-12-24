@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using NexusHome.IoT.API.Controllers;
@@ -34,7 +35,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog((context, loggerConfiguration) => loggerConfiguration
     .ReadFrom.Configuration(context.Configuration)
     .Enrich.FromLogContext()
-    .WriteTo.Console());
+    // The "j" writes text as JSON, so a line break in it cannot start a new line in the log.
+    .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:j}{NewLine}{Exception}"));
 
 // ---------------------------------------------------------------------------
 // JWT signing key
@@ -146,6 +148,11 @@ var jwtSettings = builder.Configuration.GetSection("JwtAuthentication").Get<JwtA
 if (jwtSettings.ExpirationMinutes < 1)
 {
     throw new InvalidOperationException("JwtAuthentication:ExpirationMinutes must be at least 1 minute.");
+}
+
+if (jwtSettings.RefreshTokenExpirationDays is < 1 or > 365)
+{
+    throw new InvalidOperationException("JwtAuthentication:RefreshTokenExpirationDays must be 1 to 365 days.");
 }
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -534,6 +541,9 @@ app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthC
     Predicate = _ => false
 }).AllowAnonymous();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
+
+// The host checks the settings too, but only after the database has been upgraded.
+app.Services.GetRequiredService<IStartupValidator>().Validate();
 
 if (!await InitializeDatabaseAsync(app))
 {

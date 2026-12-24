@@ -26,7 +26,7 @@ It is off until the owner sets `EnergyRetention__RawReadingDays`, and then only 
 - **A time-series database**: a second database to run and back up.
 
 ## Measurements
-Ten meters, one reading a minute for 30 days, on a GitHub runner. The [test](../../Tests/Integration/EnergyRetentionTests.cs) stops the API in the middle, starts it again, and sends intervals and reads reports until the pass is done. They show what combining does to this history, not how much the application can hold.
+Ten meters, one reading a minute for 30 days, on a GitHub runner. The [test](../../Tests/Integration/EnergyRetentionTests.cs) stops the API in the middle, starts it again, and sends intervals and reads reports until the pass is done; it has used three days since, to save time. They show what combining does to this history, not how much the application can hold.
 
 | | SQLite | SQL Server |
 | --- | --- | --- |
