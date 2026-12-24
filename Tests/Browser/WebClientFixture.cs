@@ -5,7 +5,10 @@ using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Playwright;
+using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Infrastructure.Data;
 using Xunit;
 
 namespace NexusHome.IoT.Tests.Browser;
@@ -20,6 +23,8 @@ public sealed class WebClientFixture : IAsyncLifetime
     private readonly StringBuilder _apiOutput = new();
     private IPlaywright? _playwright;
     private Process? _api;
+
+    private string Database => $"Data Source={Path.Combine(_directory, "test.db")};Pooling=False";
 
     public IBrowser Browser { get; private set; } = null!;
 
@@ -65,7 +70,7 @@ public sealed class WebClientFixture : IAsyncLifetime
                     ["ASPNETCORE_ENVIRONMENT"] = "Development",
                     ["ASPNETCORE_URLS"] = Address,
                     ["Database__Provider"] = "Sqlite",
-                    ["ConnectionStrings__DefaultConnection"] = $"Data Source={Path.Combine(_directory, "test.db")};Pooling=False",
+                    ["ConnectionStrings__DefaultConnection"] = Database,
                     // Every test signs in from the same address.
                     ["RateLimit__AttemptsPerAddress"] = "1000",
                     ["RateLimit__AttemptsPerAccount"] = "1000",
@@ -129,6 +134,35 @@ public sealed class WebClientFixture : IAsyncLifetime
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.GetProperty("token").GetString());
         return client;
     }
+
+    /// <summary>
+    /// Stores an open alert about a device. The API raises one only after minutes of silence, and
+    /// the simulated readings of Development keep every demo device from being silent.
+    /// </summary>
+    public async Task AddAlertAsync(string deviceName, string message)
+    {
+        await using var context = OpenDatabase();
+        var device = await context.SmartDevices.SingleAsync(d => d.DeviceFriendlyName == deviceName);
+        context.DeviceAlerts.Add(new DeviceAlert
+        {
+            SmartHomeDeviceId = device.Id,
+            AlertType = "DeviceOffline",
+            Severity = "Warning",
+            Message = message,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        });
+        await context.SaveChangesAsync();
+    }
+
+    public async Task RemoveAlertsAsync()
+    {
+        await using var context = OpenDatabase();
+        await context.DeviceAlerts.ExecuteDeleteAsync();
+    }
+
+    private SmartHomeDbContext OpenDatabase() =>
+        new(new DbContextOptionsBuilder<SmartHomeDbContext>().UseSqlite(Database).Options);
 
     private void Keep(string? line)
     {

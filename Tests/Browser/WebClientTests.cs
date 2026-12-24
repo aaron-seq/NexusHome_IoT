@@ -413,6 +413,71 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     }
 
     [Fact]
+    public async Task Alerts_CanBeReadAndMarkedAsSeen()
+    {
+        await _fixture.RemoveAlertsAsync();
+        await _fixture.AddAlertAsync(Lamp, "The lamp went quiet.");
+        await SignInAsync("/");
+        await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Alerts 1 open", Exact = true })).ToBeVisibleAsync();
+
+        await GoToAsync("Alerts");
+        await Expect(_page.GetByText("The lamp went quiet.")).ToBeVisibleAsync();
+        await Expect(_page.GetByText("Warning, raised just now")).ToBeVisibleAsync();
+        await ScreenshotAsync("alerts-desktop-light");
+        var markAsSeen = _page.GetByRole(AriaRole.Button, new() { Name = $"Mark as seen: {Lamp}" });
+
+        await _page.RouteAsync("**/acknowledge", route => route.FulfillAsync(new() { Status = 500 }), new() { Times = 1 });
+        await markAsSeen.ClickAsync();
+        await Expect(_page.GetByRole(AriaRole.Alert)).ToContainTextAsync("was not marked as seen");
+        await Expect(_page.GetByText("The lamp went quiet.")).ToBeVisibleAsync();
+
+        await markAsSeen.ClickAsync();
+        await Expect(_page.GetByText("No open alerts")).ToBeVisibleAsync();
+        await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Alerts", Exact = true })).ToBeVisibleAsync();
+        await Expect(Heading("Alerts")).ToBeFocusedAsync();
+
+        await _page.GetByLabel("Show", new() { Exact = true }).SelectOptionAsync("Seen");
+        await Expect(_page.GetByText("marked as seen just now")).ToBeVisibleAsync();
+        await Expect(markAsSeen).ToHaveCountAsync(0);
+        await _page.GetByRole(AriaRole.Link, new() { Name = Lamp }).ClickAsync();
+        await Expect(Heading(Lamp)).ToBeVisibleAsync();
+    }
+
+    // The connection is the real one. Only the message is sent by the test, in the API's own words:
+    // OfflineAlertTests covers that the API sends it.
+    [Fact]
+    public async Task NewAlert_IsShownOnceAndAnnouncedAndNoneIsMissedWhileDisconnected()
+    {
+        await _fixture.RemoveAlertsAsync();
+        var connected = new TaskCompletionSource<IWebSocketRoute>();
+        await _page.RouteWebSocketAsync(new Regex("/hubs/notifications"), socket =>
+            socket.ConnectToServer().OnMessage(message =>
+            {
+                // The server's first message completes the handshake.
+                socket.Send(message.Text!);
+                connected.TrySetResult(socket);
+            }));
+        await SignInAsync("/alerts");
+        await Expect(_page.GetByText("No open alerts")).ToBeVisibleAsync();
+        var connection = await connected.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await _fixture.AddAlertAsync(Lamp, "The lamp went quiet.");
+        using var client = await _fixture.SignedInHttpClientAsync();
+        var alerts = await client.GetFromJsonAsync<JsonElement>("/api/v1/Alerts?acknowledged=false");
+        connection.Send($$"""{"type":1,"target":"ReceiveDeviceAlert","arguments":{{alerts.GetProperty("items").GetRawText()}}}""" + "\u001e");
+
+        await Expect(_page.GetByText("New alert: The lamp went quiet.")).ToHaveAttributeAsync("role", "status");
+        await Expect(_page.GetByRole(AriaRole.Button, new() { Name = "Mark as seen" })).ToHaveCountAsync(1);
+        await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Alerts 1 open", Exact = true })).ToBeVisibleAsync();
+
+        await _fixture.AddAlertAsync(Lamp, "The lamp went quiet again.");
+        await connection.CloseAsync();
+
+        await Expect(_page.GetByRole(AriaRole.Button, new() { Name = "Mark as seen" })).ToHaveCountAsync(2);
+        await Expect(_page.GetByRole(AriaRole.Link, new() { Name = "Alerts 2 open", Exact = true })).ToBeVisibleAsync();
+    }
+
+    [Fact]
     public async Task StoppedApi_IsReportedAndThePageRecoversWithoutANewSignIn()
     {
         await SignInAsync("/");
@@ -479,6 +544,8 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
     [InlineData(1280, ColorScheme.Dark)]
     public async Task EveryPage_FitsTheScreenAndIsAccessible(int width, ColorScheme colors)
     {
+        await _fixture.RemoveAlertsAsync();
+        await _fixture.AddAlertAsync(Lamp, "The lamp went quiet.");
         await _context.DisposeAsync();
         await OpenBrowserAsync(width, 800, colors);
         var name = $"{width}-{colors}".ToLowerInvariant();
@@ -492,7 +559,8 @@ public sealed class WebClientTests : IClassFixture<WebClientFixture>, IAsyncLife
             ("Home", _page.GetByTestId("power-now")),
             ("Devices", _page.GetByRole(AriaRole.Switch, new() { Name = Lamp })),
             ("Energy", _page.GetByTestId("energy-total")),
-            ("Rules", _page.GetByText("Evening Lights On"))
+            ("Rules", _page.GetByText("Evening Lights On")),
+            ("Alerts", _page.GetByText("The lamp went quiet."))
         })
         {
             await GoToAsync(link);
