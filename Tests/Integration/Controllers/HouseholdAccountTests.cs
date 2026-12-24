@@ -47,7 +47,18 @@ public sealed class HouseholdAccountTests : IAsyncLifetime
     private static readonly string[] OpenWithoutARole =
     [
         $"POST {Auth}/login", $"POST {Auth}/refresh", $"POST {Auth}/logout", $"POST {Auth}/change-password",
-        "GET /health/live", "GET /health/ready"
+        "ANY /health/live", "ANY /health/ready"
+    ];
+
+    // Everything but GET, so that a new route must be put on one of these lists on purpose.
+    private static readonly string[] MayChangeSomethingAsAUser =
+    [
+        .. OpenWithoutARole,
+        $"POST {Devices}/1/toggle", "POST /api/Device/1/toggle",
+        $"POST {Devices}/1/telemetry", "POST /api/Device/telemetry",
+        "POST /api/v1/Alerts/1/acknowledge",
+        .. new[] { "deviceStatus", "energy", "notifications", "maintenance" }
+            .SelectMany(hub => new[] { $"ANY /hubs/{hub}", $"ANY /hubs/{hub}/negotiate" })
     ];
 
     private readonly string _password = NewPassword();
@@ -72,6 +83,8 @@ public sealed class HouseholdAccountTests : IAsyncLifetime
         var owner = await SignInAsync();
 
         (await RoutesAsync(guest, status => status == HttpStatusCode.Forbidden)).Should().BeEquivalentTo(AdministratorOnly);
+        (await RoutesAsync(guest, status => status != HttpStatusCode.Forbidden))
+            .Where(route => !route.StartsWith("GET ")).Should().BeEquivalentTo(MayChangeSomethingAsAUser);
         (await RoutesAsync(owner, status => status == HttpStatusCode.Forbidden)).Should().BeEmpty();
     }
 
@@ -130,6 +143,22 @@ public sealed class HouseholdAccountTests : IAsyncLifetime
         (await SendAsync(HttpMethod.Post, $"{Auth}/refresh", cookie: other.Cookie)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    [Theory, InlineData("InMemory"), InlineData("Sqlite"), SqlServerData]
+    public async Task TwoPasswordChangesAtOnce_OnlyOneCounts(string provider)
+    {
+        _provider = provider;
+        await AddAccountAsync("guest");
+        var signIns = new[] { await SignInAsync("guest"), await SignInAsync("guest") };
+        var passwords = new[] { NewPassword(), NewPassword() };
+
+        var responses = await Task.WhenAll(signIns.Zip(passwords, (signIn, own) => ChangePasswordAsync(signIn, _password, own)));
+
+        responses.Select(r => r.StatusCode).Should().BeEquivalentTo([HttpStatusCode.NoContent, HttpStatusCode.Unauthorized]);
+        var winner = Array.FindIndex(responses, r => r.IsSuccessStatusCode);
+        (await SendAsync(HttpMethod.Get, Devices, signIns[winner])).StatusCode.Should().Be(HttpStatusCode.OK);
+        await SignInAsync("guest", passwords[winner]);
+    }
+
     [Fact]
     public async Task SigningOut_StopsTheAccessTokenToo()
     {
@@ -166,6 +195,8 @@ public sealed class HouseholdAccountTests : IAsyncLifetime
         var id = await AddAccountAsync("guest");
         var owner = await SignInAsync();
         var guest = await SignInAsync("guest");
+        UserSession? late = null;
+        await UseContextAsync(context => late = context.UserSessions.AsNoTracking().Single(s => s.UserId == id));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         using var live = await ConnectAsync(guest, timeout.Token);
         using var ownersLive = await ConnectAsync(owner, timeout.Token);
@@ -178,10 +209,27 @@ public sealed class HouseholdAccountTests : IAsyncLifetime
         (await IsClosedAsync(live, timeout.Token)).Should().BeTrue("a live connection must not outlive the account");
         ownersLive.State.Should().Be(WebSocketState.Open);
 
+        // A sign-in that was checked just before the account was disabled is stored just after.
+        await UseContextAsync(context => context.UserSessions.Add(late!));
+
         (await UpdateAsync(owner, id, new { isActive = true })).StatusCode.Should().Be(HttpStatusCode.OK);
 
         (await SendAsync(HttpMethod.Get, Devices, guest)).StatusCode.Should().Be(HttpStatusCode.Unauthorized, "enabling must not revive old sign-ins");
         (await SignInAsync("guest")).MustChangePassword.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LiveConnectionThatFinishesOpeningAfterTheAccountWasDisabled_IsClosed()
+    {
+        var id = await AddAccountAsync("guest");
+        var guest = await SignInAsync("guest");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var live = await OpenAsync(guest, timeout.Token);
+
+        await UpdateAsync(await SignInAsync(), id, new { isActive = false });
+        await SendHandshakeAsync(live, timeout.Token);
+
+        (await IsClosedAsync(live, timeout.Token)).Should().BeTrue();
     }
 
     [Fact]
@@ -260,6 +308,47 @@ public sealed class HouseholdAccountTests : IAsyncLifetime
         responses.Select(r => r.StatusCode).Order().Should().Equal(
             [HttpStatusCode.Created, .. Enumerable.Repeat(HttpStatusCode.Conflict, 4)]);
         (await CreateAsync(owner, "OWNER", NewPassword())).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Theory, InlineData("Sqlite"), SqlServerData]
+    public async Task SigningIn_IgnoresTheCaseOfTheUserName(string provider)
+    {
+        _provider = provider;
+        await AddAccountAsync("anna");
+        // SQLite changes the case of a to z only.
+        await AddAccountAsync("Änne");
+
+        foreach (var (typed, name) in new[] { ("anna", "anna"), ("Anna", "anna"), ("ANNA", "anna"), ("Änne", "Änne") })
+        {
+            (await SignInAsync(typed)).Body.GetProperty("username").GetString().Should().Be(name);
+        }
+    }
+
+    [Fact]
+    public async Task ExistingNamesThatDifferOnlyInCase_KeepTheirOwnAccounts()
+    {
+        _provider = "Sqlite";
+        await AddAccountAsync("anna");
+        await AddAccountAsync("Anna");
+
+        foreach (var name in new[] { "anna", "Anna" })
+        {
+            (await SignInAsync(name)).Body.GetProperty("username").GetString().Should().Be(name);
+        }
+    }
+
+    [Fact]
+    public async Task SpellingsOfAnUnknownName_ShareOneLimit()
+    {
+        // As those of a known one do. Otherwise the limit would tell which names exist.
+        _settings["RateLimit:AttemptsPerAccount"] = "1";
+        await AddAccountAsync("anna");
+
+        foreach (var name in new[] { "anna", "nobody" })
+        {
+            (await LoginAsync(name, NewPassword())).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+            (await LoginAsync(name.ToUpperInvariant(), NewPassword())).StatusCode.Should().Be(HttpStatusCode.TooManyRequests, name);
+        }
     }
 
     [Fact]
@@ -343,11 +432,13 @@ public sealed class HouseholdAccountTests : IAsyncLifetime
         var routes = new List<string>();
         foreach (var endpoint in Host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>())
         {
-            var method = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.FirstOrDefault() ?? "GET";
             var path = "/" + Regex.Replace(endpoint.RoutePattern.RawText!.TrimStart('/'), @"\{[^}]*\}", "1");
-            if (fits((await SendAsync(new HttpMethod(method), path, signIn)).StatusCode))
+            foreach (var method in endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["ANY"])
             {
-                routes.Add($"{method} {path}");
+                if (fits((await SendAsync(method == "ANY" ? HttpMethod.Get : new HttpMethod(method), path, signIn)).StatusCode))
+                {
+                    routes.Add($"{method} {path}");
+                }
             }
         }
 
@@ -385,14 +476,19 @@ public sealed class HouseholdAccountTests : IAsyncLifetime
         return Client.SendAsync(request);
     }
 
+    private Task<WebSocket> OpenAsync(SignIn signIn, CancellationToken cancellationToken) =>
+        Host.Server.CreateWebSocketClient().ConnectAsync(
+            new Uri($"ws://localhost/hubs/notifications?access_token={signIn.Token}"), cancellationToken);
+
+    /// <summary>The server answers the call, to a method that does not exist, once the connection is fully open.</summary>
+    private static Task SendHandshakeAsync(WebSocket socket, CancellationToken cancellationToken) => socket.SendAsync(
+        "{\"protocol\":\"json\",\"version\":1}\u001e{\"type\":1,\"invocationId\":\"1\",\"target\":\"none\",\"arguments\":[]}\u001e"u8.ToArray(),
+        WebSocketMessageType.Text, endOfMessage: true, cancellationToken);
+
     private async Task<WebSocket> ConnectAsync(SignIn signIn, CancellationToken cancellationToken)
     {
-        var socket = await Host.Server.CreateWebSocketClient().ConnectAsync(
-            new Uri($"ws://localhost/hubs/notifications?access_token={signIn.Token}"), cancellationToken);
-        // The server answers a call, here to a method that does not exist, once the connection is fully open.
-        const string handshakeAndCall =
-            "{\"protocol\":\"json\",\"version\":1}\u001e{\"type\":1,\"invocationId\":\"1\",\"target\":\"none\",\"arguments\":[]}\u001e";
-        await socket.SendAsync(Encoding.UTF8.GetBytes(handshakeAndCall), WebSocketMessageType.Text, endOfMessage: true, cancellationToken);
+        var socket = await OpenAsync(signIn, cancellationToken);
+        await SendHandshakeAsync(socket, cancellationToken);
         var buffer = new byte[1024];
         var received = string.Empty;
         while (!received.Contains("\"type\":3"))

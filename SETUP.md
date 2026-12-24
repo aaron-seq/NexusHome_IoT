@@ -45,7 +45,7 @@ Outside Development no account and no demo data are created for you. On the firs
 
 | Variable | Default |
 | --- | --- |
-| `InitialAdmin__Password` | None. Without it the API logs a warning and nobody can sign in. |
+| `InitialAdmin__Password` | None. Without it the API logs a warning and nobody can sign in. At least 12 characters and at most 72 bytes; otherwise the API logs an error and creates no account. |
 | `InitialAdmin__Username` | `admin` |
 | `InitialAdmin__Email` | `admin@nexushome.local` |
 
@@ -63,12 +63,13 @@ Administrators manage accounts at `/api/v1/Accounts`:
 | `POST` | `{"username": "anna", "temporaryPassword": "...", "role": "User"}` | Adds an account. Without `role` it is a `User` |
 | `PATCH /{id}` | `{"isActive": false}`, `{"role": "Administrator"}` or both | Disables or enables an account, or changes its role |
 
-- A user name has 1 to 50 letters (a to z), digits or `.` `_` `-`. Names that differ only in case count as the same.
+- A user name has 1 to 50 letters (a to z), digits or `.` `_` `-`. Names that differ only in case count as the same, also when signing in.
 - Whoever signs in with the temporary password, which follows the same rules as any other, gets `"mustChangePassword": true`. Until they choose their own with `change-password`, every other request gets 403.
-- A `User` sees everything, switches devices with `toggle` and may send telemetry. Adding, editing and deleting devices, sending other commands, changing rules and managing accounts need an `Administrator`.
+- A `User` sees everything, switches devices with `toggle`, acknowledges alerts and may send telemetry. Adding, editing and deleting devices, sending other commands, changing rules and managing accounts need an `Administrator`.
 - Disabling an account ends its sign-ins and live connections at once. A new role counts from the next request.
 - The last active administrator cannot be disabled or become a `User`. An administrator who still has a temporary password does not count.
 - Accounts cannot be deleted, and nobody can reset a password. Someone who forgets theirs needs a new account.
+- If you go back to a version without household accounts, disabled accounts can sign in again, and accounts that still have a temporary password cannot sign in.
 
 ## Database provisioning
 

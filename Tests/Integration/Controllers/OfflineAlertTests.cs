@@ -32,7 +32,7 @@ public sealed class OfflineAlertTests : IDisposable
     private static readonly TimeSpan JustTooQuiet = TimeSpan.FromSeconds(301);
     private readonly string _adminPassword = $"test-{Guid.NewGuid():N}";
     private readonly TestClock _clock = new();
-    private readonly SmartDeviceWebApplicationFactory _factory = new();
+    private readonly WebApplicationFactory<Program> _factory = new();
     // A real database file: the in-memory provider accepts queries that cannot become SQL.
     private readonly string _databaseFile = Path.Combine(Path.GetTempPath(), $"offline-alerts-{Guid.NewGuid():N}.db");
     private readonly QueryHook _deviceQuery = new();
@@ -347,6 +347,10 @@ public sealed class OfflineAlertTests : IDisposable
         _factory.WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Production");
+            builder.UseSetting("JwtAuthentication:SecretKey", "integration-test-signing-key-not-used-in-production");
+            builder.UseSetting("ConnectionStrings:Redis", string.Empty);
+            builder.UseSetting("Database:Provider", "Sqlite");
+            builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={_databaseFile}");
             builder.UseSetting("Security:UseHttpsRedirection", "false");
             builder.UseSetting("InitialAdmin:Password", _adminPassword);
             // Nothing listens on this port, so the tests never reach a real broker.
@@ -356,14 +360,7 @@ public sealed class OfflineAlertTests : IDisposable
             builder.ConfigureServices(services =>
             {
                 services.AddSingleton<TimeProvider>(_clock);
-                // EF Core 9 and later register more than DbContextOptions for a context.
-                foreach (var options in services
-                    .Where(s => s.ServiceType.GenericTypeArguments.Contains(typeof(SmartHomeDbContext))).ToList())
-                {
-                    services.Remove(options);
-                }
-                services.AddDbContext<SmartHomeDbContext>(options =>
-                    options.UseSqlite($"Data Source={_databaseFile}").AddInterceptors(_deviceQuery));
+                services.AddInterceptor(_deviceQuery);
                 configure?.Invoke(services);
             });
         });
