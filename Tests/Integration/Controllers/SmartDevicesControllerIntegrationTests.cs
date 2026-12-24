@@ -661,6 +661,8 @@ public class SmartDevicesControllerIntegrationTests : IClassFixture<SignedInDevi
     [InlineData("deviceCategory", "toaster")]
     [InlineData("deviceType", 999)]
     [InlineData("maximumPowerRatingWatts", -1)]
+    [InlineData("maximumPowerRating", -0.4)]
+    [InlineData("maximumPowerRating", 3_000_000_000)]
     [Trait("Category", "Integration")]
     [Trait("Component", "SmartDevicesController")]
     public async Task RegisterDevice_WithInvalidValue_ShouldReturnBadRequest(string field, object value)
