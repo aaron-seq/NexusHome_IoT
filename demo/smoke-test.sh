@@ -23,9 +23,9 @@ is_ready() {
 }
 sign_in() {
   wait_for 300 "the API is ready" is_ready
+  cut -d= -f2 demo/secrets.env | sed 's/^/::add-mask::/'
   local password
   password=$(sed -n 's/^InitialAdmin__Password=//p' demo/secrets.env)
-  echo "::add-mask::$password"
   token=$(jq -n --arg password "$password" '{username: "demo", $password}' \
     | curl -fsS "$url/api/v1/Auth/login" --json @- | jq -r .token)
   echo "::add-mask::$token"
@@ -34,6 +34,8 @@ sign_in() {
 # Windows line endings and a space in the path, because a clone on Windows often has both.
 git clone --quiet --config core.autocrlf=true "$(git rev-parse --show-toplevel)" "$work/clean clone"
 cd "$work/clean clone"
+[ "$(git ls-files --eol demo/compose.yml demo/smoke-test.sh | awk '{print $2}' | xargs)" = "w/crlf w/lf" ] \
+  || fail "$(git ls-files --eol demo)"
 command=$(grep -m 1 '^docker compose .*demo' README.md | tr -d '\r') || fail "The README has no command for the demo"
 
 echo "== $command"
@@ -53,6 +55,7 @@ sort -u "$work/values"
 echo "Three devices with changing values after $total s, of which $(($(date +%s) - built)) s with the images built" \
   | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 [ "$total" -le 120 ] || fail "That took more than 120 s"
+api Device | jq -e 'length == 5 and all(.location)' > /dev/null || fail "Not five devices that each have a room"
 
 echo "== The values arrived over MQTT"
 readings() { api Device/demo-fridge/energy | jq length; }
@@ -96,17 +99,41 @@ before=$(state)
 sleep 15
 [ "$(state)" = "$before" ] || fail "Values changed"
 
-echo "== The same command from PowerShell, after a stop and beside the .env of another installation"
+# The first command still runs in the background, and a signal ends it like Ctrl+C.
+echo "== The same command from PowerShell, after Ctrl+C and beside the .env of another installation"
 count=$(readings)
-compose down
+kill $!
+nothing_runs() { [ -z "$(docker ps -q)" ]; }
+wait_for 60 "everything stopped" nothing_runs
 cp .env.example .env
+mv demo/secrets.env "$work/first.env"
 pwsh -NoProfile -Command "$command" > "$work/demo.log" 2>&1 &
 sign_in
 [ "$(readings)" -ge "$count" ] || fail "Readings were lost"
 wait_for 60 "new readings" more_readings_than "$count"
 cmp .env .env.example
+cmp demo/secrets.env "$work/first.env"
 [ "$(api Device | jq length) $(api Automation/rules | jq length)" = "5 1" ] || fail "Devices or rules appeared twice"
 echo "Readings of the fridge: $count, then $(readings)"
+
+echo "== No secret is in an image, a container's settings or a log"
+no_secret_in() {
+  "${@:2}" > "$work/searched" 2>&1 || fail "Could not read $1"
+  if LC_ALL=C grep -aqFf "$work/secrets" "$work/searched"; then fail "A secret is in $1"; fi
+}
+cut -d= -f2 demo/secrets.env > "$work/secrets"
+if (no_secret_in "a file with secrets" cat demo/secrets.env) > /dev/null; then fail "This check finds nothing"; fi
+docker build --quiet --target build --tag demo-build . > /dev/null # It copies the whole folder.
+for image in nexushome-demo-api nexushome-demo-simulator demo-build; do
+  no_secret_in "the history of $image" docker image history --no-trunc "$image"
+  no_secret_in "the settings of $image" docker image inspect "$image"
+  no_secret_in "the files of $image" docker export "$(docker create "$image")"
+done
+no_secret_in "a container's settings" docker inspect $(compose ps -aq)
+no_secret_in "a log" compose logs setup broker api
+# The simulator shows the password on purpose, and nothing else.
+grep -v '^InitialAdmin__Password=' demo/secrets.env | cut -d= -f2 > "$work/secrets"
+no_secret_in "the output of the command" cat "$work/demo.log"
 
 if [ -n "${GITHUB_ENV:-}" ]; then
   echo "DEMO_SECRETS=$PWD/demo/secrets.env" >> "$GITHUB_ENV"

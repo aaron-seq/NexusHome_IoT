@@ -24,7 +24,7 @@ public sealed class DemoTests
             BaseURL = "http://127.0.0.1:5080",
             ColorScheme = ColorScheme.Light,
             Locale = "en-GB",
-            ViewportSize = new() { Width = 1280, Height = 800 }
+            ViewportSize = new() { Width = 1280, Height = 720 }
         });
 
         await page.GotoAsync("/devices");
@@ -56,6 +56,7 @@ public sealed class DemoTests
         {
             await page.GetByRole(AriaRole.Link, new() { Name = "Home", Exact = true }).ClickAsync();
             await Expect(page.GetByTestId("energy-today")).ToBeVisibleAsync();
+            await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Kitchen" })).ToBeVisibleAsync();
             await page.ScreenshotAsync(new() { Path = Path.Combine(directory, "demo.png") });
         }
 

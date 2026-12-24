@@ -237,6 +237,20 @@ jobs:
           name: demo-screenshot
           path: ${{ runner.temp }}/demo.png
 
+      - name: Remove the demo as the README says
+        run: |
+          cd "$(dirname "$DEMO_SECRETS")/.."
+          cp demo/secrets.env "$RUNNER_TEMP/old.env"
+          remove=$(grep -o 'docker compose [^`]*down -v' README.md)
+          echo "$remove"
+          $remove
+          filter="name=nexushome-demo"
+          left=$(docker ps -aq --filter "$filter"; docker volume ls -q; docker network ls -q --filter "$filter")
+          [ -z "$left" ] || { echo "::error::Left behind: $left"; exit 1; }
+          # What stays is the copy of the old secrets, which the next start must replace.
+          docker compose -f demo/compose.yml run --rm setup
+          if cmp demo/secrets.env "$RUNNER_TEMP/old.env"; then echo "::error::Old secrets were used again"; exit 1; fi
+
       - name: Show the logs
         if: failure()
         run: for id in $(docker ps -aq); do docker logs --tail 100 "$id" 2>&1; done

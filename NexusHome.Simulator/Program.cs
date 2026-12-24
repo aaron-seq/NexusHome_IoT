@@ -168,7 +168,7 @@ async Task<bool> TryRegisterAsync(HttpClient api)
             uniqueDeviceIdentifier = device.Id,
             deviceFriendlyName = device.Name,
             deviceCategory = device.Category,
-            roomAssignment = device.Room,
+            physicalLocation = device.Room,
             manufacturerName = "NexusHome simulator"
         });
         if (registered.StatusCode != HttpStatusCode.Conflict)
