@@ -126,7 +126,7 @@ public static class SqliteUpgrade
     // EF Core. If one is ever needed, copy back here when it fails.
     private static async Task CopyAsync(SqliteConnection file, ILogger logger)
     {
-        var copy = Path.ChangeExtension(file.DataSource, $"before-{DateTime.UtcNow:yyyyMMddHHmmss}.db");
+        var copy = Path.ChangeExtension(file.DataSource, $"before-{DateTime.UtcNow:yyyyMMddHHmmssfff}.db");
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows())
         {
