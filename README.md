@@ -16,7 +16,9 @@ cd NexusHome_IoT
 docker compose -f demo/compose.yml up --build
 ```
 
-Then open [localhost:5080](http://localhost:5080) and sign in as `demo` with the password that the terminal shows. Within three minutes the washing machine finishes and the garage freezer goes offline, and both raise an alert.
+Then open [localhost:5080](http://localhost:5080) and sign in as `demo` with the password that the terminal shows. Within three minutes the washing machine finishes and the garage freezer goes offline, and both raise an alert. Ctrl+C stops the demo and keeps its data; `docker compose -f demo/compose.yml down -v` deletes it.
+
+![The home page of the demo: five devices, the power that each room uses, and two open alerts](docs/images/demo.png)
 
 > [!IMPORTANT]
 > This is a learning project, not a finished home hub. Several parts return simulated data, and the table below says which. Do not expose it to the internet or rely on it to control real equipment.
