@@ -37,10 +37,13 @@ public interface IMqttClientService
     /// Subscribes to MQTT topic with callback handler for incoming messages
     /// </summary>
     /// <param name="topicPattern">MQTT topic pattern supporting wildcards (+ for single level, # for multi-level)</param>
-    /// <param name="messageHandler">Async callback function to process received messages</param>
+    /// <param name="messageHandler">
+    /// Gets the topic, the payload and whether the message was retained, which means that the broker
+    /// kept it from before the subscription. The next message waits until this returns.
+    /// </param>
     /// <param name="qualityOfService">Subscription quality of service level</param>
     /// <param name="cancellationToken">Cancellation token for subscription timeout</param>
-    Task SubscribeAsync(string topicPattern, Func<string, string, Task> messageHandler, 
+    Task SubscribeAsync(string topicPattern, Func<string, ReadOnlyMemory<byte>, bool, Task> messageHandler, 
                        int qualityOfService = 1, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -69,33 +72,4 @@ public interface IMqttClientService
     /// Event triggered when connection to MQTT broker is lost
     /// </summary>
     event Func<Task> ConnectionLost;
-
-    /// <summary>
-    /// Publishes device telemetry data to structured topic hierarchy
-    /// </summary>
-    /// <param name="deviceIdentifier">Unique device identifier</param>
-    /// <param name="telemetryData">Structured telemetry data object</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    Task PublishDeviceTelemetryAsync(string deviceIdentifier, object telemetryData, 
-                                   CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Sends command to specific device through MQTT command topic
-    /// </summary>
-    /// <param name="deviceIdentifier">Target device unique identifier</param>
-    /// <param name="commandType">Command type (power_on, power_off, set_temperature, etc.)</param>
-    /// <param name="commandParameters">Command-specific parameters as object</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    Task SendDeviceCommandAsync(string deviceIdentifier, string commandType, object commandParameters,
-                               CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Publishes system-wide alert notification to all subscribed clients
-    /// </summary>
-    /// <param name="alertType">Classification of alert (security, maintenance, energy, etc.)</param>
-    /// <param name="alertMessage">Human-readable alert description</param>
-    /// <param name="alertSeverity">Severity level (info, warning, error, critical)</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    Task PublishSystemAlertAsync(string alertType, string alertMessage, string alertSeverity,
-                                CancellationToken cancellationToken = default);
 }

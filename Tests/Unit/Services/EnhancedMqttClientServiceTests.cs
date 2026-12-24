@@ -216,108 +216,6 @@ public class EnhancedMqttClientServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData(null, "Device identifier cannot be null or empty")]
-    [InlineData("", "Device identifier cannot be null or empty")]
-    [Trait("Category", "Unit")]
-    [Trait("Component", "MqttClient")]
-    public async Task PublishDeviceTelemetryAsync_WithInvalidDeviceId_ShouldThrowArgumentException(string invalidDeviceId, string expectedErrorMessage)
-    {
-        // Arrange
-        var telemetryData = new { temperature = 23.5, humidity = 45.2 };
-
-        // Act & Assert
-        var exception = await Assert.ThrowsAsync<ArgumentException>(() => 
-            _mqttClientService.PublishDeviceTelemetryAsync(invalidDeviceId, telemetryData, _cancellationTokenSource.Token));
-        
-        exception.Message.Should().Contain(expectedErrorMessage);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    [Trait("Component", "MqttClient")]
-    public async Task PublishDeviceTelemetryAsync_WithNullTelemetryData_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        const string deviceId = "test-device-001";
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() => 
-            _mqttClientService.PublishDeviceTelemetryAsync(deviceId, null!, _cancellationTokenSource.Token));
-    }
-
-    [Theory]
-    [InlineData(null, "Device identifier cannot be null or empty")]
-    [InlineData("", "Device identifier cannot be null or empty")]
-    [Trait("Category", "Unit")]
-    [Trait("Component", "MqttClient")]
-    public async Task SendDeviceCommandAsync_WithInvalidDeviceId_ShouldThrowArgumentException(string invalidDeviceId, string expectedErrorMessage)
-    {
-        // Arrange
-        const string commandType = "power_on";
-        var commandParameters = new { intensity = 75 };
-
-        // Act & Assert
-        var exception = await Assert.ThrowsAsync<ArgumentException>(() => 
-            _mqttClientService.SendDeviceCommandAsync(invalidDeviceId, commandType, commandParameters, _cancellationTokenSource.Token));
-        
-        exception.Message.Should().Contain(expectedErrorMessage);
-    }
-
-    [Theory]
-    [InlineData(null, "Command type cannot be null or empty")]
-    [InlineData("", "Command type cannot be null or empty")]
-    [Trait("Category", "Unit")]
-    [Trait("Component", "MqttClient")]
-    public async Task SendDeviceCommandAsync_WithInvalidCommandType_ShouldThrowArgumentException(string invalidCommandType, string expectedErrorMessage)
-    {
-        // Arrange
-        const string deviceId = "test-device-001";
-        var commandParameters = new { intensity = 75 };
-
-        // Act & Assert
-        var exception = await Assert.ThrowsAsync<ArgumentException>(() => 
-            _mqttClientService.SendDeviceCommandAsync(deviceId, invalidCommandType, commandParameters, _cancellationTokenSource.Token));
-        
-        exception.Message.Should().Contain(expectedErrorMessage);
-    }
-
-    [Theory]
-    [InlineData(null, "Alert type cannot be null or empty")]
-    [InlineData("", "Alert type cannot be null or empty")]
-    [Trait("Category", "Unit")]
-    [Trait("Component", "MqttClient")]
-    public async Task PublishSystemAlertAsync_WithInvalidAlertType_ShouldThrowArgumentException(string invalidAlertType, string expectedErrorMessage)
-    {
-        // Arrange
-        const string alertMessage = "System alert message";
-        const string alertSeverity = "warning";
-
-        // Act & Assert
-        var exception = await Assert.ThrowsAsync<ArgumentException>(() => 
-            _mqttClientService.PublishSystemAlertAsync(invalidAlertType, alertMessage, alertSeverity, _cancellationTokenSource.Token));
-        
-        exception.Message.Should().Contain(expectedErrorMessage);
-    }
-
-    [Theory]
-    [InlineData(null, "Alert message cannot be null or empty")]
-    [InlineData("", "Alert message cannot be null or empty")]
-    [Trait("Category", "Unit")]
-    [Trait("Component", "MqttClient")]
-    public async Task PublishSystemAlertAsync_WithInvalidAlertMessage_ShouldThrowArgumentException(string invalidAlertMessage, string expectedErrorMessage)
-    {
-        // Arrange
-        const string alertType = "device_offline";
-        const string alertSeverity = "warning";
-
-        // Act & Assert
-        var exception = await Assert.ThrowsAsync<ArgumentException>(() => 
-            _mqttClientService.PublishSystemAlertAsync(alertType, invalidAlertMessage, alertSeverity, _cancellationTokenSource.Token));
-        
-        exception.Message.Should().Contain(expectedErrorMessage);
-    }
-
-    [Theory]
     [InlineData(null, "Topic name cannot be null or empty")]
     [InlineData("", "Topic name cannot be null or empty")]
     [Trait("Category", "Unit")]
@@ -325,7 +223,7 @@ public class EnhancedMqttClientServiceTests : IDisposable
     public async Task SubscribeAsync_WithInvalidTopicPattern_ShouldThrowArgumentException(string invalidTopicPattern, string expectedErrorMessage)
     {
         // Arrange
-        var messageHandler = new Func<string, string, Task>((topic, payload) => Task.CompletedTask);
+        var messageHandler = new Func<string, ReadOnlyMemory<byte>, bool, Task>((topic, payload, retained) => Task.CompletedTask);
 
         // Act & Assert
         var exception = await Assert.ThrowsAsync<ArgumentException>(() => 

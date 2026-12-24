@@ -320,12 +320,11 @@ builder.Services.AddHttpClient<IUtilityPriceProvider, UtilityPriceProvider>(clie
 builder.Services.AddScoped<IProtocolBridge, UnifiedProtocolBridge>();
 // Holds live mDNS discovery state, so it must outlive a single request scope.
 builder.Services.AddSingleton<MatterDiscoveryService>();
-builder.Services.AddScoped<DeviceShadowService>();
+// One for all requests, because it keeps the shadows in memory when there is no Redis.
+builder.Services.AddSingleton<DeviceShadowService>();
 builder.Services.AddScoped<UniversalDeviceBridge>();
 builder.Services.AddScoped<IDeviceAdapter, MatterDeviceAdapter>();
-builder.Services.AddScoped<IDeviceAdapter, MqttDeviceAdapter>();
 builder.Services.AddScoped<MatterDeviceAdapter>();
-builder.Services.AddScoped<MqttDeviceAdapter>();
 builder.Services.AddScoped<BleSimulationService>();
 
 // Invents readings for the demo devices, so it must never run next to real ones.
@@ -343,6 +342,8 @@ builder.Services.AddOptions<EnergyOptimizationSettings>()
     .ValidateOnStart();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHostedService<EnergyOptimizationBackgroundService>();
+// Before the connection, which stops first and so leaves the intake to save what has arrived.
+builder.Services.AddHostedService<MqttIntakeService>();
 builder.Services.AddHostedService<MqttConnectionService>();
 
 var app = builder.Build();

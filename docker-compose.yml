@@ -96,7 +96,7 @@ services:
     environment:
       - MqttBroker__Username=${MqttBroker__Username}
       - MqttBroker__Password=${MqttBroker__Password}
-    # Keeps the API's login in step with .env. Logins added for devices are left alone.
+    # Keeps the API's login and its rights in step with .env. Logins added for devices are left alone.
     command:
       - sh
       - -ec
@@ -109,11 +109,15 @@ services:
         logins=/mosquitto/data/passwords
         (umask 077; touch "$$logins")
         mosquitto_passwd -b "$$logins" "$$MqttBroker__Username" "$$MqttBroker__Password"
-        chown mosquitto:mosquitto "$$logins"
-        chmod 600 "$$logins"
+        acl=/mosquitto/data/acl
+        printf 'user %s\ntopic readwrite nexushome/#\ntopic read $$SYS/broker/uptime\n\n' "$$MqttBroker__Username" > "$$acl"
+        cat /mosquitto/config/mosquitto.acl >> "$$acl"
+        chown mosquitto:mosquitto "$$logins" "$$acl"
+        chmod 600 "$$logins" "$$acl"
         exec mosquitto -c /mosquitto/config/mosquitto.conf
     volumes:
       - ./Configuration/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./Configuration/mosquitto.acl:/mosquitto/config/mosquitto.acl:ro
       - mqtt-data:/mosquitto/data
       - mqtt-logs:/mosquitto/log
     networks:

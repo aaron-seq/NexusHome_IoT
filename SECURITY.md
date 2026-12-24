@@ -51,7 +51,7 @@ NexusHome is a learning project and has had no independent security review. Keep
 - **Signing key:** outside Development the API refuses to start without a `JwtAuthentication__SecretKey` of at least 32 characters. Generate a random one and keep it out of source control.
 - **First administrator:** set `InitialAdmin__Password` for the first start and remove it after signing in. See [SETUP.md](SETUP.md#first-administrator).
 - **Demo account:** Development creates a public `admin` account. Never make a Development instance reachable by others.
-- **MQTT broker:** the supplied [mosquitto.conf](Configuration/mosquitto.conf) refuses clients without a login, but any login can read and publish every topic, and traffic is not encrypted. Give each device its own [login](SETUP.md#mqtt-logins) and keep the broker on a trusted network.
+- **MQTT broker:** the supplied [mosquitto.conf](Configuration/mosquitto.conf) refuses clients without a login and lets each device use only its own topics, but traffic is not encrypted. Give each device its own [login](SETUP.md#mqtt-logins) and keep the broker on a trusted network.
 - **HTTPS:** terminate TLS at a reverse proxy, or keep `Security__UseHttpsRedirection` on and configure a certificate.
 
 ## Controls in place

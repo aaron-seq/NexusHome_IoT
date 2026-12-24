@@ -97,10 +97,6 @@ public class SmartDeviceManager : ISmartDeviceManager
         
         _logger.LogInformation("Device {DeviceId} ({Name}) added successfully", device.UniqueDeviceIdentifier, device.DeviceFriendlyName);
         
-        // The device is already stored, so a missed announcement must not fail the request.
-        await TryPublishAsync($"nexushome/devices/{device.UniqueDeviceIdentifier}/status",
-            new { Status = "Added", Timestamp = DateTime.UtcNow });
-        
         return device;
     }
 
@@ -158,7 +154,7 @@ public class SmartDeviceManager : ISmartDeviceManager
 
         // Refused rather than queued while offline: a command that arrives minutes
         // later would switch a physical device nobody is expecting to move.
-        if (!await TryPublishAsync($"nexushome/commands/{device.UniqueDeviceIdentifier}",
+        if (!await TrySendAsync(device.UniqueDeviceIdentifier,
                 new { Command = command, Timestamp = DateTime.UtcNow }))
         {
             return null;
@@ -174,7 +170,7 @@ public class SmartDeviceManager : ISmartDeviceManager
     }
 
     public Task<bool> SendCommandAsync(string deviceId, Guid executionId, DeviceCommandRequestDto command) =>
-        TryPublishAsync($"nexushome/commands/{deviceId}", new
+        TrySendAsync(deviceId, new
         {
             ExecutionId = executionId,
             Command = command.CommandType,
@@ -185,16 +181,16 @@ public class SmartDeviceManager : ISmartDeviceManager
             Timestamp = DateTime.UtcNow
         });
 
-    private async Task<bool> TryPublishAsync(string topic, object payload)
+    private async Task<bool> TrySendAsync(string deviceId, object command)
     {
         try
         {
-            await _mqttService.PublishAsync(topic, JsonSerializer.Serialize(payload));
+            await _mqttService.PublishAsync(DeviceTopics.Command(deviceId), JsonSerializer.Serialize(command));
             return true;
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "MQTT message to {Topic} was not sent", topic);
+            _logger.LogWarning(ex, "The command to device {DeviceId} was not sent", deviceId);
             return false;
         }
     }
@@ -208,6 +204,19 @@ public class SmartDeviceManager : ISmartDeviceManager
 
         _connectivity.RecordReport(device);
         return await _context.SaveTelemetryAsync(device, telemetry);
+    }
+
+    public async Task<bool> ConfirmStateAsync(string deviceId, bool isOn)
+    {
+        var device = await _context.SmartDevices
+            .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == deviceId && d.IsActive);
+        if (device == null)
+            return false;
+
+        _connectivity.RecordReport(device);
+        device.CurrentStatus = isOn ? DeviceOperationalStatus.ActiveAndRunning : DeviceOperationalStatus.InactiveOrIdle;
+        await _context.SaveChangesAsync();
+        return true;
     }
 
     public async Task ProcessTelemetryDataAsync(int deviceId, object telemetryData)

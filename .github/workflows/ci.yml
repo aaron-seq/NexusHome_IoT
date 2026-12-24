@@ -164,6 +164,24 @@ jobs:
             exit 1
           fi
           docker compose exec -T mqtt-broker mosquitto_pub -h localhost -u ci -P ci-only-password -t ci -m x
+
+          # A device may publish as itself only, and read only its own commands.
+          docker compose exec -T mqtt-broker mosquitto_passwd -b /mosquitto/data/passwords lamp-1 ci-only-password
+          docker compose restart mqtt-broker
+          docker compose up -d --wait mqtt-broker
+          publish() { docker compose exec -T mqtt-broker mosquitto_pub -h localhost -P ci-only-password -q 1 -r -m x -u "$1" -t "nexushome/devices/$2"; }
+          read_as() { docker compose exec -T mqtt-broker mosquitto_sub -h localhost -P ci-only-password -W 3 -v -u "$1" -t 'nexushome/devices/#' || true; }
+          publish lamp-1 lamp-1/telemetry
+          publish lamp-1 lamp-1/cmd
+          publish lamp-1 lamp-2/telemetry
+          seen=$(read_as ci)
+          publish ci lamp-1/cmd
+          publish ci lamp-2/cmd
+          seen="$seen, then $(read_as lamp-1)"
+          if [ "$seen" != "nexushome/devices/lamp-1/telemetry x, then nexushome/devices/lamp-1/cmd x" ]; then
+            echo "::error::Wrong topic rights: $seen"
+            exit 1
+          fi
           docker compose down
           docker compose -f docker-compose.yml -f docker-compose.prod.yml config --format json \
             | jq --exit-status '.services["mqtt-broker"].ports // [] | length == 0'

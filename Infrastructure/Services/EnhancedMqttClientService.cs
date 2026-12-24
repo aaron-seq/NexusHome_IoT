@@ -8,7 +8,6 @@ using NexusHome.IoT.Infrastructure.Configuration;
 using System.Collections.Concurrent;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -23,7 +22,7 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
     private readonly ILogger<EnhancedMqttClientService> _logger;
     private readonly MqttBrokerSettings _mqttConfiguration;
     private readonly IManagedMqttClient _managedMqttClient;
-    private readonly ConcurrentDictionary<string, Func<string, string, Task>> _subscriptionHandlers;
+    private readonly ConcurrentDictionary<string, Func<string, ReadOnlyMemory<byte>, bool, Task>> _subscriptionHandlers;
     private readonly SemaphoreSlim _connectionSemaphore;
     private bool _isDisposed;
 
@@ -35,7 +34,7 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
 
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _mqttConfiguration = mqttConfiguration.Value ?? throw new ArgumentNullException(nameof(mqttConfiguration));
-        _subscriptionHandlers = new ConcurrentDictionary<string, Func<string, string, Task>>();
+        _subscriptionHandlers = new ConcurrentDictionary<string, Func<string, ReadOnlyMemory<byte>, bool, Task>>();
         _connectionSemaphore = new SemaphoreSlim(1, 1);
         
         var mqttFactory = new MqttFactory();
@@ -208,10 +207,10 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
     /// Subscribes to MQTT topic pattern with message handler callback
     /// </summary>
     /// <param name="topicPattern">MQTT topic pattern with wildcard support</param>
-    /// <param name="messageHandler">Async callback for processing received messages</param>
+    /// <param name="messageHandler">Gets the topic, the payload and whether the message was retained</param>
     /// <param name="qualityOfService">Subscription QoS level</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    public async Task SubscribeAsync(string topicPattern, Func<string, string, Task> messageHandler, 
+    public async Task SubscribeAsync(string topicPattern, Func<string, ReadOnlyMemory<byte>, bool, Task> messageHandler, 
                                     int qualityOfService = 1, CancellationToken cancellationToken = default)
     {
         ValidateTopicName(topicPattern);
@@ -266,111 +265,6 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
             _logger.LogError(exception, "Failed to unsubscribe from topic pattern {TopicPattern}", topicPattern);
             throw;
         }
-    }
-
-    /// <summary>
-    /// Publishes structured device telemetry data
-    /// </summary>
-    /// <param name="deviceIdentifier">Unique device identifier</param>
-    /// <param name="telemetryData">Structured telemetry data object</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    public async Task PublishDeviceTelemetryAsync(string deviceIdentifier, object telemetryData, 
-                                                 CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrEmpty(deviceIdentifier))
-        {
-            throw new ArgumentException("Device identifier cannot be null or empty", nameof(deviceIdentifier));
-        }
-
-        if (telemetryData == null)
-        {
-            throw new ArgumentNullException(nameof(telemetryData));
-        }
-
-        var topicName = $"nexushome/devices/{deviceIdentifier}/telemetry";
-        var jsonPayload = JsonSerializer.Serialize(new
-        {
-            deviceId = deviceIdentifier,
-            timestamp = DateTime.UtcNow,
-            data = telemetryData
-        }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-
-        await PublishAsync(topicName, jsonPayload, qualityOfService: 1, retainMessage: false, cancellationToken);
-        
-        _logger.LogDebug("Published telemetry data for device {DeviceId} to topic {TopicName}", 
-            deviceIdentifier, topicName);
-    }
-
-    /// <summary>
-    /// Sends command to specific device through structured command topic
-    /// </summary>
-    /// <param name="deviceIdentifier">Target device identifier</param>
-    /// <param name="commandType">Command type identifier</param>
-    /// <param name="commandParameters">Command-specific parameters</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    public async Task SendDeviceCommandAsync(string deviceIdentifier, string commandType, object commandParameters,
-                                           CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrEmpty(deviceIdentifier))
-        {
-            throw new ArgumentException("Device identifier cannot be null or empty", nameof(deviceIdentifier));
-        }
-
-        if (string.IsNullOrEmpty(commandType))
-        {
-            throw new ArgumentException("Command type cannot be null or empty", nameof(commandType));
-        }
-
-        var topicName = $"nexushome/devices/{deviceIdentifier}/commands";
-        var commandPayload = JsonSerializer.Serialize(new
-        {
-            commandId = Guid.NewGuid().ToString(),
-            deviceId = deviceIdentifier,
-            commandType = commandType,
-            parameters = commandParameters,
-            timestamp = DateTime.UtcNow,
-            expiresAt = DateTime.UtcNow.AddMinutes(5)
-        }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-
-        await PublishAsync(topicName, commandPayload, qualityOfService: 1, retainMessage: false, cancellationToken);
-        
-        _logger.LogInformation("Sent command {CommandType} to device {DeviceId}", commandType, deviceIdentifier);
-    }
-
-    /// <summary>
-    /// Publishes system-wide alert notification
-    /// </summary>
-    /// <param name="alertType">Classification of alert</param>
-    /// <param name="alertMessage">Human-readable alert message</param>
-    /// <param name="alertSeverity">Severity level</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    public async Task PublishSystemAlertAsync(string alertType, string alertMessage, string alertSeverity,
-                                            CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrEmpty(alertType))
-        {
-            throw new ArgumentException("Alert type cannot be null or empty", nameof(alertType));
-        }
-
-        if (string.IsNullOrEmpty(alertMessage))
-        {
-            throw new ArgumentException("Alert message cannot be null or empty", nameof(alertMessage));
-        }
-
-        var topicName = "nexushome/system/alerts";
-        var alertPayload = JsonSerializer.Serialize(new
-        {
-            alertId = Guid.NewGuid().ToString(),
-            alertType = alertType,
-            message = alertMessage,
-            severity = alertSeverity ?? "info",
-            timestamp = DateTime.UtcNow,
-            source = "NexusHome-IoT-Platform"
-        }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-
-        await PublishAsync(topicName, alertPayload, qualityOfService: 1, retainMessage: true, cancellationToken);
-        
-        _logger.LogInformation("Published system alert: {AlertType} - {AlertMessage}", alertType, alertMessage);
     }
 
     private MqttClientOptions BuildClientOptions()
@@ -443,10 +337,10 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
         try
         {
             var topic = eventArgs.ApplicationMessage.Topic;
-            var payloadString = Encoding.UTF8.GetString(eventArgs.ApplicationMessage.PayloadSegment);
+            ReadOnlyMemory<byte> payload = eventArgs.ApplicationMessage.PayloadSegment;
             
             _logger.LogDebug("Received MQTT message on topic {Topic}, payload length: {PayloadLength} bytes", 
-                topic, payloadString.Length);
+                topic, payload.Length);
 
             // Find matching subscription handlers
             foreach (var subscription in _subscriptionHandlers)
@@ -455,7 +349,7 @@ public class EnhancedMqttClientService : IMqttClientService, IDisposable
                 {
                     try
                     {
-                        await subscription.Value(topic, payloadString);
+                        await subscription.Value(topic, payload, eventArgs.ApplicationMessage.Retain);
                     }
                     catch (Exception handlerException)
                     {

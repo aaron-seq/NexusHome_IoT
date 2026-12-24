@@ -16,9 +16,9 @@ For connection/login failures, check `docker compose ps` and the affected servic
 
 For missing tables/users, inspect startup initialization logs and [database provisioning](../SETUP.md#database-provisioning). SQL Server migrations are applied automatically; SQLite/InMemory create schema from the model and do not upgrade existing SQLite databases. Demo users are seeded only in Development. Back up existing data before a reviewed schema change; do not reset databases or delete volumes to diagnose a connection failure.
 
-For MQTT, verify broker reachability, credentials/TLS, and topics from [MqttBrokerSettings.cs](../Infrastructure/Configuration/MqttBrokerSettings.cs). Subscribe to `nexushome/#` in an isolated development environment to inspect telemetry/commands. "Not authorised" means the client has no [broker login](../SETUP.md#mqtt-logins), or the wrong one. If the broker keeps restarting, `docker compose logs mqtt-broker` says which setting is missing.
+For MQTT, verify broker reachability, credentials/TLS, and [topics](ARCHITECTURE.md#mqtt-topics). Subscribe to `nexushome/#` with the API's login in an isolated development environment to inspect telemetry/commands. If a message arrives at the broker but changes nothing, look for "MQTT message from device" in the API's log, which says why it was dropped. If it does not arrive, the login may not be the device's identifier: the broker discards what a login may not publish without telling the device. "Not authorised" means the client has no [broker login](../SETUP.md#mqtt-logins), or the wrong one. If the broker keeps restarting, `docker compose logs mqtt-broker` says which setting is missing.
 
-For a Redis connection failure, check the password in `ConnectionStrings:Redis`. An empty connection string permits local development with local SignalR and disabled shadow persistence. A reachable Redis instance is required when persistence/backplane operation is configured.
+For a Redis connection failure, check the password in `ConnectionStrings:Redis`. An empty connection string permits local development with local SignalR and device shadows that are kept in memory until the API stops. A reachable Redis instance is required when persistence/backplane operation is configured.
 
 ## API and browser
 

@@ -76,11 +76,6 @@ public class MqttBrokerSettings
     public int ReconnectDelaySeconds { get; set; } = 10;
 
     /// <summary>
-    /// Predefined topic patterns for different message types
-    /// </summary>
-    public MqttTopicConfiguration Topics { get; set; } = new();
-
-    /// <summary>
     /// Whether to enable automatic reconnection on connection loss
     /// </summary>
     public bool EnableAutoReconnect { get; set; } = true;
@@ -96,82 +91,3 @@ public class MqttBrokerSettings
     /// </summary>
     public bool EnableDetailedLogging { get; set; } = false;
 }
-
-/// <summary>
-/// Configuration for structured MQTT topic hierarchy used by the IoT platform
-/// Defines consistent topic patterns for different types of device communication
-/// </summary>
-public class MqttTopicConfiguration
-{
-    /// <summary>
-    /// Topic pattern for device telemetry data publishing
-    /// Default: nexushome/devices/{deviceId}/telemetry
-    /// </summary>
-    [Required]
-    public string DeviceTelemetry { get; set; } = "nexushome/devices/+/telemetry";
-
-    /// <summary>
-    /// Topic pattern for device status updates
-    /// Default: nexushome/devices/{deviceId}/status
-    /// </summary>
-    [Required]
-    public string DeviceStatus { get; set; } = "nexushome/devices/+/status";
-
-    /// <summary>
-    /// Topic pattern for sending commands to devices
-    /// Default: nexushome/devices/{deviceId}/commands
-    /// </summary>
-    [Required]
-    public string DeviceCommands { get; set; } = "nexushome/devices/+/commands";
-
-    /// <summary>
-    /// Topic pattern for system-wide alerts and notifications
-    /// Default: nexushome/system/alerts
-    /// </summary>
-    [Required]
-    public string SystemAlerts { get; set; } = "nexushome/system/alerts";
-
-    /// <summary>
-    /// Topic pattern for energy consumption data
-    /// Default: nexushome/energy/{deviceId}/data
-    /// </summary>
-    [Required]
-    public string EnergyData { get; set; } = "nexushome/energy/+/data";
-
-    /// <summary>
-    /// Topic pattern for automation rule execution notifications
-    /// Default: nexushome/automation/rules/executed
-    /// </summary>
-    [Required]
-    public string AutomationExecution { get; set; } = "nexushome/automation/rules/executed";
-
-    /// <summary>
-    /// Topic pattern for maintenance alert notifications
-    /// Default: nexushome/maintenance/{deviceId}/alerts
-    /// </summary>
-    [Required]
-    public string MaintenanceAlerts { get; set; } = "nexushome/maintenance/+/alerts";
-
-    /// <summary>
-    /// Topic pattern for security-related events and alerts
-    /// Default: nexushome/security/events
-    /// </summary>
-    [Required]
-    public string SecurityEvents { get; set; } = "nexushome/security/events";
-
-    /// <summary>
-    /// Topic pattern for weather data integration
-    /// Default: nexushome/weather/data
-    /// </summary>
-    [Required]
-    public string WeatherData { get; set; } = "nexushome/weather/data";
-
-    /// <summary>
-    /// Topic pattern for system health and diagnostics
-    /// Default: nexushome/system/health
-    /// </summary>
-    [Required]
-    public string SystemHealth { get; set; } = "nexushome/system/health";
-}
-
-
