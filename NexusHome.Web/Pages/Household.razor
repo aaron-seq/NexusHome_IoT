@@ -10,7 +10,7 @@
     <h1 tabindex="-1">Household</h1>
     @if (_draft is null && Session.IsAdministrator)
     {
-        <button type="button" class="main" @onclick="@(() => (_draft, _error, _done, _added, _promoting, _focus) = (new(), null, null, null, null, "main form input"))">Add a person</button>
+        <button type="button" class="main" @onclick="@(() => (_draft, _error, _failed, _done, _added, _promoting, _focus) = (new(), null, null, null, null, null, "main form input"))">Add a person</button>
     }
 </div>
 <AdminOnly>
@@ -63,7 +63,7 @@
         </EditForm>
     }
 
-    <Remote @ref="_accounts" T="List<HouseholdAccount>" Load="Api.GetAccountsAsync" KeepFresh What="the accounts" Context="accounts">
+    <Remote @ref="_accounts" T="List<HouseholdAccount>" Load="LoadAsync" KeepFresh What="the accounts" Context="accounts">
         <ul class="panel rows entries">
             @foreach (var account in accounts)
             {
@@ -87,7 +87,7 @@
                             {
                                 <p id="promotion">An administrator can change everything here, your account included.</p>
                                 <button type="button" class="main" id="confirm-role" aria-describedby="promotion" aria-disabled="@(_busy ? "true" : null)"
-                                        @onclick="() => ChangeRoleAsync(account)">Yes, make administrator</button>
+                                        @onclick="@(() => ChangeRoleAsync(account, "Administrator"))">Yes, make administrator</button>
                                 <button type="button" @onclick="@(() => (_promoting, _focus) = (null, $"#role-{account.Id}"))">Keep as user</button>
                             }
                             else if (account.Role == "User")
@@ -98,7 +98,7 @@
                             else
                             {
                                 <button type="button" class="quiet" id="role-@account.Id" aria-label="Make user: @account.Username"
-                                        aria-disabled="@(_busy ? "true" : null)" @onclick="() => ChangeRoleAsync(account)">Make user</button>
+                                        aria-disabled="@(_busy ? "true" : null)" @onclick="@(() => ChangeRoleAsync(account, "User"))">Make user</button>
                             }
                         </div>
                     }
@@ -137,8 +137,20 @@
         }
     }
 
+    private async Task<List<HouseholdAccount>> LoadAsync()
+    {
+        var accounts = await Api.GetAccountsAsync();
+        // Somebody else answered the open question. If it was this page, ChangeRoleAsync closes it.
+        if (!_busy && accounts.Find(account => account.Id == _promoting)?.Role != "User")
+        {
+            _promoting = null;
+        }
+
+        return accounts;
+    }
+
     private void AskToPromote(HouseholdAccount account) =>
-        (_promoting, _failed, _done, _added, _focus) = (account.Id, null, null, null, "#confirm-role");
+        (_promoting, _error, _failed, _done, _added, _focus) = (account.Id, null, null, null, null, "#confirm-role");
 
     private async Task AddAsync()
     {
@@ -178,7 +190,7 @@
         await _accounts!.ReloadAsync();
     }
 
-    private async Task ChangeRoleAsync(HouseholdAccount account)
+    private async Task ChangeRoleAsync(HouseholdAccount account, string role)
     {
         if (_busy)
         {
@@ -186,7 +198,6 @@
         }
 
         (_busy, _error, _failed, _done, _added) = (true, null, null, null, null);
-        var role = account.Role == "User" ? "Administrator" : "User";
         try
         {
             await Api.ChangeRoleAsync(account.Id, role);
@@ -214,7 +225,12 @@
         public string Name { get; set; } = "";
 
         [Required(ErrorMessage = "Enter a temporary password."), MinLength(12, ErrorMessage = "Use at least 12 characters.")]
-        public string Password { get; set; } = "";
+        public string Password
+        {
+            get;
+            // Nobody would see a space at an end, and so the person could not sign in.
+            set => field = value.Trim();
+        } = "";
 
         public string Role { get; set; } = "User";
     }

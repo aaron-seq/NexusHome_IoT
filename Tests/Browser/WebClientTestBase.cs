@@ -125,14 +125,14 @@ public abstract class WebClientTestBase : IClassFixture<WebClientFixture>, IAsyn
         (pressed!.Y - problem!.Y - problem.Height).Should().BeInRange(0, 40, "\"{0}\" belongs directly above \"{1}\"", text, button);
     }
 
-    /// <summary>Adds a light without the form.</summary>
+    /// <summary>Adds a device without the form, a light if there is no other <paramref name="type"/>.</summary>
     /// <returns>The number in the address of its page.</returns>
-    protected async Task<int> AddLightAsync(string id, string name)
+    protected async Task<int> AddDeviceAsync(string id, string name, int type = 1, string? room = null)
     {
         using var client = await _fixture.SignedInHttpClientAsync();
         var response = await client.PostAsJsonAsync("/api/v1/SmartDevices", new
         {
-            uniqueDeviceIdentifier = id, deviceFriendlyName = name, deviceType = 1, manufacturerName = "Acme", modelNumber = ""
+            uniqueDeviceIdentifier = id, deviceFriendlyName = name, deviceType = type, physicalLocation = room, manufacturerName = "Acme", modelNumber = ""
         });
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();

@@ -11,7 +11,7 @@
     }
 </div>
 
-<Remote T="List<Device>" Load="Api.GetDevicesAsync" KeepFresh What="your devices" Context="devices">
+<Remote @ref="_devices" T="List<Device>" Load="Api.GetDevicesAsync" KeepFresh What="your devices" Context="devices">
     @if (devices.Count == 0)
     {
         <section class="panel empty">
@@ -83,7 +83,7 @@
                             }
                             @if (Show.CanSwitch(device))
                             {
-                                <DeviceSwitch Device="device" />
+                                <DeviceSwitch Device="device" Reload="() => _devices!.ReloadAsync()" />
                             }
                         </li>
                     }
@@ -98,6 +98,8 @@
 </Remote>
 
 @code {
+    private Remote<List<Device>>? _devices;
+
     [SupplyParameterFromQuery] private string? Search { get; set; }
     [SupplyParameterFromQuery] private string? Room { get; set; }
     [SupplyParameterFromQuery] private string? State { get; set; }

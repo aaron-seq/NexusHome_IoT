@@ -5,7 +5,7 @@
 <p class="way"><a href="devices">All devices</a></p>
 <h1 tabindex="-1">@(_name ?? "Device")</h1>
 
-<Remote @key="Id" T="Found" Load="LoadAsync" KeepFresh What="this device" Context="found">
+<Remote @key="Id" @ref="_device" T="Found" Load="LoadAsync" KeepFresh What="this device" Context="found">
     @if (found.Device is not { } device)
     {
         <p>NexusHome has no such device.</p>
@@ -18,7 +18,7 @@
                 <div class="now">
                     @if (Show.CanSwitch(device))
                     {
-                        <DeviceSwitch Device="device" />
+                        <DeviceSwitch Device="device" Reload="() => _device!.ReloadAsync()" />
                     }
                     @if (device is { IsOnline: true, LastSeen: { } reported })
                     {
@@ -75,6 +75,7 @@
 </Remote>
 
 @code {
+    private Remote<Found>? _device;
     private string? _name;
 
     [Parameter] public int Id { get; set; }

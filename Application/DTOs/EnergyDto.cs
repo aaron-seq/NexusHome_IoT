@@ -59,6 +59,11 @@ public class DeviceConsumptionBreakdown
     /// </summary>
     public bool IsMeter { get; set; }
 
+    /// <summary>
+    /// False for electricity meters, solar panels, inverters and batteries
+    /// </summary>
+    public bool CountsAsUse { get; set; }
+
     public decimal Consumption { get; set; }
     public decimal Percentage { get; set; }
 }
@@ -117,12 +122,13 @@ public class DailyCostBreakdown
     public decimal? LegacyCost { get; set; }
 
     /// <summary>
-    /// The part of the consumption from electricity meters, which measure what the other devices use a second time
+    /// The part of the consumption that is not use: from electricity meters, which measure what the other
+    /// devices use a second time, and from solar panels, inverters and batteries
     /// </summary>
     public decimal MeterConsumption { get; set; }
 
     /// <summary>
-    /// The part of the cost from electricity meters
+    /// The part of the cost from the same devices
     /// </summary>
     public decimal? MeterCost { get; set; }
 }

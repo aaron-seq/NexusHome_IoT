@@ -28,6 +28,12 @@ public class EnergyController : ControllerBase
     // Room for a leap year in which the clocks change.
     private static readonly TimeSpan MaxCostPeriod = TimeSpan.FromDays(367);
 
+    // A meter measures what the other devices use a second time. The others make power or store it.
+    private static readonly DeviceCategory[] NotUse =
+    [
+        DeviceCategory.ElectricityMeterDevice, DeviceCategory.SolarPanelSystem, DeviceCategory.SolarInverterUnit, DeviceCategory.BatteryStorageSystem
+    ];
+
     private readonly SmartHomeDbContext _context;
     private readonly EnergyPriceSettings _price;
     private readonly ILogger<EnergyController> _logger;
@@ -108,6 +114,7 @@ public class EnergyController : ControllerBase
                     DeviceId = d.UniqueDeviceIdentifier,
                     DeviceName = d.DeviceFriendlyName,
                     IsMeter = d.DeviceType == DeviceCategory.ElectricityMeterDevice,
+                    CountsAsUse = !NotUse.Contains(d.DeviceType),
                     Consumption = d.Consumption,
                     Percentage = totalConsumption > 0 ? (d.Consumption / totalConsumption) * 100 : 0
                 })
@@ -179,7 +186,7 @@ public class EnergyController : ControllerBase
 
         try
         {
-            // At most 96 rows for each day, meters and legacy readings apart, leave the database, however many
+            // At most 96 rows for each day, legacy readings and what is not use apart, leave the database, however many
             // readings there are. Every zone is now a multiple of 15 minutes from UTC, so a quarter of an hour is
             // never part of two local days. The device type must be in the key: EF would read all readings again
             // for each group if a sum used it.
@@ -191,7 +198,7 @@ public class EnergyController : ControllerBase
                     e.MeasurementTimestamp.Hour,
                     Quarter = e.MeasurementTimestamp.Minute / 15,
                     IsLegacy = e.IntervalEnd == null,
-                    IsMeter = e.SmartHomeDevice.DeviceType == DeviceCategory.ElectricityMeterDevice
+                    IsNotUse = NotUse.Contains(e.SmartHomeDevice.DeviceType)
                 })
                 .Select(g => new
                 {
@@ -199,7 +206,7 @@ public class EnergyController : ControllerBase
                     g.Key.Hour,
                     g.Key.Quarter,
                     g.Key.IsLegacy,
-                    g.Key.IsMeter,
+                    g.Key.IsNotUse,
                     Consumption = g.Sum(e => e.PowerConsumptionKilowattHours)
                 })
                 .ToListAsync(HttpContext.RequestAborted);
@@ -220,8 +227,8 @@ public class EnergyController : ControllerBase
                         Consumption = day.Sum(q => q.Consumption),
                         Cost = day.Sum(q => q.Consumption) * _price.PerKwh,
                         LegacyCost = day.Where(q => q.IsLegacy).Sum(q => q.Consumption) * _price.PerKwh,
-                        MeterConsumption = day.Where(q => q.IsMeter).Sum(q => q.Consumption),
-                        MeterCost = day.Where(q => q.IsMeter).Sum(q => q.Consumption) * _price.PerKwh
+                        MeterConsumption = day.Where(q => q.IsNotUse).Sum(q => q.Consumption),
+                        MeterCost = day.Where(q => q.IsNotUse).Sum(q => q.Consumption) * _price.PerKwh
                     })
                     .ToList(),
                 Period = new DatePeriod { From = startDate, To = endDate }
@@ -252,8 +259,8 @@ public class EnergyController : ControllerBase
     /// A device counts if its intervals cover at least 24 hours, and at least 75% of the time since the
     /// first one; <c>devicesLeftOut</c> is the number of other devices with intervals. If no device counts,
     /// <c>hasSufficientData</c> is false and there is no prediction. Legacy readings, which have no
-    /// measured interval, are not used. Electricity meters are not used either, because they measure what
-    /// the other devices use a second time. All times are UTC.
+    /// measured interval, are not used. Electricity meters, which measure what the other devices use a
+    /// second time, solar panels, inverters and batteries are not used either. All times are UTC.
     /// </remarks>
     /// <param name="hours">Number of hours to forecast (default: 24, max: 168)</param>
     /// <returns>Predicted energy usage</returns>
@@ -276,7 +283,7 @@ public class EnergyController : ControllerBase
                 _context.EnergyConsumptions
                     .Where(e => e.MeasurementTimestamp > baselineStart - TelemetryInterval.MaxLength
                         && e.MeasurementTimestamp < baselineEnd && e.IntervalEnd > baselineStart
-                        && e.SmartHomeDevice.DeviceType != DeviceCategory.ElectricityMeterDevice),
+                        && !NotUse.Contains(e.SmartHomeDevice.DeviceType)),
                 HttpContext.RequestAborted);
 
             var devices = usage

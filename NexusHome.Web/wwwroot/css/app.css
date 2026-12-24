@@ -190,7 +190,7 @@ h1:focus, main:focus { outline: none; }
 
 dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.5rem 1rem; }
 dt { color: var(--soft); }
-dd { overflow-wrap: anywhere; }
+dd { overflow-wrap: anywhere; white-space: pre-wrap; }
 
 code { padding: 0.125rem 0.25rem; background: var(--page); border-radius: 4px; font: 0.875rem/1.5 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
 .copy { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
