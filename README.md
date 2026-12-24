@@ -18,7 +18,7 @@ docker compose -f demo/compose.yml up --build
 
 Then open [localhost:5080](http://localhost:5080) and sign in as `demo` with the password that the terminal shows. After about three minutes the washing machine has finished and the garage freezer has gone offline, and both have raised an alert. Ctrl+C stops the demo and keeps its data. `docker compose -f demo/compose.yml down -v --rmi local` deletes everything except `demo/secrets.env`, a copy of the password that you can delete too. On Linux, use Docker Engine 28 or later: with older ones, other computers on your network can reach the demo.
 
-![The home page of the demo: the garage freezer is offline, a bar for the power that each room uses, and two open alerts](docs/images/demo.png)
+![The home page of the demo: four of five switches are on, the devices use 1.50 kW, energy today costs €0.05, a bar for the power that each room uses, and two open alerts](docs/images/demo.png)
 
 > [!IMPORTANT]
 > This is a learning project, not a finished home hub. Several parts return simulated data, and the table below says which. Do not expose it to the internet or rely on it to control real equipment.
