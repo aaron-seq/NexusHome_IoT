@@ -22,6 +22,9 @@ public class DeviceDto
     
     public bool IsOnline { get; set; }
     
+    /// <summary>
+    /// Whether the device was last told to be on. Deleted devices are not returned at all.
+    /// </summary>
     public bool IsActive { get; set; }
     
     public decimal PowerConsumption { get; set; }

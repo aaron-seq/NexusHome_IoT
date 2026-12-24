@@ -43,6 +43,10 @@ namespace NexusHome.IoT.Infrastructure.Data
             modelBuilder.Entity<SmartHomeDevice>(entity =>
             {
                 entity.HasIndex(device => device.UniqueDeviceIdentifier).IsUnique();
+
+                // An update fails if the device was deleted or brought back since it was read, so of two
+                // requests that bring the same device back only one succeeds.
+                entity.Property(device => device.IsActive).IsConcurrencyToken();
             });
 
             // Device history and alert queries are time-ranged per device,

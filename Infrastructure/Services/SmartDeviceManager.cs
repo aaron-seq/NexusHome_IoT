@@ -30,15 +30,19 @@ public class SmartDeviceManager : ISmartDeviceManager
         _connectivity = connectivity;
     }
 
-    public async Task<IEnumerable<SmartHomeDevice>> GetAllDevicesAsync()
+    public async Task<PagedResponse<SmartHomeDevice>> GetDevicesAsync(DeviceCategory? category, int pageNumber, int pageSize)
     {
-        var devices = await _context.SmartDevices
+        var matching = _context.SmartDevices
             .AsNoTracking()
-            .Where(d => d.IsActive)
+            .Where(d => d.IsActive && (category == null || d.DeviceType == category));
+        var devices = await matching
             .OrderBy(d => d.DeviceFriendlyName)
+            .ThenBy(d => d.Id) // Names repeat; without this a device could be on two pages or on none.
+            .Skip((pageNumber - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync();
         devices.ForEach(ShowCurrentStatus);
-        return devices;
+        return new(devices, await matching.CountAsync(), pageNumber, pageSize);
     }
 
     // Callers send these objects to users, so they carry the current status instead
@@ -65,11 +69,6 @@ public class SmartDeviceManager : ISmartDeviceManager
         return device;
     }
     
-    public async Task<bool> IsIdentifierInUseAsync(string deviceId)
-    {
-        return await _context.SmartDevices.AnyAsync(d => d.UniqueDeviceIdentifier == deviceId);
-    }
-
     // Overload for string identifier if needed, or stick to Int ID for internal, String for external
     // Interface defines Int currently.
 
@@ -81,7 +80,19 @@ public class SmartDeviceManager : ISmartDeviceManager
         // Registering a device is not a report from it, whatever the request says.
         device.IsCurrentlyOnline = false;
         
-        _context.SmartDevices.Add(device);
+        var deleted = await _context.SmartDevices
+            .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == device.UniqueDeviceIdentifier && !d.IsActive);
+        if (deleted == null)
+        {
+            _context.SmartDevices.Add(device);
+        }
+        else
+        {
+            device.Id = deleted.Id;
+            _context.Entry(deleted).CurrentValues.SetValues(device);
+            device = deleted;
+        }
+
         await _context.SaveChangesAsync();
         
         _logger.LogInformation("Device {DeviceId} ({Name}) added successfully", device.UniqueDeviceIdentifier, device.DeviceFriendlyName);
@@ -96,12 +107,14 @@ public class SmartDeviceManager : ISmartDeviceManager
     public async Task<SmartHomeDevice> UpdateDeviceAsync(SmartHomeDevice device)
     {
         var existingDevice = await _context.SmartDevices
-            .FirstOrDefaultAsync(d => d.Id == device.Id);
+            .FirstOrDefaultAsync(d => d.Id == device.Id && d.IsActive);
         
         if (existingDevice == null)
-            throw new ArgumentException($"Device {device.Id} not found");
+            throw new KeyNotFoundException($"Device {device.Id} not found");
         
         existingDevice.DeviceFriendlyName = device.DeviceFriendlyName;
+        existingDevice.DeviceDescription = device.DeviceDescription;
+        existingDevice.MaximumPowerRating = device.MaximumPowerRating;
         existingDevice.PhysicalLocation = device.PhysicalLocation;
         existingDevice.RoomAssignment = device.RoomAssignment;
         existingDevice.DeviceConfigurationJson = device.DeviceConfigurationJson;
@@ -128,29 +141,49 @@ public class SmartDeviceManager : ISmartDeviceManager
         
         await _context.SaveChangesAsync();
         
-        _logger.LogInformation("Device {DeviceId} marked as inactive", deviceId);
+        _logger.LogInformation("Device {DeviceId} deleted; its readings are kept", deviceId);
         
         return true;
     }
 
-    public async Task<bool> ToggleDeviceAsync(int deviceId)
+    public async Task<bool?> ToggleDeviceAsync(int deviceId)
     {
         var device = await GetDeviceByIdAsync(deviceId);
         if (device == null)
-            return false;
+            return null;
         
-        // Refused rather than queued while offline: a toggle that arrives minutes
+        // The wanted state rather than "toggle", so a message that arrives twice does no harm.
+        var turnOn = !device.IsSwitchedOn;
+        var command = turnOn ? "on" : "off";
+
+        // Refused rather than queued while offline: a command that arrives minutes
         // later would switch a physical device nobody is expecting to move.
         if (!await TryPublishAsync($"nexushome/commands/{device.UniqueDeviceIdentifier}",
-                new { Command = "toggle", Timestamp = DateTime.UtcNow }))
+                new { Command = command, Timestamp = DateTime.UtcNow }))
         {
-            return false;
+            return null;
         }
 
-        _logger.LogInformation("Toggle command sent to device {DeviceId}", device.UniqueDeviceIdentifier);
+        device.CurrentStatus = turnOn ? DeviceOperationalStatus.ActiveAndRunning : DeviceOperationalStatus.InactiveOrIdle;
+        device.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+
+        _logger.LogInformation("Command {Command} sent to device {DeviceId}", command, device.UniqueDeviceIdentifier);
         
-        return true;
+        return turnOn;
     }
+
+    public Task<bool> SendCommandAsync(string deviceId, Guid executionId, DeviceCommandRequestDto command) =>
+        TryPublishAsync($"nexushome/commands/{deviceId}", new
+        {
+            ExecutionId = executionId,
+            Command = command.CommandType,
+            Parameters = command.CommandParameters,
+            Priority = command.PriorityLevel,
+            command.TimeoutSeconds,
+            command.RequireConfirmation,
+            Timestamp = DateTime.UtcNow
+        });
 
     private async Task<bool> TryPublishAsync(string topic, object payload)
     {
@@ -164,6 +197,17 @@ public class SmartDeviceManager : ISmartDeviceManager
             _logger.LogWarning(ex, "MQTT message to {Topic} was not sent", topic);
             return false;
         }
+    }
+
+    public async Task<bool?> SaveTelemetryAsync(DeviceTelemetryRequest telemetry)
+    {
+        var device = await _context.SmartDevices
+            .FirstOrDefaultAsync(d => d.UniqueDeviceIdentifier == telemetry.DeviceId && d.IsActive);
+        if (device == null)
+            return null;
+
+        _connectivity.RecordReport(device);
+        return await _context.SaveTelemetryAsync(device, telemetry);
     }
 
     public async Task ProcessTelemetryDataAsync(int deviceId, object telemetryData)
