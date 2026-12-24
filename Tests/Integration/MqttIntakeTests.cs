@@ -286,6 +286,40 @@ public sealed class MqttIntakeTests : IAsyncLifetime
         _topicsFromTheApi.Should().BeEmpty();
     }
 
+    // SQL Server finds the device in any case, but MQTT topics are case-sensitive: this sender would get no commands.
+    [Fact]
+    public async Task IdentifierInAnotherCase_IsNotTheDevice()
+    {
+        var saves = new ConcurrentQueue<string>();
+        await using var host = await StartHostAsync(services => services.AddScoped(_ => Manager(deviceId =>
+        {
+            saves.Enqueue(deviceId);
+            return Task.CompletedTask;
+        })));
+
+        await PublishAsync(Meter.ToUpperInvariant(), "telemetry", "{}");
+        await PublishAsync("next", "telemetry", "{}");
+
+        await EventuallyAsync(() => saves.Contains("next"), "the next message must still arrive");
+        saves.Should().Equal("next");
+        _log.Dropped.Should().ContainSingle().Which.Should().Contain("no such device");
+    }
+
+    [Theory]
+    [InlineData("telemetry")]
+    [InlineData("status")]
+    public async Task BytesThatAreNotText_AreDroppedLikeOtherInvalidInput(string kind)
+    {
+        await using var host = await StartHostAsync();
+        await SeedAsync(host, Meter);
+        byte[] payload = [.. "{ \"state\": \""u8, 0xFF, .. "\", \"deviceId\": \""u8, 0xFF, .. "\" }"u8];
+
+        await PublishAsync(Meter, kind, "", message => message.PayloadSegment = payload);
+
+        await EventuallyAsync(() => _log.Dropped.Any(line => line.Contains("not valid JSON")), "it must be dropped as invalid");
+        Read(host, Meter).IsCurrentlyOnline.Should().BeFalse();
+    }
+
     [Fact]
     public async Task SlowDatabase_HoldsUpNoCommands_AndTheQueueStaysBounded()
     {
@@ -429,6 +463,8 @@ public sealed class MqttIntakeTests : IAsyncLifetime
     private static ISmartDeviceManager Manager(Func<string, Task> save)
     {
         var manager = new Mock<ISmartDeviceManager>();
+        manager.Setup(m => m.GetDeviceByIdAsync(It.IsAny<string>()))
+            .ReturnsAsync((string deviceId) => new SmartHomeDevice { UniqueDeviceIdentifier = deviceId.ToLowerInvariant() });
         manager.Setup(m => m.SaveTelemetryAsync(It.IsAny<DeviceTelemetryRequest>()))
             .Returns(async (DeviceTelemetryRequest telemetry) =>
             {
