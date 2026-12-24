@@ -615,7 +615,7 @@ public sealed class TelemetryIntervalTests
                 uniqueDeviceIdentifier = deviceId,
                 deviceFriendlyName = "Meter",
                 manufacturerName = "Acme",
-                deviceType = (int)DeviceCategory.EnergyMeter
+                deviceType = (int)DeviceCategory.SmartOutlet
             });
             response.StatusCode.Should().Be(HttpStatusCode.Created);
         }
