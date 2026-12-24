@@ -428,6 +428,7 @@ namespace NexusHome.IoT.Infrastructure.Data.SqliteMigrations
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("IsActive")
+                        .IsConcurrencyToken()
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("IsCurrentlyOnline")
