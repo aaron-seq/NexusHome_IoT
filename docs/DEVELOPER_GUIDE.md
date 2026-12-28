@@ -33,14 +33,14 @@ Coverage output is reproducible and ignored. The integration fixture replaces da
 
 "make" is optional. "Makefile" (../Makefile) wraps these commands and container tools. "make smoke" uses a POSIX shell to start/probe the API; use the README commands and HTTP probes directly in PowerShell. "make clean" uses "dotnet clean" for the selected configuration and retains persistent data. For API development, use "make run" or "dotnet watch --project NexusHome.IoT.csproj run -- --environment Development". "dotnet format" is built into the SDK.
 
-Common tasks
+## Common tasks
 
 - Device type: update "DeviceCategory" in "Models.cs" (../Core/Domain/Models.cs), relevant manager/adapter mappings, DTOs, and meaningful service tests.
 - HTTP endpoint: extend the appropriate controller under "Controllers/" or "API/Controllers/", keep its route/authentication contract explicit, and add DTO/validator and HTTP tests where needed. Validator classes alone do not establish runtime validation; check registration in "Program.cs" (../Program.cs).
 - Dependency: inspect source, DI, scripts, runtime assets, and packaging before removal. Use the package manager, preserve required transitive behavior, and verify restore/build/test/publish.
 - Schema: follow "database provisioning" (../SETUP.md#database-provisioning); review migrations and backup/recovery before touching existing data.
 
-Debugging
+## Debugging
 
 In browser DevTools, inspect WebSocket requests to "/hubs/deviceStatus" and "/hubs/energy", then check CORS and authentication before treating connection failure as a transport bug. "SignalRService.cs" (../NexusHome.Web/Services/SignalRService.cs) defines the client's event names and connection behavior.
 
