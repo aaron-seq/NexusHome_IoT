@@ -4,7 +4,7 @@ Use "SETUP.md" (../SETUP.md) for installation and configuration, "ARCHITECTURE.m
 
 Checks
 
-Name the solution explicitly: the root contains both a ".sln" and ".csproj".
+Name the solution explicitly: the root contains both a ".sln" and ".csproj"
 
 dotnet restore NexusHome.IoT.sln
 dotnet build NexusHome.IoT.sln --configuration Release --no-restore
@@ -16,10 +16,11 @@ The "quickstart workflow" (../.github/workflows/quickstart.yml) runs the README 
 The Blazor client is outside the solution/CI; build it separately with "dotnet build NexusHome.Web/NexusHome.Web.csproj --configuration Release" when changing client files ("#39" (https://github.com/aaron-seq/NexusHome_IoT/issues/39)).
 
 Tests use "Category" traits to distinguish unit and integration tests. Use the Category filter to select a subset:
-
+```sh
 dotnet test NexusHome.IoT.sln --filter Category=Unit
 dotnet test NexusHome.IoT.sln --filter Category=Integration
-dotnet test NexusHome.IoT.sln --collect:"XPlat Code Coverage" --results-directory ./TestResults
+dotnet test NexusHome.IoT.sln --collect:"XPlat Code Coverage on" --results-directory ./TestResults
+``` 
 
 There are currently 52 Unit and 16 Integration tests carrying Category traits. The "ClusterHandlerTests" and "CorsOriginsTests" files contain 32 tests without Category traits yet. Consequently, the Unit filter selects 52 tests, not all unit tests.
 
