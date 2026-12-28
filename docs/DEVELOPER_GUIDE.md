@@ -19,7 +19,7 @@ Tests use "Category" traits to distinguish unit and integration tests. Use the C
 ```sh
 dotnet test NexusHome.IoT.sln --filter Category=Unit
 dotnet test NexusHome.IoT.sln --filter Category=Integration
-dotnet test NexusHome.IoT.sln --collect:"XPlat Code Coverage on" --results-directory ./TestResults
+dotnet test NexusHome.IoT.sln --collect:"XPlat Code Coverage" --results-directory ./TestResults
 ``` 
 
 There are currently 52 Unit and 16 Integration tests carrying Category traits. The "ClusterHandlerTests" and "CorsOriginsTests" files contain 32 tests without Category traits yet. Consequently, the Unit filter selects 52 tests, not all unit tests.
