@@ -1,15 +1,17 @@
-Developer guide
+# Developer guide
 
-Use "SETUP.md" (../SETUP.md) for installation and configuration, "ARCHITECTURE.md" (ARCHITECTURE.md) to find components, and "TROUBLESHOOTING.md" (TROUBLESHOOTING.md) for failures.
+Use [SETUP.md](../SETUP.md) for installation and configuration, [ARCHITECTURE.md](../ARCHITECTURE.md) to find components, and [TROUBLESHOOTING.md](../TROUBLESHOOTING.md) for failures.
 
-Checks
+## Checks
 
-Name the solution explicitly: the root contains both a ".sln" and ".csproj"
+Name the solution explicitly: the root contains both a `.sln` and `.csproj`.
 
+```sh
 dotnet restore NexusHome.IoT.sln
 dotnet build NexusHome.IoT.sln --configuration Release --no-restore
 dotnet test NexusHome.IoT.sln --configuration Release --no-build
 dotnet format NexusHome.IoT.sln --verify-no-changes --no-restore
+```
 
 The "quickstart workflow" (../.github/workflows/quickstart.yml) runs the README quickstart on Linux and Windows, so change both together. It also starts the Compose stack in Production and signs in as the first administrator. The ".github/workflows/ci.yml" (../.github/workflows/ci.yml) workflow builds the API/test solution, runs tests with coverage, audits dependencies, builds and probes the API image, and scans the repository. Formatting is a local check; CI does not currently run it or enforce a coverage threshold. Report existing warnings and documented skips separately from regressions.
 
