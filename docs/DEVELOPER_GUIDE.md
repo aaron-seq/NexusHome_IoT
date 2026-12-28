@@ -46,7 +46,8 @@ In browser DevTools, inspect WebSocket requests to "/hubs/deviceStatus" and "/hu
 
 For MQTT, subscribe using credentials/TLS matching your development broker:
 
+```sh
 mosquitto_sub -h localhost -t "nexushome/#" -v
-
+```
 Logging goes through Serilog, so levels come from the "Serilog" section; "Logging:LogLevel" has no effect. For SQL queries, set "Serilog:MinimumLevel:Override:Microsoft.EntityFrameworkCore.Database.Command" to "Information" in local development configuration. Review logs for sensitive values before sharing them. Runtime controls and service registrations live in "Program.cs" (../Program.cs), not merely in package references or configuration examples.
 Documentation verified: setup, architecture, troubleshooting, and test instructions are maintained here.
