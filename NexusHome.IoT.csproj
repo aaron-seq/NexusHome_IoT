@@ -61,7 +61,7 @@
 
     <!-- Security -->
     <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />
-    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.26.0" />
     <!--
       Direct pin to override the vulnerable Microsoft.Bcl.Cryptography 10.0.2
       that Microsoft.IdentityModel.Tokens resolves transitively
