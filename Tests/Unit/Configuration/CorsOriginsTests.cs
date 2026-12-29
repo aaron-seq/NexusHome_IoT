@@ -5,6 +5,7 @@ using Xunit;
 
 namespace NexusHome.IoT.Tests.Unit.Configuration;
 
+[Trait("Category", "Unit")]
 public class CorsOriginsTests
 {
     private static readonly string[] Fallback = ["http://localhost:5000"];

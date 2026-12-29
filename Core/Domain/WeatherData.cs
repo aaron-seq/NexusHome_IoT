@@ -14,10 +14,10 @@ namespace NexusHome.IoT.Core.Domain
 
         // Backward-compatible alias property
         [NotMapped]
-        public DateTime Timestamp 
-        { 
-            get => RecordedAt; 
-            set => RecordedAt = value; 
+        public DateTime Timestamp
+        {
+            get => RecordedAt;
+            set => RecordedAt = value;
         }
     }
 }

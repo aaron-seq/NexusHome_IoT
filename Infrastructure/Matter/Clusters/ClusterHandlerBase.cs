@@ -8,12 +8,12 @@ namespace NexusHome.IoT.Infrastructure.Matter.Clusters;
 public abstract class ClusterHandlerBase
 {
     protected readonly ILogger _logger;
-    
+
     /// <summary>
     /// Matter cluster ID (e.g., 0x0006 for OnOff, 0x0008 for LevelControl).
     /// </summary>
     public abstract uint ClusterId { get; }
-    
+
     /// <summary>
     /// Human-readable cluster name.
     /// </summary>
@@ -29,6 +29,7 @@ public abstract class ClusterHandlerBase
     /// </summary>
     /// <param name="commandId">Matter command ID</param>
     /// <param name="payload">Command payload</param>
+    /// <param name="cancellationToken">Cancels the call</param>
     /// <returns>Response payload if any</returns>
     public abstract Task<ClusterCommandResult> HandleCommandAsync(uint commandId, byte[]? payload, CancellationToken cancellationToken = default);
 
@@ -59,7 +60,7 @@ public class ClusterCommandResult
     public uint? StatusCode { get; set; }
     public byte[]? ResponsePayload { get; set; }
     public string? ErrorMessage { get; set; }
-    
+
     public static ClusterCommandResult Ok(byte[]? response = null) => new() { Success = true, ResponsePayload = response };
     public static ClusterCommandResult Fail(string error, uint statusCode = 0x01) => new() { Success = false, ErrorMessage = error, StatusCode = statusCode };
 }

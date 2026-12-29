@@ -1,0 +1,37 @@
+@page "/account"
+@inject Session Session
+
+<PageTitle>Account | NexusHome</PageTitle>
+<div class="title">
+    <h1 tabindex="-1">Account</h1>
+    <button type="button" @onclick="SignOutAsync">Sign out</button>
+</div>
+<p>Signed in as <strong>@Session.UserName</strong>, @(Session.IsAdministrator ? "an administrator" : "a user"). Signing out also signs you out in other tabs of this browser.</p>
+@if (_signOutError is not null)
+{
+    <p class="problem" role="alert">You are still signed in. @_signOutError</p>
+}
+
+@if (Session.IsAdministrator)
+{
+    <p class="way"><a href="household">Accounts of your household</a></p>
+}
+
+<PasswordForm Title="Change password" CurrentLabel="Current password" />
+
+@code {
+    private string? _signOutError;
+
+    private async Task SignOutAsync()
+    {
+        _signOutError = null;
+        try
+        {
+            await Session.SignOutAsync();
+        }
+        catch (ApiException exception)
+        {
+            _signOutError = exception.Message;
+        }
+    }
+}

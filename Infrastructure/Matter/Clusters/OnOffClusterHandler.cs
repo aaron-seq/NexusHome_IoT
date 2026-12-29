@@ -71,7 +71,7 @@ public class OnOffClusterHandler : ClusterHandlerBase
                     _offWaitTime = BitConverter.ToUInt16(payload, 3);
                     _isOn = true;
                     OnStateChanged?.Invoke(_isOn);
-                    _logger.LogInformation("Device ON with timed off: {OnTime}ds, wait: {OffWaitTime}ds", 
+                    _logger.LogInformation("Device ON with timed off: {OnTime}ds, wait: {OffWaitTime}ds",
                         _onTime / 10.0, _offWaitTime / 10.0);
                 }
                 return ClusterCommandResult.Ok();
@@ -92,7 +92,7 @@ public class OnOffClusterHandler : ClusterHandlerBase
             ATTR_START_UP_ON_OFF => new ClusterAttributeValue { AttributeId = attributeId, Value = (byte)_startUpOnOff, Type = ClusterAttributeType.Enum8, Success = true },
             _ => new ClusterAttributeValue { AttributeId = attributeId, Success = false, ErrorMessage = $"Unknown attribute: 0x{attributeId:X4}" }
         };
-        
+
         return Task.FromResult(result);
     }
 
@@ -105,15 +105,15 @@ public class OnOffClusterHandler : ClusterHandlerBase
                 case ATTR_ON_TIME:
                     _onTime = Convert.ToUInt16(value);
                     return Task.FromResult(true);
-                    
+
                 case ATTR_OFF_WAIT_TIME:
                     _offWaitTime = Convert.ToUInt16(value);
                     return Task.FromResult(true);
-                    
+
                 case ATTR_START_UP_ON_OFF:
                     _startUpOnOff = (StartUpOnOffEnum)Convert.ToByte(value);
                     return Task.FromResult(true);
-                    
+
                 default:
                     _logger.LogWarning("Attempt to write read-only or unknown attribute: 0x{AttributeId:X4}", attributeId);
                     return Task.FromResult(false);

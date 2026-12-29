@@ -1,12 +1,50 @@
-﻿<Router AppAssembly="@typeof(App).Assembly">
-    <Found Context="routeData">
-        <RouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)" />
-        <FocusOnNavigate RouteData="@routeData" Selector="h1" />
-    </Found>
-    <NotFound>
-        <PageTitle>Not found</PageTitle>
-        <LayoutView Layout="@typeof(MainLayout)">
-            <p role="alert">Sorry, there's nothing at this address.</p>
-        </LayoutView>
-    </NotFound>
-</Router>
+@inject Session Session
+@implements IDisposable
+
+@if (Session is { Token: not null, MustChangePassword: true })
+{
+    <FirstPassword />
+}
+else if (Session.Token is not null)
+{
+    <Router AppAssembly="@typeof(App).Assembly">
+        <Found Context="routeData">
+            <RouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)" />
+            <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+        </Found>
+        <NotFound>
+            <LayoutView Layout="@typeof(MainLayout)">
+                <PageTitle>Page not found | NexusHome</PageTitle>
+                <h1>Page not found</h1>
+                <p class="way">Nothing is at this address. <a href="">Go to Home</a></p>
+            </LayoutView>
+        </NotFound>
+    </Router>
+}
+else if (_restored)
+{
+    <SignIn />
+}
+else
+{
+    <main class="sign-in">
+        <p class="brand">NexusHome</p>
+        <Remote T="Session" Load="RestoreAsync" What="your session"><ChildContent Context="_"></ChildContent></Remote>
+    </main>
+}
+
+@code {
+    private bool _restored;
+
+    protected override void OnInitialized() => Session.Changed += StateHasChanged;
+
+    public void Dispose() => Session.Changed -= StateHasChanged;
+
+    private async Task<Session> RestoreAsync()
+    {
+        await Session.RestoreAsync();
+        _restored = true;
+        StateHasChanged();
+        return Session;
+    }
+}

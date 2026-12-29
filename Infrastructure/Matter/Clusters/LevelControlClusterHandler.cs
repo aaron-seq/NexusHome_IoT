@@ -102,30 +102,30 @@ public class LevelControlClusterHandler : ClusterHandlerBase
     private Task MoveToLevelAsync(byte targetLevel, ushort transitionTime, CancellationToken cancellationToken)
     {
         targetLevel = Math.Clamp(targetLevel, _minLevel, _maxLevel);
-        
+
         // For simplicity, instant transition (real implementation would animate)
         _currentLevel = targetLevel;
         _remainingTime = 0;
         OnLevelChanged?.Invoke(_currentLevel);
-        
-        _logger.LogInformation("Level set to {Level} (transition: {TransitionTime}ms)", 
+
+        _logger.LogInformation("Level set to {Level} (transition: {TransitionTime}ms)",
             _currentLevel, transitionTime * 100);
-        
+
         return Task.CompletedTask;
     }
 
     private Task StepAsync(StepMode mode, byte stepSize, ushort transitionTime, CancellationToken cancellationToken)
     {
-        int newLevel = mode == StepMode.Up 
-            ? _currentLevel + stepSize 
+        int newLevel = mode == StepMode.Up
+            ? _currentLevel + stepSize
             : _currentLevel - stepSize;
-        
+
         _currentLevel = (byte)Math.Clamp(newLevel, _minLevel, _maxLevel);
         OnLevelChanged?.Invoke(_currentLevel);
-        
-        _logger.LogInformation("Level stepped {Mode} by {StepSize} to {Level}", 
+
+        _logger.LogInformation("Level stepped {Mode} by {StepSize} to {Level}",
             mode, stepSize, _currentLevel);
-        
+
         return Task.CompletedTask;
     }
 
@@ -134,9 +134,9 @@ public class LevelControlClusterHandler : ClusterHandlerBase
         // Simplified: instant move to min/max
         _currentLevel = mode == MoveMode.Up ? _maxLevel : _minLevel;
         OnLevelChanged?.Invoke(_currentLevel);
-        
+
         _logger.LogInformation("Level moved {Mode} to {Level}", mode, _currentLevel);
-        
+
         return Task.CompletedTask;
     }
 
@@ -153,7 +153,7 @@ public class LevelControlClusterHandler : ClusterHandlerBase
             ATTR_START_UP_CURRENT_LEVEL => new() { AttributeId = attributeId, Value = _startUpCurrentLevel, Type = ClusterAttributeType.UInt8, Success = true },
             _ => new() { AttributeId = attributeId, Success = false, ErrorMessage = $"Unknown attribute: 0x{attributeId:X4}" }
         };
-        
+
         return Task.FromResult(result);
     }
 
@@ -166,15 +166,15 @@ public class LevelControlClusterHandler : ClusterHandlerBase
                 case ATTR_ON_OFF_TRANSITION_TIME:
                     _onOffTransitionTime = Convert.ToUInt16(value);
                     return Task.FromResult(true);
-                    
+
                 case ATTR_ON_LEVEL:
                     _onLevel = value == null ? null : Convert.ToByte(value);
                     return Task.FromResult(true);
-                    
+
                 case ATTR_START_UP_CURRENT_LEVEL:
                     _startUpCurrentLevel = Convert.ToByte(value);
                     return Task.FromResult(true);
-                    
+
                 default:
                     return Task.FromResult(false);
             }
@@ -211,7 +211,7 @@ public class LevelControlClusterHandler : ClusterHandlerBase
     public byte CurrentLevel => _currentLevel;
     public byte MinLevel => _minLevel;
     public byte MaxLevel => _maxLevel;
-    
+
     public void SetLevel(byte level) => MoveToLevelAsync(level, 0, default);
     public void SetLevelPercent(int percent) => SetLevel((byte)(percent * 254 / 100));
     public int GetLevelPercent() => _currentLevel * 100 / 254;

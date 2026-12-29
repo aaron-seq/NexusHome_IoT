@@ -1,15 +1,15 @@
-using NexusHome.IoT.Core.Domain;
-using Microsoft.Extensions.Hosting;
-using System.Text.Json;
 using BCrypt.Net;
+using Microsoft.Extensions.Hosting;
+using NexusHome.IoT.Core.Domain;
+using NexusHome.IoT.Core.DTOs;
 
 namespace NexusHome.IoT.Infrastructure.Data;
 
 public static class DatabaseSeeder
 {
     public static async Task SeedAsync(
-        SmartHomeDbContext context, 
-        IServiceProvider serviceProvider, 
+        SmartHomeDbContext context,
+        IServiceProvider serviceProvider,
         ILogger logger,
         IHostEnvironment environment)
     {
@@ -23,11 +23,6 @@ public static class DatabaseSeeder
                 if (!context.SmartDevices.Any())
                 {
                     await SeedDemoDevicesAsync(context, logger);
-                }
-
-                if (!context.AutomationRules.Any())
-                {
-                    await SeedDemoAutomationRulesAsync(context, logger);
                 }
             }
 
@@ -128,7 +123,7 @@ public static class DatabaseSeeder
 
         context.SmartDevices.AddRange(demoDevices);
         logger.LogInformation("Added {Count} demo devices", demoDevices.Length);
-        
+
         await context.SaveChangesAsync();
 
         // Add deterministic sample energy readings
@@ -162,7 +157,7 @@ public static class DatabaseSeeder
                     FrequencyReading = 50m,
                     PowerFactorReading = 0.95m,
                     MeasurementTimestamp = timestamp,
-                    CostEstimate = (power / 1000m) * 0.12m
+                    IntervalEnd = timestamp.AddHours(1)
                 });
             }
         }
@@ -171,59 +166,9 @@ public static class DatabaseSeeder
         logger.LogInformation("Added {Count} deterministic energy readings", energyReadings.Count);
     }
 
-    private static async Task SeedDemoAutomationRulesAsync(SmartHomeDbContext context, ILogger logger)
-    {
-        var baseTimestamp = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-
-        var demoRules = new[]
-        {
-            new IntelligentAutomationRule
-            {
-                RuleName = "Evening Lights On",
-                Description = "Turn on lights when it gets dark",
-                TriggerCondition = "Time == Sunset",
-                ActionCommand = "TurnOn Lights",
-                IsActive = true,
-                ConditionsJson = JsonSerializer.Serialize(new { type = "time", value = "sunset" }),
-                ActionsJson = JsonSerializer.Serialize(new { type = "device", command = "turnOn" }),
-                PriorityLevel = 1,
-                CreatedAt = baseTimestamp
-            },
-            new IntelligentAutomationRule
-            {
-                RuleName = "Motion Detected Security",
-                Description = "Send notification when motion detected",
-                TriggerCondition = "Motion == Detected",
-                ActionCommand = "Notify User",
-                IsActive = true,
-                PriorityLevel = 2,
-                ConditionsJson = JsonSerializer.Serialize(new { type = "sensor", value = "motion" }),
-                ActionsJson = JsonSerializer.Serialize(new { type = "notification", importance = "high" }),
-                CreatedAt = baseTimestamp
-            },
-            new IntelligentAutomationRule
-            {
-                RuleName = "Energy Saving Mode",
-                Description = "Reduce power consumption during peak hours",
-                TriggerCondition = "Time >= 14:00 AND Time <= 18:00",
-                ActionCommand = "Optimize Energy",
-                IsActive = true,
-                PriorityLevel = 3,
-                ConditionsJson = JsonSerializer.Serialize(new { type = "time", range = new { start = "14:00", end = "18:00" } }),
-                ActionsJson = JsonSerializer.Serialize(new { type = "optimization", action = "reduce_consumption" }),
-                CreatedAt = baseTimestamp
-            }
-        };
-
-        context.AutomationRules.AddRange(demoRules);
-        logger.LogInformation("Added {Count} demo automation rules", demoRules.Length);
-    }
-
     private static void AddInitialAdministrator(
         SmartHomeDbContext context, IConfiguration configuration, IHostEnvironment environment, ILogger logger)
     {
-        const int minimumPasswordLength = 12;
-
         var settings = configuration.GetSection("InitialAdmin");
         var password = settings["Password"];
 
@@ -240,10 +185,11 @@ public static class DatabaseSeeder
             password = "Admin123!";
             logger.LogWarning("Creating the public demo administrator. Never expose this environment to a network");
         }
-        else if (password.Length < minimumPasswordLength)
+        else if (password.Length < ChangePasswordRequestDto.MinimumPasswordLength || !new PasswordBytesAttribute().IsValid(password))
         {
-            logger.LogError("InitialAdmin__Password must have at least {MinimumLength} characters. No account was created",
-                minimumPasswordLength);
+            logger.LogError(
+                "InitialAdmin__Password must have at least {MinimumLength} characters and at most {MaximumBytes} bytes in UTF-8. No account was created",
+                ChangePasswordRequestDto.MinimumPasswordLength, PasswordBytesAttribute.Maximum);
             return;
         }
 

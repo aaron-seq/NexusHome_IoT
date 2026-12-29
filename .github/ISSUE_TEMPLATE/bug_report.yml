@@ -25,7 +25,7 @@ body:
     attributes:
       label: Commit and environment
       description: The commit SHA, operating system, `dotnet --version` and database provider.
-      placeholder: edefa9b, Windows 11, 8.0.404, Sqlite
+      placeholder: edefa9b, Windows 11, 10.0.405, Sqlite
     validations:
       required: true
   - type: textarea

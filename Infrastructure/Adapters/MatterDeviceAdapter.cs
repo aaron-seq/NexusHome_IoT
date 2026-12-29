@@ -25,7 +25,7 @@ public class MatterDeviceAdapter : IDeviceAdapter
     {
         _logger = logger;
         _matterService = matterService;
-        
+
         // Register cluster handler factories
         _clusterFactories = new Dictionary<uint, Func<ILogger, ClusterHandlerBase>>
         {

@@ -8,9 +8,8 @@ namespace NexusHome.IoT.Infrastructure.Data;
 ///
 /// The application selects its provider from configuration at runtime, and the
 /// committed connection strings are empty, so the tools cannot build the
-/// context from the host. Migrations are authored against SQL Server because
-/// that is the production provider; the SQLite and InMemory providers used for
-/// local development create their schema with EnsureCreated instead.
+/// context from the host. This one is for the SQL Server migrations; SQLite has
+/// its own in <see cref="SqliteSmartHomeDbContextFactory"/>.
 ///
 /// The connection string below is never opened — <c>migrations add</c> only
 /// needs a provider to generate SQL. Commands that reach the database

@@ -1,0 +1,124 @@
+@page "/devices/new"
+@using System.ComponentModel.DataAnnotations
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Add a device | NexusHome</PageTitle>
+<p class="way"><a href="devices">All devices</a></p>
+<h1 tabindex="-1">Add a device</h1>
+
+<AdminOnly>
+    <EditForm Model="_new" OnValidSubmit="SaveAsync" OnInvalidSubmit="@(async () => await JS.InvokeVoidAsync("nexusHome.focus", "[aria-invalid=true]"))" class="panel form" novalidate>
+        <DataAnnotationsValidator />
+
+        <label for="name">Name</label>
+        <InputText id="name" @bind-Value="_new.Name" maxlength="200" aria-describedby="name-error" />
+        <div id="name-error"><ValidationMessage For="() => _new.Name" /></div>
+
+        <label for="id">Device ID</label>
+        <InputText id="id" @bind-Value="_new.DeviceId" maxlength="100" autocapitalize="none" spellcheck="false" aria-describedby="id-hint id-error" />
+        <p id="id-hint" class="note">The ID that the device sends with its readings. It cannot be changed later.</p>
+        <div id="id-error"><ValidationMessage For="() => _new.DeviceId" /></div>
+
+        <label for="kind">Type</label>
+        <InputSelect id="kind" @bind-Value="_new.Kind" aria-describedby="kind-error">
+            <option value="">Choose a type</option>
+            @foreach (var (number, label) in Show.DeviceKinds)
+            {
+                <option value="@number">@label</option>
+            }
+        </InputSelect>
+        <div id="kind-error"><ValidationMessage For="() => _new.Kind" /></div>
+
+        <label for="room">Room (optional)</label>
+        <InputText id="room" @bind-Value="_new.Room" maxlength="200" list="rooms" autocomplete="off" />
+        <datalist id="rooms">
+            @foreach (var room in _rooms)
+            {
+                <option value="@room"></option>
+            }
+        </datalist>
+
+        <label for="manufacturer">Manufacturer (optional)</label>
+        <InputText id="manufacturer" @bind-Value="_new.Manufacturer" maxlength="100" />
+
+        <label for="model">Model (optional)</label>
+        <InputText id="model" @bind-Value="_new.Model" maxlength="100" />
+
+        @if (_error is not null)
+        {
+            <p class="problem" role="alert">The device was not added. @_error</p>
+        }
+        <button type="submit" class="main" aria-disabled="@(_busy ? "true" : null)">@(_busy ? "Adding…" : "Add device")</button>
+    </EditForm>
+</AdminOnly>
+
+@code {
+    private readonly NewDevice _new = new();
+    private List<string> _rooms = [];
+    private string? _error;
+    private bool _busy;
+    private bool _gone;
+
+    public void Dispose() => _gone = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _rooms = (await Api.GetDevicesAsync()).Where(device => !string.IsNullOrWhiteSpace(device.Location)).Select(device => device.Room).Distinct().Order().ToList();
+        }
+        catch (ApiException)
+        {
+            // Only suggestions. Saving reports a real problem.
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        (_busy, _error) = (true, null);
+        try
+        {
+            var number = await Api.AddDeviceAsync(_new.DeviceId.Trim(), _new.Name.Trim(), _new.Kind!.Value, _new.Room?.Trim(), _new.Manufacturer?.Trim(), _new.Model?.Trim());
+            if (!_gone)
+            {
+                Navigation.NavigateTo($"devices/{number}");
+            }
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+
+        _busy = false;
+    }
+
+    // The field lengths in the form are those of SmartHomeDevice in the API.
+    private sealed class NewDevice
+    {
+        [Required(ErrorMessage = "Enter a name.")]
+        public string Name { get; set; } = "";
+
+        // The rule of the API.
+        [Required(ErrorMessage = "Enter the device ID."),
+         RegularExpression(@"[A-Za-z0-9][A-Za-z0-9._:\-]{1,98}[A-Za-z0-9]",
+             ErrorMessage = "Use 3 to 100 letters, digits, . : _ and -, with a letter or digit at both ends.")]
+        public string DeviceId { get; set; } = "";
+
+        [Required(ErrorMessage = "Choose a type.")]
+        public int? Kind { get; set; }
+
+        public string? Room { get; set; }
+
+        public string? Manufacturer { get; set; }
+
+        public string? Model { get; set; }
+    }
+}

@@ -22,6 +22,8 @@ We adopt **MQTT (Message Queuing Telemetry Transport)** using the **MQTTnet** li
 - **QoS Levels**: QoS 1 for commands, QoS 0 for telemetry
 - **Topic Structure**: `nexushome/{category}/{deviceId}/{dataType}`
 
+Note of 2026-12-24: the topics and QoS levels in use differ from these two lines. See [MQTT topics](../ARCHITECTURE.md#mqtt-topics).
+
 ## Rationale
 
 ### Why MQTT Over Alternatives

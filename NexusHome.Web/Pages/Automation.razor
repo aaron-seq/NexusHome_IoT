@@ -1,239 +1,263 @@
 @page "/automation"
-@using NexusHome.Web.Services
-@inject ApiService Api
+@using System.ComponentModel.DataAnnotations
+@inject ApiClient Api
+@inject Session Session
+@inject IJSRuntime JS
 
-<div class="fade-in">
-    <header class="page-header">
-        <div>
-            <h1 class="page-title">Automation Rules</h1>
-            <p class="page-subtitle">Create and manage smart home automation routines</p>
-        </div>
-        <button class="btn btn-primary" @onclick="ShowCreateDialog">
-            ➕ Create Rule
-        </button>
-    </header>
-
-    <!-- Quick Stats -->
-    <section class="stats-grid" style="grid-template-columns: repeat(4, 1fr);">
-        <div class="stat-card">
-            <div class="stat-value">@totalRules</div>
-            <div class="stat-label">Total Rules</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-value">@activeRules</div>
-            <div class="stat-label">Active Rules</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-value">@executionsToday</div>
-            <div class="stat-label">Executions Today</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-value">@savingsFromAutomation.ToString("F0")%</div>
-            <div class="stat-label">Energy Saved</div>
-        </div>
-    </section>
-
-    <!-- Rules List -->
-    @if (isLoading)
+<PageTitle>Rules | NexusHome</PageTitle>
+<div class="title">
+    <h1 tabindex="-1">Rules</h1>
+    @if (_draft is null && Session.IsAdministrator)
     {
-        <div style="display: flex; flex-direction: column; gap: var(--spacing-md);">
-            @for (int i = 0; i < 4; i++)
-            {
-                <div class="skeleton" style="height: 120px;"></div>
-            }
-        </div>
+        <button type="button" class="main" @onclick="() => Edit(new Draft())">Add a rule</button>
     }
-    else if (!rules.Any())
-    {
-        <div class="card" style="text-align: center; padding: var(--spacing-2xl);">
-            <div style="font-size: 4rem; margin-bottom: var(--spacing-lg);">🤖</div>
-            <h3>No automation rules yet</h3>
-            <p style="color: var(--color-text-muted); margin-bottom: var(--spacing-lg);">
-                Create your first rule to automate your smart home devices.
-            </p>
-            <button class="btn btn-primary" @onclick="ShowCreateDialog">➕ Create Your First Rule</button>
-        </div>
-    }
-    else
-    {
-        <div style="display: flex; flex-direction: column; gap: var(--spacing-md);">
-            @foreach (var rule in rules)
-            {
-                <div class="card" style="display: flex; justify-content: space-between; align-items: center;">
-                    <div style="flex: 1;">
-                        <div style="display: flex; align-items: center; gap: var(--spacing-md); margin-bottom: var(--spacing-sm);">
-                            <span style="font-size: 1.5rem;">@GetRuleIcon(rule.TriggerCondition)</span>
-                            <div>
-                                <h4 style="margin: 0;">@rule.Name</h4>
-                                <p style="font-size: var(--font-size-sm); color: var(--color-text-muted); margin: 0;">
-                                    @(rule.Description ?? "No description")
-                                </p>
-                            </div>
-                        </div>
-                        
-                        <div style="display: flex; gap: var(--spacing-lg); margin-top: var(--spacing-md); padding-top: var(--spacing-md); border-top: 1px solid var(--color-border);">
-                            <div>
-                                <span style="font-size: var(--font-size-xs); color: var(--color-text-muted);">TRIGGER</span>
-                                <p style="font-size: var(--font-size-sm); margin: 0;">@FormatTrigger(rule.TriggerCondition)</p>
-                            </div>
-                            <div>
-                                <span style="font-size: var(--font-size-xs); color: var(--color-text-muted);">ACTION</span>
-                                <p style="font-size: var(--font-size-sm); margin: 0;">@FormatAction(rule.Action)</p>
-                            </div>
-                            <div>
-                                <span style="font-size: var(--font-size-xs); color: var(--color-text-muted);">LAST RUN</span>
-                                <p style="font-size: var(--font-size-sm); margin: 0;">
-                                    @(rule.LastExecuted.HasValue ? FormatLastRun(rule.LastExecuted.Value) : "Never")
-                                </p>
-                            </div>
-                            <div>
-                                <span style="font-size: var(--font-size-xs); color: var(--color-text-muted);">EXECUTIONS</span>
-                                <p style="font-size: var(--font-size-sm); margin: 0;">@rule.ExecutionCount times</p>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <div style="display: flex; align-items: center; gap: var(--spacing-lg);">
-                        <label class="toggle-switch">
-                            <input type="checkbox" checked="@rule.IsEnabled" 
-                                   @onchange="() => ToggleRule(rule)" />
-                            <span class="toggle-slider"></span>
-                        </label>
-                        <button class="btn btn-icon btn-secondary" title="Edit">✏️</button>
-                        <button class="btn btn-icon btn-secondary" @onclick="() => DeleteRule(rule)" title="Delete">🗑️</button>
-                    </div>
-                </div>
-            }
-        </div>
-    }
-
-    <!-- Suggested Automations -->
-    <section class="card" style="margin-top: var(--spacing-xl);">
-        <h3 class="card-title" style="margin-bottom: var(--spacing-lg);">Suggested Automations</h3>
-        
-        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--spacing-lg);">
-            <div style="padding: var(--spacing-lg); background: var(--color-bg-elevated); border-radius: var(--radius-md); border: 1px solid var(--color-border);">
-                <div style="font-size: 2rem; margin-bottom: var(--spacing-sm);">🌅</div>
-                <h4 style="margin-bottom: var(--spacing-xs);">Good Morning</h4>
-                <p style="font-size: var(--font-size-sm); color: var(--color-text-muted); margin-bottom: var(--spacing-md);">
-                    Gradually turn on lights and adjust thermostat at sunrise
-                </p>
-                <button class="btn btn-secondary" style="width: 100%;">Add This Rule</button>
-            </div>
-            
-            <div style="padding: var(--spacing-lg); background: var(--color-bg-elevated); border-radius: var(--radius-md); border: 1px solid var(--color-border);">
-                <div style="font-size: 2rem; margin-bottom: var(--spacing-sm);">🚗</div>
-                <h4 style="margin-bottom: var(--spacing-xs);">Away Mode</h4>
-                <p style="font-size: var(--font-size-sm); color: var(--color-text-muted); margin-bottom: var(--spacing-md);">
-                    Turn off lights and lower heating when everyone leaves
-                </p>
-                <button class="btn btn-secondary" style="width: 100%;">Add This Rule</button>
-            </div>
-            
-            <div style="padding: var(--spacing-lg); background: var(--color-bg-elevated); border-radius: var(--radius-md); border: 1px solid var(--color-border);">
-                <div style="font-size: 2rem; margin-bottom: var(--spacing-sm);">💤</div>
-                <h4 style="margin-bottom: var(--spacing-xs);">Good Night</h4>
-                <p style="font-size: var(--font-size-sm); color: var(--color-text-muted); margin-bottom: var(--spacing-md);">
-                    Turn off all lights, lock doors, and arm security at bedtime
-                </p>
-                <button class="btn btn-secondary" style="width: 100%;">Add This Rule</button>
-            </div>
-        </div>
-    </section>
 </div>
+<p>A rule alerts you when a device uses less or more power than you expect, for example when the washing machine is done.</p>
+<p class="done" role="status">@_done</p>
+
+@if (_draft is { } draft)
+{
+    <EditForm Model="draft" OnValidSubmit="SaveAsync" OnInvalidSubmit="@(async () => await JS.InvokeVoidAsync("nexusHome.focus", "[aria-invalid=true]"))" class="panel form" novalidate>
+        <DataAnnotationsValidator />
+        <h2>@(draft.Id is null ? "New rule" : "Change this rule")</h2>
+
+        <label for="name">Name</label>
+        <InputText id="name" @bind-Value="draft.Name" maxlength="100" aria-describedby="name-error" />
+        <div id="name-error"><ValidationMessage For="() => draft.Name" /></div>
+
+        <label for="device">Device</label>
+        <InputSelect id="device" @bind-Value="draft.DeviceId" aria-describedby="device-error">
+            <option value="">Choose a device</option>
+            @foreach (var device in _devices)
+            {
+                <option value="@device.DeviceId">@device.Name</option>
+            }
+        </InputSelect>
+        <div id="device-error"><ValidationMessage For="() => draft.DeviceId" /></div>
+
+        <label for="comparison">Alert me when it uses</label>
+        <InputSelect id="comparison" @bind-Value="draft.Comparison">
+            <option value="below">less than</option>
+            <option value="above">more than</option>
+        </InputSelect>
+
+        <label for="watts">Watts</label>
+        <InputNumber id="watts" @bind-Value="draft.Watts" ParsingErrorMessage="Enter a number." inputmode="decimal" aria-describedby="watts-error" />
+        <div id="watts-error"><ValidationMessage For="() => draft.Watts" /></div>
+
+        <label for="minutes">For this many minutes</label>
+        <InputNumber id="minutes" @bind-Value="draft.Minutes" ParsingErrorMessage="Enter a whole number." inputmode="numeric" aria-describedby="minutes-hint minutes-error" />
+        <p id="minutes-hint" class="note">You get one alert. The next one comes only after the power was back on the other side.</p>
+        <div id="minutes-error"><ValidationMessage For="() => draft.Minutes" /></div>
+
+        @if (_error is not null && _failed is null)
+        {
+            <p class="problem" role="alert">The rule was not saved. @_error</p>
+        }
+        <div class="actions">
+            <button type="submit" class="main" aria-disabled="@(_busy ? "true" : null)">@(_busy ? "Saving…" : "Save rule")</button>
+            <button type="button" @onclick="() => _draft = null">Cancel</button>
+        </div>
+    </EditForm>
+}
+
+<Remote @ref="_rules" T="List<Rule>" Load="LoadAsync" KeepFresh What="your rules" Context="rules">
+    @if (rules.Count == 0)
+    {
+        <section class="panel empty">
+            <h2>No rules yet</h2>
+            <p>@(Session.IsAdministrator ? "Choose a device, a number of watts and how long." : "An administrator of your household can add them.")</p>
+        </section>
+        return;
+    }
+
+    <ul class="panel rows entries">
+        @foreach (var rule in rules)
+        {
+            <li @key="rule.Id">
+                <div>
+                    <h2>@rule.Name</h2>
+                    @if (rule.Trigger is { } trigger)
+                    {
+                        <p>
+                            Alerts you when @NameOf(trigger.DeviceId) uses @(trigger.Comparison == "below" ? "less" : "more") than
+                            @($"{trigger.Watts:0.####}")&nbsp;W for @(trigger.Minutes == 1 ? "1 minute" : $"{trigger.Minutes} minutes")
+                        </p>
+                    }
+                    else
+                    {
+                        <p>When @Show.Condition(rule.TriggerCondition), @rule.ActionCommand</p>
+                    }
+                    @if (!rule.IsRunnable)
+                    {
+                        <p class="trouble">Does not run. @(rule.Trigger is null ? "It was written for an earlier version of NexusHome." : rule.NotRunnableReason)</p>
+                    }
+                    else if (rule.LastExecuted is { } last)
+                    {
+                        <p class="note">Last alert @Show.Ago(last)</p>
+                    }
+                </div>
+                @if (rule.IsRunnable && !Session.IsAdministrator)
+                {
+                    <span class="figure">@(rule.IsEnabled ? "On" : "Off")</span>
+                }
+                else if (rule.IsRunnable)
+                {
+                    <Switch Label="@rule.Name" On="rule.IsEnabled" Failure="@($"{rule.Name} was not changed.")"
+                            Save="on => EnableAsync(rule, on)" />
+                }
+                @if (Session.IsAdministrator)
+                {
+                    <div class="actions">
+                        @if (_deleting == rule.Id)
+                        {
+                            <button type="button" class="danger" id="confirm-delete" @onclick="() => DeleteAsync(rule)">Delete rule</button>
+                            <button type="button" @onclick="@(() => (_deleting, _focus) = (null, $"#delete-{rule.Id}"))">Keep</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="quiet" aria-label="Edit @rule.Name"
+                                    @onclick="() => Edit(Draft.Of(rule, _devices))">Edit</button>
+                            <button type="button" class="quiet" id="delete-@rule.Id" aria-label="Delete @rule.Name" @onclick="() => AskToDelete(rule)">Delete</button>
+                        }
+                    </div>
+                }
+                @if (_failed == rule.Id)
+                {
+                    <p class="problem" role="alert">@rule.Name was not deleted. @_error</p>
+                }
+            </li>
+        }
+    </ul>
+</Remote>
 
 @code {
-    private bool isLoading = true;
-    private List<AutomationRuleDto> rules = new();
-    
-    // Stats
-    private int totalRules => rules.Count;
-    private int activeRules => rules.Count(r => r.IsEnabled);
-    private int executionsToday => rules.Sum(r => r.ExecutionCount);
-    private decimal savingsFromAutomation = 15;
+    private Remote<List<Rule>>? _rules;
+    private List<Device> _devices = [];
+    private Draft? _draft;
+    private int? _deleting;
+    private int? _failed;
+    private string? _error;
+    private string? _done;
+    private bool _busy;
+    private string? _focus;
 
-    protected override async Task OnInitializedAsync()
+    // What replaced the pressed button.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        await LoadRules();
+        if (_focus is { } selector)
+        {
+            _focus = null;
+            await JS.InvokeVoidAsync("nexusHome.focus", selector);
+        }
     }
 
-    private async Task LoadRules()
+    private async Task<List<Rule>> LoadAsync()
     {
-        isLoading = true;
+        var rules = Api.GetRulesAsync();
+        var devices = Api.GetDevicesAsync();
+        await Task.WhenAll(rules, devices);
+        _devices = devices.Result;
+        // The form is not part of what Remote renders.
         StateHasChanged();
+        return rules.Result;
+    }
 
+    private string? NameOf(string? deviceId) => deviceId is null ? "a deleted device" : _devices.Find(device => device.DeviceId == deviceId)?.Name ?? deviceId;
+
+    private void Edit(Draft draft) => (_draft, _error, _done, _failed, _focus) = (draft, null, null, null, "main form input");
+
+    private void AskToDelete(Rule rule) => (_deleting, _error, _failed, _done, _focus) = (rule.Id, null, null, null, "#confirm-delete");
+
+    private async Task EnableAsync(Rule rule, bool on)
+    {
+        await Api.EnableRuleAsync(rule.Id, on);
+        rule.IsEnabled = on;
+        // A refresh meanwhile may have put another object with the old state in its place.
+        await _rules!.ReloadAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy || _draft is not { } draft)
+        {
+            return;
+        }
+
+        (_busy, _error, _failed) = (true, null, null);
         try
         {
-            var loadedRules = await Api.GetAutomationRulesAsync();
-            rules = loadedRules ?? GenerateDemoRules();
+            var trigger = new PowerTrigger(draft.DeviceId, draft.Comparison, draft.Watts, draft.Minutes);
+            await (draft.Id is { } id ? Api.ChangeRuleAsync(id, draft.Name.Trim(), trigger) : Api.AddRuleAsync(draft.Name.Trim(), trigger));
+            // Somebody may have closed the form meanwhile, or opened another one.
+            if (_draft == draft)
+            {
+                (_draft, _done) = (null, $"Rule \"{draft.Name.Trim()}\" is saved.");
+            }
+
+            await _rules!.ReloadAsync();
         }
-        catch (Exception)
+        catch (ApiException exception)
         {
-            rules = GenerateDemoRules();
+            if (_draft == draft)
+            {
+                _error = exception.Message;
+            }
         }
 
-        isLoading = false;
-        StateHasChanged();
+        _busy = false;
     }
 
-    private List<AutomationRuleDto> GenerateDemoRules() => new()
+    private async Task DeleteAsync(Rule rule)
     {
-        new() { Id = 1, Name = "Morning Routine", Description = "Start the day right with automated lighting and climate", TriggerCondition = "time:06:30", Action = "lights:on,thermostat:72", IsEnabled = true, LastExecuted = DateTime.Now.Date.AddHours(6.5), ExecutionCount = 45 },
-        new() { Id = 2, Name = "Night Mode", Description = "Prepare home for bedtime", TriggerCondition = "time:22:00", Action = "lights:off,locks:arm", IsEnabled = true, LastExecuted = DateTime.Now.Date.AddDays(-1).AddHours(22), ExecutionCount = 38 },
-        new() { Id = 3, Name = "Motion Lights", Description = "Turn on lights when motion detected", TriggerCondition = "motion:hallway", Action = "lights:hallway:on", IsEnabled = true, LastExecuted = DateTime.Now.AddMinutes(-15), ExecutionCount = 234 },
-        new() { Id = 4, Name = "Energy Saver", Description = "Reduce power during peak hours", TriggerCondition = "time:17:00-19:00", Action = "thermostat:+2,lights:dim", IsEnabled = false, LastExecuted = null, ExecutionCount = 0 },
-    };
+        if (_busy)
+        {
+            return;
+        }
 
-    private void ShowCreateDialog()
-    {
-        // Would open modal/dialog for rule creation
+        (_busy, _error) = (true, null);
+        try
+        {
+            await Api.DeleteRuleAsync(rule.Id);
+            _done = $"Rule \"{rule.Name}\" is deleted.";
+            await _rules!.ReloadAsync();
+        }
+        catch (ApiException exception)
+        {
+            (_failed, _error) = (rule.Id, exception.Message);
+        }
+
+        (_busy, _deleting) = (false, null);
     }
 
-    private async Task ToggleRule(AutomationRuleDto rule)
+    // The limits are those of CreateAutomationRuleRequest and PowerTriggerDto in the API.
+    private sealed class Draft
     {
-        rule.IsEnabled = !rule.IsEnabled;
-        await Api.ToggleAutomationRuleAsync(rule.Id, rule.IsEnabled);
-        StateHasChanged();
-    }
+        public int? Id { get; init; }
 
-    private void DeleteRule(AutomationRuleDto rule)
-    {
-        rules.Remove(rule);
-        StateHasChanged();
-    }
+        [Required(ErrorMessage = "Enter a name."), MinLength(3, ErrorMessage = "Use at least 3 characters.")]
+        public string Name { get; set; } = "";
 
-    private string GetRuleIcon(string trigger) => trigger switch
-    {
-        _ when trigger.StartsWith("time") => "⏰",
-        _ when trigger.StartsWith("motion") => "👁️",
-        _ when trigger.StartsWith("temp") => "🌡️",
-        _ when trigger.StartsWith("sunrise") => "🌅",
-        _ when trigger.StartsWith("sunset") => "🌆",
-        _ => "⚡"
-    };
+        [Required(ErrorMessage = "Choose a device.")]
+        public string DeviceId { get; set; } = "";
 
-    private string FormatTrigger(string trigger) => trigger switch
-    {
-        _ when trigger.StartsWith("time:") => $"At {trigger.Replace("time:", "")}",
-        _ when trigger.StartsWith("motion:") => $"Motion in {trigger.Replace("motion:", "")}",
-        _ when trigger.Contains("-") => $"Between {trigger.Replace("time:", "")}",
-        _ => trigger
-    };
+        public string Comparison { get; set; } = "below";
 
-    private string FormatAction(string action) => action switch
-    {
-        _ when action.Contains("lights:on") => "Turn on lights",
-        _ when action.Contains("lights:off") => "Turn off lights",
-        _ when action.Contains("thermostat") => "Adjust thermostat",
-        _ when action.Contains("locks") => "Lock/unlock doors",
-        _ => action
-    };
+        [Required(ErrorMessage = "Enter how many watts."), Range(0d, 100_000d, ErrorMessage = "Enter a number from 0 to 100000.")]
+        public decimal? Watts { get; set; }
 
-    private string FormatLastRun(DateTime lastRun)
-    {
-        var diff = DateTime.Now - lastRun;
-        if (diff.TotalMinutes < 60) return $"{(int)diff.TotalMinutes}m ago";
-        if (diff.TotalHours < 24) return $"{(int)diff.TotalHours}h ago";
-        return lastRun.ToString("MMM d");
+        [Required(ErrorMessage = "Enter how many minutes."), Range(1, 1440, ErrorMessage = "Enter a number from 1 to 1440, which is a day.")]
+        public int? Minutes { get; set; }
+
+        public static Draft Of(Rule rule, List<Device> devices) => new()
+        {
+            Id = rule.Id,
+            Name = rule.Name,
+            // Not if it was deleted, so that another one must be chosen.
+            DeviceId = devices.Find(device => device.DeviceId == rule.Trigger?.DeviceId)?.DeviceId ?? "",
+            Comparison = rule.Trigger?.Comparison ?? "below",
+            Watts = rule.Trigger?.Watts,
+            Minutes = rule.Trigger?.Minutes
+        };
     }
 }

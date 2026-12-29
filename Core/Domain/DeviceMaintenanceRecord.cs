@@ -11,7 +11,7 @@ namespace NexusHome.IoT.Core.Domain
         public string MaintenanceType { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
         public string PerformedBy { get; set; } = string.Empty;
-        
+
         public virtual SmartHomeDevice SmartHomeDevice { get; set; } = null!;
     }
 }

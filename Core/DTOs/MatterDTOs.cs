@@ -26,20 +26,6 @@ public class MatterAttributeValue
     public MatterAttributeType Type { get; set; }
 }
 
-public class MatterDeviceEventArgs : EventArgs
-{
-    public MatterDevice Device { get; set; } = null!;
-}
-
-public class MatterAttributeEventArgs : EventArgs
-{
-    public ulong NodeId { get; set; }
-    public uint ClusterId { get; set; }
-    public uint AttributeId { get; set; }
-    public object? Value { get; set; }
-    public DateTime Timestamp { get; set; }
-}
-
 public enum MatterNetworkType
 {
     WiFi,

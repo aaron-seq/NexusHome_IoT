@@ -1,6 +1,6 @@
 {
   "name": "NexusHome IoT",
-  "image": "mcr.microsoft.com/devcontainers/dotnet:2-8.0",
+  "image": "mcr.microsoft.com/devcontainers/dotnet:2-10.0",
   "postCreateCommand": "dotnet restore NexusHome.IoT.sln",
   "forwardPorts": [5000],
   "portsAttributes": {

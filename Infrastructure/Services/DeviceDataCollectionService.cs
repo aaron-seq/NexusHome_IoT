@@ -1,10 +1,11 @@
+using System.Security.Cryptography;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.EntityFrameworkCore;
-using NexusHome.IoT.Infrastructure.Data;
+using NexusHome.IoT.Application.DTOs;
 using NexusHome.IoT.Core.Domain;
-using System.Security.Cryptography;
+using NexusHome.IoT.Infrastructure.Data;
 
 namespace NexusHome.IoT.Infrastructure.Services;
 
@@ -33,17 +34,16 @@ public class DeviceDataCollectionService : BackgroundService
                 using var scope = _serviceProvider.CreateScope();
                 var context = scope.ServiceProvider.GetRequiredService<SmartHomeDbContext>();
 
-                // Simulate data collection for online devices
+                // Only the demo devices, which nobody registered. For a real device, an invented
+                // interval would take the place of the measured one.
                 var devices = await context.SmartDevices
-                    .Where(d => d.IsCurrentlyOnline)
+                    .Where(d => d.IsCurrentlyOnline && d.IsActive && d.CreatedByUserId == null)
                     .ToListAsync();
 
                 foreach (var device in devices)
                 {
                     await CollectDeviceDataAsync(context, device);
                 }
-                
-                await context.SaveChangesAsync();
             }
             catch (Exception ex)
             {
@@ -58,24 +58,23 @@ public class DeviceDataCollectionService : BackgroundService
     {
         // Simulate reading from device
         // In real world, this would call device API or check MQTT buffer
-        
+
         var random = RandomNumberGenerator.GetInt32(0, 100);
         decimal consumption = device.CurrentPowerConsumption + (decimal)(random - 50) / 100;
         if (consumption < 0) consumption = 0;
-        
-        device.CurrentPowerConsumption = consumption;
-        device.LastCommunicationTime = DateTime.UtcNow;
 
-        // Record history
-        context.EnergyConsumptions.Add(new DeviceEnergyConsumption
+        var now = DateTime.UtcNow;
+        device.LastCommunicationTime = now;
+
+        // The last whole minute. After a restart it can be stored already, which skips this round.
+        var end = now.AddTicks(-(now.Ticks % _interval.Ticks));
+        await context.SaveTelemetryAsync(device, new DeviceTelemetryRequest
         {
-            SmartHomeDeviceId = device.Id,
-            PowerConsumptionKilowattHours = consumption / 1000, // Instantaneous mock
-            MeasurementTimestamp = DateTime.UtcNow,
-            VoltageReading = 220 + (decimal)(random % 5),
-            CurrentReading = consumption / 220,
-            FrequencyReading = 50,
-            PowerFactorReading = 0.95m
+            DeviceId = device.UniqueDeviceIdentifier,
+            PowerConsumption = consumption,
+            Voltage = 220 + (decimal)(random % 5),
+            Current = consumption / 220,
+            Interval = new TelemetryInterval { Start = end - _interval, End = end, AverageWatts = consumption }
         });
     }
 }

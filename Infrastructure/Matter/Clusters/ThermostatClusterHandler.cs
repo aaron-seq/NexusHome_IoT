@@ -35,7 +35,6 @@ public class ThermostatClusterHandler : ClusterHandlerBase
 
     // Current state (temperatures in 0.01 degrees Celsius)
     private short _localTemperature = 2200; // 22.00°C
-    private short? _outdoorTemperature;
     private short _occupiedCoolingSetpoint = 2600; // 26.00°C
     private short _occupiedHeatingSetpoint = 2000; // 20.00°C
     private short _minHeatSetpointLimit = 700;  // 7.00°C
@@ -99,13 +98,13 @@ public class ThermostatClusterHandler : ClusterHandlerBase
         }
 
         OnSetpointsChanged?.Invoke(_occupiedHeatingSetpoint, _occupiedCoolingSetpoint);
-        _logger.LogInformation("Setpoints adjusted: Heat={Heat}°C, Cool={Cool}°C", 
+        _logger.LogInformation("Setpoints adjusted: Heat={Heat}°C, Cool={Cool}°C",
             _occupiedHeatingSetpoint / 100.0, _occupiedCoolingSetpoint / 100.0);
 
         return Task.CompletedTask;
     }
 
-    private static short ClampSetpoint(int value, short min, short max) 
+    private static short ClampSetpoint(int value, short min, short max)
         => (short)Math.Clamp(value, min, max);
 
     public override Task<ClusterAttributeValue> ReadAttributeAsync(uint attributeId, CancellationToken cancellationToken = default)
@@ -113,7 +112,7 @@ public class ThermostatClusterHandler : ClusterHandlerBase
         ClusterAttributeValue result = attributeId switch
         {
             ATTR_LOCAL_TEMPERATURE => new() { AttributeId = attributeId, Value = _localTemperature, Type = ClusterAttributeType.Int16, Success = true },
-            ATTR_OUTDOOR_TEMPERATURE => new() { AttributeId = attributeId, Value = _outdoorTemperature, Type = ClusterAttributeType.Int16, Success = true },
+            ATTR_OUTDOOR_TEMPERATURE => new() { AttributeId = attributeId, Value = null, Type = ClusterAttributeType.Int16, Success = true },
             ATTR_OCCUPIED_COOLING_SETPOINT => new() { AttributeId = attributeId, Value = _occupiedCoolingSetpoint, Type = ClusterAttributeType.Int16, Success = true },
             ATTR_OCCUPIED_HEATING_SETPOINT => new() { AttributeId = attributeId, Value = _occupiedHeatingSetpoint, Type = ClusterAttributeType.Int16, Success = true },
             ATTR_MIN_HEAT_SETPOINT_LIMIT => new() { AttributeId = attributeId, Value = _minHeatSetpointLimit, Type = ClusterAttributeType.Int16, Success = true },
@@ -125,7 +124,7 @@ public class ThermostatClusterHandler : ClusterHandlerBase
             ATTR_THERMOSTAT_RUNNING_STATE => new() { AttributeId = attributeId, Value = (ushort)_runningState, Type = ClusterAttributeType.Bitmap16, Success = true },
             _ => new() { AttributeId = attributeId, Success = false, ErrorMessage = $"Unknown attribute: 0x{attributeId:X4}" }
         };
-        
+
         return Task.FromResult(result);
     }
 
@@ -139,18 +138,18 @@ public class ThermostatClusterHandler : ClusterHandlerBase
                     _occupiedCoolingSetpoint = ClampSetpoint(Convert.ToInt16(value), _minCoolSetpointLimit, _maxCoolSetpointLimit);
                     OnSetpointsChanged?.Invoke(_occupiedHeatingSetpoint, _occupiedCoolingSetpoint);
                     return Task.FromResult(true);
-                    
+
                 case ATTR_OCCUPIED_HEATING_SETPOINT:
                     _occupiedHeatingSetpoint = ClampSetpoint(Convert.ToInt16(value), _minHeatSetpointLimit, _maxHeatSetpointLimit);
                     OnSetpointsChanged?.Invoke(_occupiedHeatingSetpoint, _occupiedCoolingSetpoint);
                     return Task.FromResult(true);
-                    
+
                 case ATTR_SYSTEM_MODE:
                     _systemMode = (ThermostatSystemMode)Convert.ToByte(value);
                     OnModeChanged?.Invoke(_systemMode);
                     _logger.LogInformation("Thermostat mode set to {Mode}", _systemMode);
                     return Task.FromResult(true);
-                    
+
                 default:
                     return Task.FromResult(false);
             }
@@ -184,16 +183,16 @@ public class ThermostatClusterHandler : ClusterHandlerBase
     public decimal CoolingSetpointCelsius => _occupiedCoolingSetpoint / 100m;
     public decimal HeatingSetpointCelsius => _occupiedHeatingSetpoint / 100m;
     public ThermostatSystemMode SystemMode => _systemMode;
-    
-    public void SetCoolingSetpoint(decimal tempCelsius) 
+
+    public void SetCoolingSetpoint(decimal tempCelsius)
         => WriteAttributeAsync(ATTR_OCCUPIED_COOLING_SETPOINT, (short)(tempCelsius * 100), default);
-    
-    public void SetHeatingSetpoint(decimal tempCelsius) 
+
+    public void SetHeatingSetpoint(decimal tempCelsius)
         => WriteAttributeAsync(ATTR_OCCUPIED_HEATING_SETPOINT, (short)(tempCelsius * 100), default);
-    
-    public void SetMode(ThermostatSystemMode mode) 
+
+    public void SetMode(ThermostatSystemMode mode)
         => WriteAttributeAsync(ATTR_SYSTEM_MODE, (byte)mode, default);
-    
+
     public void UpdateLocalTemperature(decimal tempCelsius)
     {
         _localTemperature = (short)(tempCelsius * 100);
